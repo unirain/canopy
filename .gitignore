@@ -1,0 +1,5 @@
+# Local SDLC Ticket runtime state & review reports (never commit)
+.codex/tickets/
+
+# macOS
+.DS_Store
