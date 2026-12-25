@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261225T111338Z-b0d8ec",
+  "ticket": "wa-diff-v1",
+  "type": "created",
+  "at": "2026-12-25T11:13:38Z",
+  "seq": 1798197218815167000,
+  "branch": "main",
+  "data": {
+    "kind": "feature",
+    "title": "wa-diff macOS Multi-Project & Worktree Code Review Workbench (v1)",
+    "parent": null,
+    "goal": "Build a fast, local-only macOS Code Review and Git workbench that gives a unified overview of diffs across multiple local Git repositories and linked worktrees, supports review progress tracking, inline review annotations exported to AI/peers, arbitrary branch/commit comparison, Commit Graph, Blame/file-line history, inline diff editing, and everyday local Git operations to replace GitHub Desktop."
+  }
+}

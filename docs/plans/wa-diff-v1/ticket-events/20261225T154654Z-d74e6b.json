@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261225T154654Z-d74e6b",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-25T15:46:54Z",
+  "seq": 1798213614941374000,
+  "branch": "main",
+  "data": {
+    "summary": "Intent approved by lim; Ticket wa-diff-v1 advanced to Spec with approved intent.md registered in mandate.",
+    "next_steps": [
+      "Wait for user to initiate spec-readiness workflow for docs/plans/wa-diff-v1/spec.md"
+    ],
+    "blockers": []
+  }
+}

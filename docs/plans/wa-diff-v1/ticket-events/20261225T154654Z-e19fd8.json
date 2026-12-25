@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261225T154654Z-e19fd8",
+  "ticket": "wa-diff-v1",
+  "type": "phase",
+  "at": "2026-12-25T15:46:54Z",
+  "seq": 1798213614683538000,
+  "branch": "main",
+  "data": {
+    "phase": "Spec",
+    "reason": "Human approved docs/plans/wa-diff-v1/intent.md after Round 2 independent readiness-eval (88/100)"
+  }
+}

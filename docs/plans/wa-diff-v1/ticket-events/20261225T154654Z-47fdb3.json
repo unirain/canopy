@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261225T154654Z-47fdb3",
+  "ticket": "wa-diff-v1",
+  "type": "mandate",
+  "at": "2026-12-25T15:46:54Z",
+  "seq": 1798213614836070000,
+  "branch": "main",
+  "data": {
+    "docs": [
+      {
+        "path": "docs/plans/wa-diff-v1/intent.md",
+        "sha256": "21ac74cdb7037e0b13f346d56f0c574b8a7f9a9b285d61b8e2ae4adaffdc322e",
+        "status": "Approved"
+      }
+    ],
+    "tasks": [],
+    "base": null,
+    "note": "Approved project intent.md (evaluated sha256 f62646b2, 88/100; 5 IMPORTANT items carried to spec.md)"
+  }
+}
