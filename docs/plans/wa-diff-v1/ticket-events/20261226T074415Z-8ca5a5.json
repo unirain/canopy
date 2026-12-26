@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T074415Z-8ca5a5",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T07:44:15Z",
+  "seq": 1798271055012356000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-005-radar-all-dirty",
+    "into": "main",
+    "commit": "685312b6d8e0e9a440dbffec918b5fd3b5427384"
+  }
+}
