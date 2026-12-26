@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T103710Z-20d5d3",
+  "ticket": "wa-diff-v1",
+  "type": "followup",
+  "at": "2026-12-26T10:37:10Z",
+  "seq": 1798281430963818000,
+  "branch": "main",
+  "data": {
+    "fu": "FU-001",
+    "action": "open",
+    "title": "Hardening (SEC-002): tighten validate_new_worktree_target in src-tauri/src/commands/mod.rs so standalone repo parent uses exact equality instead of prefix starts_with"
+  }
+}

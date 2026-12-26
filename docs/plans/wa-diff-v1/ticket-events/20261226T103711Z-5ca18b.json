@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T103711Z-5ca18b",
+  "ticket": "wa-diff-v1",
+  "type": "followup",
+  "at": "2026-12-26T10:37:11Z",
+  "seq": 1798281431096461000,
+  "branch": "main",
+  "data": {
+    "fu": "FU-002",
+    "action": "open",
+    "title": "Hardening (SEC-002/DEC-002): gate commands/bench.rs::run_bench_scan to WA_DIFF_BENCH_ROOT or registered workspace roots and reuse state.git_executor()"
+  }
+}

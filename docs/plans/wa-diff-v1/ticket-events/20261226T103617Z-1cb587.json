@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "20261226T103617Z-1cb587",
+  "ticket": "wa-diff-v1",
+  "type": "verification",
+  "at": "2026-12-26T10:36:17Z",
+  "seq": 1798281377964582000,
+  "branch": "main",
+  "data": {
+    "stage": "check",
+    "verdict": "pass-with-followups",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "faa78aedd6777e71dec28d7df7d70dc384598d0e",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-v1-check-faa78aed.md",
+    "note": "Rework Round 1 re-verification passed with 2 non-blocking defense-in-depth hardening follow-ups: both Round 1 blockers (SEC-002 IPC root scope & FR-019 MERGE_MSG comment stripping), shared FsWatcher GitExecutor, signed arm64 .app rebuild, and UI polish fixes verified green; all 130 Rust, 53 unit, 49 functional, 5 WebKit E2E, license, and 30-repo release bench checks passed.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-v1/intent.md",
+        "sha256": "21ac74cdb7037e0b13f346d56f0c574b8a7f9a9b285d61b8e2ae4adaffdc322e"
+      },
+      {
+        "path": "docs/plans/wa-diff-v1/spec.md",
+        "sha256": "29bec66c9cbd2842b7e83e162aea2b0f96232708a3d7b26732a9fa8065f79685"
+      },
+      {
+        "path": "docs/plans/wa-diff-v1/plan.md",
+        "sha256": "9ba0dca75337e0a03271c5f4a0bc39201084cc6caaea94a073a5e00532425093"
+      }
+    ]
+  }
+}
