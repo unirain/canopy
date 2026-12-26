@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "20261226T102718Z-fe3c5a",
+  "ticket": "wa-diff-v1",
+  "type": "verification",
+  "at": "2026-12-26T10:27:18Z",
+  "seq": 1798280838754762000,
+  "branch": "feat/task-014-outer-loop-verify-r2",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "136e715824996ba4d9cd7ac5646252f4a5cac959",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-v1-test-136e7158.md",
+    "note": "Re-verify Round 1 passed: SEC-002 & FR-019 blockers fixed & regression-tested, all Rust/TS/Playwright WebKit/license/5-run bench checks green",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-v1/intent.md",
+        "sha256": "21ac74cdb7037e0b13f346d56f0c574b8a7f9a9b285d61b8e2ae4adaffdc322e"
+      },
+      {
+        "path": "docs/plans/wa-diff-v1/spec.md",
+        "sha256": "29bec66c9cbd2842b7e83e162aea2b0f96232708a3d7b26732a9fa8065f79685"
+      },
+      {
+        "path": "docs/plans/wa-diff-v1/plan.md",
+        "sha256": "9ba0dca75337e0a03271c5f4a0bc39201084cc6caaea94a073a5e00532425093"
+      }
+    ]
+  }
+}
