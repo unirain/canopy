@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T092609Z-55e7a9",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T09:26:09Z",
+  "seq": 1798277169103203000,
+  "branch": "feat/task-012-inline-edit",
+  "data": {
+    "task": "TASK-012",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented CodeMirror 6 lazy inline diff editing and O_NOFOLLOW verified zero-temp-file save guard; 120 Rust + 53 JS tests pass, 0 clippy/lint errors, 2-round visual checks clean, GATE-003 5-run 30-repo benchmark PASS (cold p95 1800ms, refresh p95 339ms, idle phys_footprint max 153.6MB / footprint CLI 219.13MB, 2k scroll max 2.0ms)."
+  }
+}
