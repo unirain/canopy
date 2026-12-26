@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T084559Z-a3871d",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T08:45:59Z",
+  "seq": 1798274759026857000,
+  "branch": "feat/task-010-commit-graph",
+  "data": {
+    "branch": "feat/task-010-commit-graph",
+    "base": "main@12b10f56",
+    "tasks": [
+      "TASK-010"
+    ],
+    "purpose": "Paginated Commit Graph DAG backend & virtualized Canvas/SVG lane renderer (DEC-007)"
+  }
+}

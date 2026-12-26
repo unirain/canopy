@@ -1,0 +1,609 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { Window } from 'happy-dom';
+import type {
+  BranchInfo,
+  CommitGraphFilter,
+  CommitGraphNode,
+  CommitGraphPage,
+  WorktreeSummary,
+} from '../../types/ipc';
+
+// Register happy-dom globals BEFORE importing React / @testing-library/react, and backfill
+// DOM constructors when running inside a multi-file `bun test src/` suite.
+const activeWin =
+  typeof window !== 'undefined' && 'document' in window
+    ? (window as unknown as Window)
+    : new Window();
+Object.assign(globalThis, {
+  window: activeWin,
+  document: activeWin.document,
+  navigator: activeWin.navigator,
+  HTMLElement: activeWin.HTMLElement,
+  HTMLInputElement: activeWin.HTMLInputElement,
+  HTMLTextAreaElement: activeWin.HTMLTextAreaElement,
+  HTMLSelectElement: activeWin.HTMLSelectElement,
+  HTMLButtonElement: activeWin.HTMLButtonElement,
+  SVGElement: activeWin.SVGElement,
+  Element: activeWin.Element,
+  Node: activeWin.Node,
+  Event: activeWin.Event,
+  InputEvent: activeWin.InputEvent,
+  MouseEvent: activeWin.MouseEvent,
+  KeyboardEvent: activeWin.KeyboardEvent,
+  customElements: activeWin.customElements,
+});
+
+const { cleanup, fireEvent, render, waitFor } = await import(
+  '@testing-library/react'
+);
+
+const { computeGraphLayout } = await import('./laneLayout');
+import type { ComputedGraphLayout } from './laneLayout';
+const { CommitGraphView } = await import('./CommitGraphView');
+
+function typeIntoInput(element: HTMLElement, value: string): void {
+  fireEvent.focus(element);
+  fireEvent.change(element, { target: { value } });
+  fireEvent.keyUp(element, { key: value.slice(-1) || 'Backspace' });
+}
+
+function makeNode(
+  sha: string,
+  parents: string[],
+  overrides: Partial<CommitGraphNode> = {}
+): CommitGraphNode {
+  return {
+    sha,
+    shortSha: sha.slice(0, 7),
+    parents,
+    authorName: 'Alice Engineer',
+    authorEmail: 'alice@wa-diff.local',
+    timestamp: 1_700_000_000,
+    subject: `commit ${sha}`,
+    refs: [],
+    worktreeNames: [],
+    isHead: false,
+    isWip: false,
+    ...overrides,
+  };
+}
+
+function makeWorktree(
+  overrides: Partial<WorktreeSummary> = {}
+): WorktreeSummary {
+  return {
+    id: 'wt-main',
+    repoId: 'repo-01',
+    repoCommonGitDir: '/tmp/wa-diff-repo/.git',
+    repoName: 'wa-diff',
+    name: 'wa-diff-main',
+    path: '/tmp/wa-diff-repo',
+    isMain: true,
+    branch: 'main',
+    headShortSha: 'a1b2c3d',
+    detached: false,
+    unborn: false,
+    dirtyFileCount: 1,
+    stagedCount: 0,
+    unstagedCount: 1,
+    untrackedCount: 0,
+    insertions: 4,
+    deletions: 1,
+    ahead: 0,
+    behind: 0,
+    openNoteCount: 0,
+    outdatedNoteCount: 0,
+    conflictState: {
+      kind: 'none',
+      conflictedFiles: [],
+      readyToComplete: false,
+      canAbort: false,
+    },
+    missingOnDisk: false,
+    isLocalVolume: true,
+    manualRefreshOnly: false,
+    hasSubmodules: false,
+    lastRefreshedAt: '2026-12-26T00:00:00Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Verifies strict topological lane invariants across every row of a computed graph layout:
+ * 1. Zero active column collisions (passing lanes unique and disjoint from `row.column`).
+ * 2. Strict row-to-row boundary continuity (`rows[i].activeColumnsAfter == rows[i+1].activeColumnsBefore`).
+ * 3. Every incoming/outgoing edge anchors validly onto occupied boundary columns and `row.column`.
+ * 4. `maxColumns` strictly bounds all used column indices.
+ */
+function assertLayoutInvariants(layout: ComputedGraphLayout): void {
+  for (let i = 0; i < layout.rows.length; i += 1) {
+    const row = layout.rows[i];
+
+    // All column indices strictly within [0, maxColumns)
+    expect(row.column).toBeGreaterThanOrEqual(0);
+    expect(row.column).toBeLessThan(layout.maxColumns);
+
+    // Passing lanes: strictly unique columns, none overlapping `row.column`
+    const passingCols = row.passingLanes.map((l) => l.column);
+    expect(new Set(passingCols).size).toBe(passingCols.length);
+    expect(passingCols).not.toContain(row.column);
+    for (const col of passingCols) {
+      expect(col).toBeGreaterThanOrEqual(0);
+      expect(col).toBeLessThan(layout.maxColumns);
+    }
+
+    // Active boundary arrays must contain unique sorted indices
+    expect(new Set(row.activeColumnsBefore).size).toBe(
+      row.activeColumnsBefore.length
+    );
+    expect(new Set(row.activeColumnsAfter).size).toBe(
+      row.activeColumnsAfter.length
+    );
+
+    const beforeSet = new Set(row.activeColumnsBefore);
+    const afterSet = new Set(row.activeColumnsAfter);
+
+    // Every passing lane must exist on both top and bottom boundaries of this row
+    for (const col of passingCols) {
+      expect(beforeSet.has(col)).toBe(true);
+      expect(afterSet.has(col)).toBe(true);
+    }
+
+    // Validate edge geometry bindings
+    for (const edge of row.edges) {
+      if (edge.direction === 'in') {
+        expect(beforeSet.has(edge.fromColumn)).toBe(true);
+        expect(edge.toColumn).toBe(row.column);
+      } else {
+        expect(edge.fromColumn).toBe(row.column);
+        expect(afterSet.has(edge.toColumn)).toBe(true);
+      }
+    }
+
+    // Continuity invariant across adjacent rows
+    if (i < layout.rows.length - 1) {
+      expect(row.activeColumnsAfter).toEqual(
+        layout.rows[i + 1].activeColumnsBefore
+      );
+    }
+  }
+}
+
+type InvokeHandler = (
+  cmd: string,
+  args?: Record<string, unknown>
+) => Promise<unknown>;
+let mockInvokeImpl: InvokeHandler = async () => {
+  throw new Error('Unhandled invoke');
+};
+const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
+  mockInvokeImpl(cmd, args)
+);
+
+let prevTauriInternals: unknown;
+
+beforeEach(() => {
+  invokeSpy.mockClear();
+  const winRecord = window as unknown as Record<string, unknown>;
+  prevTauriInternals = winRecord.__TAURI_INTERNALS__;
+  winRecord.__TAURI_INTERNALS__ = {
+    invoke: (cmd: string, args?: Record<string, unknown>) =>
+      invokeSpy(cmd, args),
+    convertFileSrc: (path: string) =>
+      `asset://localhost/${encodeURIComponent(path)}`,
+  };
+  mockInvokeImpl = async (cmd) => {
+    if (cmd === 'list_branches') {
+      const branches: BranchInfo[] = [
+        {
+          name: 'main',
+          isCurrent: true,
+          isRemote: false,
+          ahead: 0,
+          behind: 0,
+          headSha: 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111',
+          merged: true,
+        },
+        {
+          name: 'feat/graph',
+          isCurrent: false,
+          isRemote: false,
+          ahead: 2,
+          behind: 0,
+          headSha: 'bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222',
+          merged: false,
+        },
+        {
+          name: 'origin/main',
+          isCurrent: false,
+          isRemote: true,
+          ahead: 0,
+          behind: 0,
+          headSha: 'aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111',
+          merged: true,
+        },
+      ];
+      return branches;
+    }
+    if (cmd === 'copy_to_clipboard') return null;
+    return { nodes: [], hasMore: false, nextSkip: 0 } satisfies CommitGraphPage;
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  const winRecord = window as unknown as Record<string, unknown>;
+  if (prevTauriInternals === undefined) {
+    delete winRecord.__TAURI_INTERNALS__;
+  } else {
+    winRecord.__TAURI_INTERNALS__ = prevTauriInternals;
+  }
+});
+
+describe('laneLayout pure topological layout (DEC-007)', () => {
+  it('keeps linear history in column 0 and terminates cleanly at root commit', () => {
+    const nodes = [
+      makeNode('c3', ['c2'], { isHead: true, refs: ['HEAD', 'main'] }),
+      makeNode('c2', ['c1']),
+      makeNode('c1', ['c0']),
+      makeNode('c0', []),
+    ];
+
+    const layout = computeGraphLayout(nodes);
+    assertLayoutInvariants(layout);
+    expect(layout.maxColumns).toBe(1);
+    expect(layout.rows.map((r) => r.column)).toEqual([0, 0, 0, 0]);
+    expect(layout.rows[3].activeColumnsAfter).toEqual([]);
+  });
+
+  it('handles branch forks and 2-parent merges in both topo orderings without shifting trunk', () => {
+    // Ordering 1: secondary parent P2 appears before primary parent P1
+    const diamondA = [
+      makeNode('M', ['P1', 'P2']),
+      makeNode('P2', ['B0']),
+      makeNode('P1', ['B0']),
+      makeNode('B0', []),
+    ];
+    const layoutA = computeGraphLayout(diamondA);
+    assertLayoutInvariants(layoutA);
+    expect(layoutA.rows[0].column).toBe(0); // M
+    expect(layoutA.rows[1].column).toBe(1); // P2
+    expect(layoutA.rows[2].column).toBe(0); // P1 stays on trunk col 0
+    expect(layoutA.rows[3].column).toBe(0); // B0 stays on trunk col 0
+    expect(
+      layoutA.rows[3].edges.filter((e) => e.direction === 'in')
+    ).toHaveLength(2);
+    expect(layoutA.rows[3].activeColumnsAfter).toEqual([]);
+
+    // Ordering 2: primary parent P1 appears before secondary parent P2
+    const diamondB = [
+      makeNode('M', ['P1', 'P2']),
+      makeNode('P1', ['B0']),
+      makeNode('P2', ['B0']),
+      makeNode('B0', []),
+    ];
+    const layoutB = computeGraphLayout(diamondB);
+    assertLayoutInvariants(layoutB);
+    expect(layoutB.rows[0].column).toBe(0); // M
+    expect(layoutB.rows[1].column).toBe(0); // P1
+    expect(layoutB.rows[2].column).toBe(1); // P2
+    expect(layoutB.rows[3].column).toBe(0); // B0
+    // P2 curves left into col 0 immediately since B0 is already expected in col 0
+    const p2Out = layoutB.rows[2].edges.find((e) => e.direction === 'out');
+    expect(p2Out?.fromColumn).toBe(1);
+    expect(p2Out?.toColumn).toBe(0);
+    expect(layoutB.rows[3].activeColumnsAfter).toEqual([]);
+  });
+
+  it('lays out 3-parent and 4-parent octopus merges with zero active column collisions', () => {
+    const octopus3 = [
+      makeNode('OCT3', ['P1', 'P2', 'P3'], { isHead: true }),
+      makeNode('P3', ['BASE']),
+      makeNode('P2', ['BASE']),
+      makeNode('P1', ['BASE']),
+      makeNode('BASE', []),
+    ];
+
+    const layout3 = computeGraphLayout(octopus3);
+    assertLayoutInvariants(layout3);
+    expect(layout3.maxColumns).toBe(3);
+
+    const outEdges3 = layout3.rows[0].edges.filter((e) => e.direction === 'out');
+    expect(outEdges3.map((e) => e.toColumn)).toEqual([0, 1, 2]);
+    expect(layout3.rows[1].column).toBe(2);
+    expect(layout3.rows[2].column).toBe(1);
+    expect(layout3.rows[3].column).toBe(0);
+    expect(layout3.rows[4].column).toBe(0);
+    expect(layout3.rows[4].edges.filter((e) => e.direction === 'in')).toHaveLength(3);
+
+    const octopus4 = [
+      makeNode('OCT4', ['A', 'B', 'C', 'D']),
+      makeNode('A', ['ROOT']),
+      makeNode('B', ['ROOT']),
+      makeNode('C', ['ROOT']),
+      makeNode('D', ['ROOT']),
+      makeNode('ROOT', []),
+    ];
+    const layout4 = computeGraphLayout(octopus4);
+    assertLayoutInvariants(layout4);
+    expect(layout4.maxColumns).toBe(4);
+    expect(layout4.rows[0].activeColumnsAfter).toEqual([0, 1, 2, 3]);
+    expect(layout4.rows[5].column).toBe(0);
+    expect(layout4.rows[5].activeColumnsAfter).toEqual([]);
+  });
+
+  it('handles orphan branches, detached HEAD, WIP node, and truncated page boundaries cleanly', () => {
+    const complex = [
+      makeNode('WIP', ['H1'], {
+        shortSha: 'WIP',
+        isWip: true,
+        refs: ['WIP'],
+        worktreeNames: ['repo-main'],
+      }),
+      makeNode('DET', ['A1'], {
+        refs: ['HEAD'],
+        worktreeNames: ['wt-detached'],
+      }),
+      makeNode('H1', ['A1'], { isHead: true, refs: ['HEAD', 'main'] }),
+      makeNode('ORPHAN_TIP', ['ORPHAN_ROOT'], { refs: ['gh-pages'] }),
+      makeNode('A1', ['A0']),
+      makeNode('ORPHAN_ROOT', []),
+      makeNode('A0', ['BEYOND_PAGE_PARENT']),
+    ];
+
+    const layout = computeGraphLayout(complex);
+    assertLayoutInvariants(layout);
+
+    // Deterministic output across invocations
+    expect(computeGraphLayout(complex)).toEqual(layout);
+
+    // WIP connects to H1 via dashed lane even with detached tip interleaved
+    const wipRow = layout.rows[0];
+    expect(wipRow.column).toBe(0);
+    expect(wipRow.edges[0].isDashed).toBe(true);
+    expect(wipRow.edges[0].targetSha).toBe('H1');
+
+    // Detached commit gets its own lane (col 1) while WIP lane passes cleanly through col 0
+    expect(layout.rows[1].column).toBe(1);
+    expect(layout.rows[1].passingLanes).toEqual([
+      { column: 0, colorIndex: 0, isWip: true },
+    ]);
+
+    // H1 receives dashed incoming edge from WIP at col 0
+    expect(layout.rows[2].column).toBe(0);
+    expect(layout.rows[2].edges.some((e) => e.direction === 'in' && e.isDashed)).toBe(true);
+
+    // Orphan root terminates its lane cleanly without affecting main trunk's truncated continuation
+    const orphanRootRow = layout.rows[5];
+    expect(orphanRootRow.edges.filter((e) => e.direction === 'out')).toHaveLength(0);
+
+    // Truncated bottom commit keeps a single continuing outgoing edge to BEYOND_PAGE_PARENT
+    const bottomRow = layout.rows[6];
+    expect(bottomRow.activeColumnsAfter).toHaveLength(1);
+    expect(bottomRow.edges.some((e) => e.targetSha === 'BEYOND_PAGE_PARENT')).toBe(true);
+  });
+
+  it('maintains zero active column collisions across a 300-commit multi-branch stress graph', () => {
+    const nodes: CommitGraphNode[] = [];
+    // Build a 300-commit graph with interleaved forks, 2-way merges, and periodic 3-way octopus merges.
+    for (let i = 0; i < 300; i += 1) {
+      const sha = `c${String(i).padStart(4, '0')}`;
+      const parents: string[] = [];
+      if (i + 1 < 300) parents.push(`c${String(i + 1).padStart(4, '0')}`);
+      if (i % 15 === 0 && i + 4 < 300) {
+        parents.push(`c${String(i + 4).padStart(4, '0')}`);
+      }
+      if (i % 30 === 0 && i + 7 < 300) {
+        parents.push(`c${String(i + 7).padStart(4, '0')}`);
+      }
+      nodes.push(makeNode(sha, parents));
+    }
+
+    const layout = computeGraphLayout(nodes);
+    assertLayoutInvariants(layout);
+    expect(layout.rows).toHaveLength(300);
+  });
+});
+
+describe('CommitGraphView functional pagination, 5 filters, and commit inspect', () => {
+  it('loads page 1, paginates page 2 via Load More, and renders refs, WIP, and worktree pills', async () => {
+    const headSha = '1111111111111111111111111111111111111111';
+    const parentSha = '2222222222222222222222222222222222222222';
+    const page2Sha = '3333333333333333333333333333333333333333';
+
+    mockInvokeImpl = async (cmd, args) => {
+      if (cmd === 'list_branches') return [];
+      if (cmd === 'get_commit_graph') {
+        const filter = args?.filter as CommitGraphFilter;
+        if (filter.skip === 0) {
+          return {
+            nodes: [
+              makeNode('WIP', [headSha], {
+                shortSha: 'WIP',
+                authorName: 'Working Tree',
+                authorEmail: '',
+                subject: 'Uncommitted changes (1 unstaged)',
+                refs: ['WIP'],
+                worktreeNames: ['wa-diff-main'],
+                isWip: true,
+              }),
+              makeNode(headSha, [parentSha], {
+                subject: 'feat(graph): initial virtualized lanes',
+                refs: ['HEAD', 'main', 'tag: v1.0.0'],
+                worktreeNames: ['wa-diff-main', 'wt-alpha'],
+                isHead: true,
+              }),
+              makeNode(parentSha, [page2Sha], {
+                subject: 'chore: base commit',
+                refs: ['origin/main'],
+              }),
+            ],
+            hasMore: true,
+            nextSkip: 200,
+          } satisfies CommitGraphPage;
+        }
+        if (filter.skip === 200) {
+          return {
+            nodes: [
+              makeNode(page2Sha, [], {
+                subject: 'chore: root commit from page 2',
+              }),
+            ],
+            hasMore: false,
+            nextSkip: 201,
+          } satisfies CommitGraphPage;
+        }
+      }
+      return null;
+    };
+
+    const selectedCommits: string[] = [];
+    const view = render(
+      <CommitGraphView
+        worktree={makeWorktree()}
+        onSelectCommit={(sha) => selectedCommits.push(sha)}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId(`graph-row-${headSha}`)).toBeTruthy();
+    });
+
+    // WIP pill, HEAD pill, tag pill, and linked worktree pointer pill rendered
+    expect(view.getByTestId('graph-row-WIP')).toBeTruthy();
+    expect(view.getByTestId('graph-ref-wip')).toBeTruthy();
+    expect(view.getByTestId('graph-ref-head')).toBeTruthy();
+    expect(view.getByTestId('graph-ref-tag-v1.0.0')).toBeTruthy();
+    expect(view.getByTestId('graph-wt-pill-wt-alpha')).toBeTruthy();
+
+    // Load More appends page 2 with exact skip = 200 and limit = 200
+    fireEvent.click(view.getByTestId('graph-load-more'));
+
+    await waitFor(() => {
+      expect(view.getByTestId(`graph-row-${page2Sha}`)).toBeTruthy();
+      expect(view.getByTestId('graph-end-of-history')).toBeTruthy();
+    });
+
+    const graphCalls = invokeSpy.mock.calls.filter(
+      (c) => c[0] === 'get_commit_graph'
+    );
+    expect(graphCalls).toHaveLength(2);
+    expect(graphCalls[1][1]).toEqual({
+      worktreePath: '/tmp/wa-diff-repo',
+      filter: { skip: 200, limit: 200 },
+    });
+
+    // Clicking a regular commit invokes `onSelectCommit(sha)` (`AC-010`)
+    fireEvent.click(view.getByTestId(`graph-row-${headSha}`));
+    expect(selectedCommits).toEqual([headSha]);
+
+    // Clicking WIP does NOT emit invalid "WIP" SHA, and exposes Inspect HEAD action
+    fireEvent.click(view.getByTestId('graph-row-WIP'));
+    expect(selectedCommits).toEqual([headSha]);
+    fireEvent.click(view.getByTestId('graph-inspect-wip-parent'));
+    expect(selectedCommits).toEqual([headSha, headSha]);
+  });
+
+  it('forwards all 5 filter controls accurately to get_commit_graph and clears cleanly', async () => {
+    const receivedFilters: CommitGraphFilter[] = [];
+    const targetSha = '9999999999999999999999999999999999999999';
+
+    mockInvokeImpl = async (cmd, args) => {
+      if (cmd === 'list_branches') return [];
+      if (cmd === 'get_commit_graph') {
+        receivedFilters.push(args?.filter as CommitGraphFilter);
+        return {
+          nodes: [
+            makeNode(targetSha, [], {
+              subject: 'fix(auth): rotate session key',
+              authorName: 'Alice Engineer',
+              refs: ['feat/auth'],
+            }),
+          ],
+          hasMore: false,
+          nextSkip: 1,
+        } satisfies CommitGraphPage;
+      }
+      if (cmd === 'copy_to_clipboard') return null;
+      return null;
+    };
+
+    const wt = makeWorktree({ path: '/tmp/repo-wt-a', name: 'wt-a' });
+    const onSelect = mock(() => {});
+
+    const view = render(
+      <CommitGraphView worktree={wt} onSelectCommit={onSelect} />
+    );
+
+    await waitFor(() => {
+      expect(receivedFilters.length).toBeGreaterThanOrEqual(1);
+    });
+    expect(receivedFilters[0]).toEqual({ skip: 0, limit: 200 });
+
+    // Apply all 5 filter controls: branch, author, message, path, and worktree scope
+    typeIntoInput(view.getByTestId('graph-filter-branch'), 'feat/auth');
+    typeIntoInput(view.getByTestId('graph-filter-author'), 'Alice');
+    typeIntoInput(view.getByTestId('graph-filter-message'), 'rotate session');
+    typeIntoInput(view.getByTestId('graph-filter-path'), 'src/auth.rs');
+    fireEvent.click(view.getByTestId('graph-scope-worktree'));
+    fireEvent.submit(view.getByTestId('graph-filter-form'));
+
+    await waitFor(() => {
+      const last = receivedFilters.at(-1);
+      expect(last).toEqual({
+        skip: 0,
+        limit: 200,
+        branch: 'feat/auth',
+        author: 'Alice',
+        message: 'rotate session',
+        path: 'src/auth.rs',
+        worktreePath: '/tmp/repo-wt-a',
+      });
+    });
+
+    // Selected commit summary bar actions: Copy SHA & Inspect Commit Diff
+    fireEvent.click(view.getByTestId('graph-copy-sha'));
+    await waitFor(() => {
+      const copyCall = invokeSpy.mock.calls.find(
+        (c) => c[0] === 'copy_to_clipboard'
+      );
+      expect(copyCall?.[1]).toEqual({ text: targetSha });
+    });
+
+    fireEvent.click(view.getByTestId('graph-inspect-commit'));
+    expect(onSelect).toHaveBeenCalledWith(targetSha);
+
+    // Clear Filters resets all 5 controls back to default unfiltered query
+    fireEvent.click(view.getByTestId('graph-clear-filters'));
+    await waitFor(() => {
+      expect(receivedFilters.at(-1)).toEqual({ skip: 0, limit: 200 });
+    });
+  });
+
+  it('renders clean empty states for unborn repositories and zero-match filters', async () => {
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'list_branches') return [];
+      if (cmd === 'get_commit_graph') {
+        return { nodes: [], hasMore: false, nextSkip: 0 } satisfies CommitGraphPage;
+      }
+      return null;
+    };
+
+    const view = render(
+      <CommitGraphView worktree={makeWorktree({ unborn: true })} onSelectCommit={() => {}} />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('graph-empty-state')).toBeTruthy();
+      expect(view.getByText(/No commits in this repository yet/i)).toBeTruthy();
+    });
+
+    // Apply a filter -> empty message reflects active filters with Clear Filters recovery
+    typeIntoInput(view.getByTestId('graph-filter-author'), 'Nobody');
+    fireEvent.submit(view.getByTestId('graph-filter-form'));
+
+    await waitFor(() => {
+      expect(view.getByText(/No commits match the active filters/i)).toBeTruthy();
+    });
+  });
+});

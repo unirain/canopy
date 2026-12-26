@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T090614Z-106431",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T09:06:14Z",
+  "seq": 1798275974390708000,
+  "branch": "feat/task-010-commit-graph",
+  "data": {
+    "task": "TASK-010",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented paginated Commit Graph DAG backend (git/graph.rs, commands/graph.rs) with 200/page pagination, decorations, linked worktree pointers, WIP node, 5-axis filtering, and unborn-HEAD safety, plus pure laneLayout.ts, virtualized CommitGraphCanvas, GraphFilterBar, and CommitGraphView. Verified 98 Rust tests (incl. 4 commit_graph_integration tests on 250+ commit multi-branch repo with 2 linked worktrees), clippy clean, 43 TS tests (incl. 8 graph.test.tsx tests), typecheck, lint, build, and 2-round Playwright visual checks at 1440x900 & 1280x800 light/dark."
+  }
+}
