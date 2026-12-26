@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T071819Z-5d2638",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T07:18:19Z",
+  "seq": 1798269499675314000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-004-bench-prototype",
+    "into": "main",
+    "commit": "bf09c4d9951b46ead3ba29307da01ac1acb43991"
+  }
+}
