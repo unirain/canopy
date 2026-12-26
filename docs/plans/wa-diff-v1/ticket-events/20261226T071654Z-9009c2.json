@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T071654Z-9009c2",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T07:16:54Z",
+  "seq": 1798269414625497000,
+  "branch": "feat/task-004-bench-prototype",
+  "data": {
+    "task": "TASK-004",
+    "status": "Done",
+    "commit": "",
+    "note": "GATE-001 passed (5 runs): coldStart p95=1417ms (p50=866ms <=2000ms), refresh p95=334ms (p50=329ms <=2000ms), idle500 phys_footprint max=148.74MB (footprint CLI max=213.85MB <=300MB, 4 procs), 2k scroll max=1.0ms (<=100ms), @pierre/diffs@1.7.3 shiki-js worker ready (Apache-2.0), 268 Cargo + 287 npm OSS licenses, 0 paid endpoints; 2-round live WKWebView screenshots verified."
+  }
+}
