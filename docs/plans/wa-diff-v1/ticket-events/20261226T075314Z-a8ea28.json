@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261226T075314Z-a8ea28",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-26T07:53:14Z",
+  "seq": 1798271594893452000,
+  "branch": "main",
+  "data": {
+    "summary": "PG-002 (TASK-005 Radar/All-Dirty & TASK-006 Multi-Scope Diff Viewer) integrated on main. All 57 Rust tests + 16 frontend tests pass with 0 clippy/lint/typecheck warnings.",
+    "next_steps": [
+      "Launch PG-003 (TASK-007 Viewed/Annotations & TASK-008 Staging/Commit/Diagnostics) in parallel"
+    ],
+    "blockers": []
+  }
+}

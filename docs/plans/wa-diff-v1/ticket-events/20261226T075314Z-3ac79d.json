@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T075314Z-3ac79d",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T07:53:14Z",
+  "seq": 1798271594793488000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-006-diff-viewer",
+    "into": "main",
+    "commit": "21eeee94151f60468026c7d077b3f32f18a124ce"
+  }
+}

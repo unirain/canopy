@@ -54,10 +54,7 @@ const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
   mockInvokeImpl(cmd, args)
 );
 
-mock.module('@tauri-apps/api/core', () => ({
-  invoke: invokeSpy,
-  convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
-}));
+let prevTauriInternals: unknown;
 
 const { DiffWorkbench } = await import('./DiffWorkbench');
 const { FallbackCards } = await import('./FallbackCards');
@@ -188,6 +185,12 @@ function makeBundle(files: DiffFileEntry[], scopeKey = 'uncommitted'): DiffBundl
 beforeEach(() => {
   useDiffStore.getState().reset();
   invokeSpy.mockClear();
+  const winRecord = window as unknown as Record<string, unknown>;
+  prevTauriInternals = winRecord.__TAURI_INTERNALS__;
+  winRecord.__TAURI_INTERNALS__ = {
+    invoke: (cmd: string, args?: Record<string, unknown>) => invokeSpy(cmd, args),
+    convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
+  };
   mockInvokeImpl = async (cmd) => {
     if (cmd === 'list_annotations') return [];
     if (cmd === 'list_branches') return [];
@@ -217,6 +220,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  const winRecord = window as unknown as Record<string, unknown>;
+  if (prevTauriInternals === undefined) {
+    delete winRecord.__TAURI_INTERNALS__;
+  } else {
+    winRecord.__TAURI_INTERNALS__ = prevTauriInternals;
+  }
 });
 
 describe('diffStore LRU cache eviction (NFR-003)', () => {
