@@ -1,31 +1,15 @@
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 
 use tauri::State;
 
 use crate::diff::service;
-use crate::env::EnvResolver;
 use crate::git::executor::GitExecutor;
 use crate::ipc::types::{AppResult, DiffBundle, DiffFileEntry, DiffScope};
 use crate::store::ReviewStore;
 use crate::AppState;
 
-static DIFF_EXECUTOR: OnceLock<GitExecutor> = OnceLock::new();
-
 fn shared_diff_executor(state: &AppState) -> GitExecutor {
-    DIFF_EXECUTOR
-        .get_or_init(|| {
-            let env_map: HashMap<String, String> = EnvResolver::global()
-                .vars()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            GitExecutor::new()
-                .with_diagnostics(state.diagnostics.clone())
-                .with_env(env_map)
-        })
-        .clone()
+    state.git_executor()
 }
 
 #[tauri::command]

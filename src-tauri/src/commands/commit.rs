@@ -1,6 +1,4 @@
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::OnceLock;
 
 use tauri::State;
 
@@ -11,24 +9,8 @@ use crate::git::staging as git_staging;
 use crate::ipc::types::{AppError, AppErrorCode, AppResult};
 use crate::AppState;
 
-static COMMIT_EXECUTOR: OnceLock<GitExecutor> = OnceLock::new();
-
 fn shared_commit_executor(state: &AppState) -> GitExecutor {
-    let env = EnvResolver::global();
-    state.set_env_hints(env.hints().clone());
-
-    COMMIT_EXECUTOR
-        .get_or_init(|| {
-            let env_map: HashMap<String, String> = env
-                .vars()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            GitExecutor::new()
-                .with_diagnostics(state.diagnostics.clone())
-                .with_env(env_map)
-        })
-        .clone()
+    state.git_executor()
 }
 
 fn enrich_diagnostic_error(mut err: AppError) -> AppError {

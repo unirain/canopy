@@ -14,10 +14,12 @@ pub mod store;
 pub mod watcher;
 pub mod workspace;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use diagnostics::DiagnosticsService;
+use git::executor::GitExecutor;
 use ipc::types::EnvDiagnosticHints;
 
 pub struct AppState {
@@ -26,6 +28,7 @@ pub struct AppState {
     pub log_dir: PathBuf,
     pub env_hints: Mutex<EnvDiagnosticHints>,
     pub watched_repo_count: Mutex<usize>,
+    git_executor: OnceLock<GitExecutor>,
 }
 
 impl AppState {
@@ -43,7 +46,29 @@ impl AppState {
             log_dir,
             env_hints: Mutex::new(EnvDiagnosticHints::default()),
             watched_repo_count: Mutex::new(0),
+            git_executor: OnceLock::new(),
         }
+    }
+
+    /// Returns the single process-wide `GitExecutor` shared across all Tauri commands so
+    /// the bounded read semaphore (8) and per-`CanonicalCommonGitDir` write mutex serialize
+    /// operations consistently across `workspace`, `diff`, `review`, `commit`, `git_ops`,
+    /// `graph`, `blame_history`, and `edit` (`IR-001`, `NFR-005`).
+    pub fn git_executor(&self) -> GitExecutor {
+        self.git_executor
+            .get_or_init(|| {
+                let env = crate::env::EnvResolver::global();
+                self.set_env_hints(env.hints().clone());
+                let env_map: HashMap<String, String> = env
+                    .vars()
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                GitExecutor::new()
+                    .with_diagnostics(Arc::clone(&self.diagnostics))
+                    .with_env(env_map)
+            })
+            .clone()
     }
 
     pub fn watched_count(&self) -> usize {

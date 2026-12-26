@@ -2,14 +2,13 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, State};
 
-use crate::env::EnvResolver;
 use crate::ipc::types::{AppResult, WorkspaceSnapshot};
 use crate::workspace::{sync_global_workspace_watcher, WorkspaceRegistry};
 use crate::AppState;
 
 fn build_registry(state: &AppState) -> WorkspaceRegistry {
-    state.set_env_hints(EnvResolver::global().hints().clone());
     WorkspaceRegistry::new(state.db_path.clone(), Some(Arc::clone(&state.diagnostics)))
+        .with_executor(state.git_executor())
 }
 
 fn attach_watchers_best_effort(app: &AppHandle, state: &AppState, snapshot: &WorkspaceSnapshot) {

@@ -5,12 +5,10 @@ use std::sync::{Mutex, OnceLock};
 use tauri::State;
 
 use crate::edit::save_guard;
-use crate::env::EnvResolver;
 use crate::git::executor::GitExecutor;
 use crate::ipc::types::{AppResult, InlineEditSaveRequest, InlineEditSession};
 use crate::AppState;
 
-static EDIT_EXECUTOR: OnceLock<GitExecutor> = OnceLock::new();
 static SESSION_MTIME_BRIDGE: OnceLock<Mutex<SessionMtimeBridge>> = OnceLock::new();
 
 const MAX_TRACKED_SESSIONS: usize = 64;
@@ -69,21 +67,7 @@ fn mtime_bridge() -> &'static Mutex<SessionMtimeBridge> {
 }
 
 fn shared_edit_executor(state: &AppState) -> GitExecutor {
-    let env = EnvResolver::global();
-    state.set_env_hints(env.hints().clone());
-
-    EDIT_EXECUTOR
-        .get_or_init(|| {
-            let env_map: HashMap<String, String> = env
-                .vars()
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            GitExecutor::new()
-                .with_diagnostics(state.diagnostics.clone())
-                .with_env(env_map)
-        })
-        .clone()
+    state.git_executor()
 }
 
 #[tauri::command]

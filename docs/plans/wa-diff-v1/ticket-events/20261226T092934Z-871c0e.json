@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261226T092934Z-871c0e",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-26T09:29:34Z",
+  "seq": 1798277374215975000,
+  "branch": "main",
+  "data": {
+    "summary": "PHASE-003 (TASK-010..TASK-012) & all 8 core capabilities integrated on main; unified single AppState::git_executor across all commands; GATE-003 5-run 30-repo benchmark PASSED (coldStart p95 1800ms, refresh p95 339ms, phys_footprint max 153.60MB Rust / 219.13MB CLI, 2k scroll max 2.0ms).",
+    "next_steps": [
+      "Execute TASK-013 (Apple Silicon release .app build, license audit, release benchmark & rollout-checklist.md), then transition Ticket to Verifying (TASK-014)"
+    ],
+    "blockers": []
+  }
+}
