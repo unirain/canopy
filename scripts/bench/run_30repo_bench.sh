@@ -1,0 +1,574 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export PATH="$HOME/.cargo/bin:$PATH"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT_DIR/src-tauri/target}"
+
+RUNS=1
+MODE="smoke"
+NO_BUILD=0
+HOLD_MS=0
+REPORT_JSON=""
+
+usage() {
+  cat <<'EOF'
+Usage: run_30repo_bench.sh [--smoke | --runs N] [--no-build] [--report <json-path>] [--hold-ms N]
+
+Builds the real Tauri v2 macOS arm64 release binary (with embedded Vite dist),
+generates a real 30-repo APFS fixture, runs cold starts measuring:
+  - NFR-001: Cold start to interactive 30-repo Radar + diff (p95 <= 2000 ms)
+  - NFR-002: External file edit -> FSEvents -> UI paint latency (p95 <= 2000 ms)
+  - NFR-003: Summed macOS phys_footprint across wa-diff + WebKit helpers (<= 300 MB)
+             cross-checked with /usr/bin/footprint
+  - NFR-004: 2,000-line diff scroll smoothness (max frame delta <= 100 ms)
+  - A-SPEC-01: @pierre/diffs Shiki Web Worker active inside macOS WKWebView
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --smoke)
+      MODE="smoke"
+      RUNS=1
+      shift
+      ;;
+    --runs)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --runs requires a positive integer" >&2
+        exit 2
+      fi
+      MODE="runs"
+      RUNS="$2"
+      shift 2
+      ;;
+    --no-build)
+      NO_BUILD=1
+      shift
+      ;;
+    --report)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --report requires a file path" >&2
+        exit 2
+      fi
+      REPORT_JSON="$2"
+      shift 2
+      ;;
+    --hold-ms)
+      if [[ $# -lt 2 ]]; then
+        echo "ERROR: --hold-ms requires milliseconds" >&2
+        exit 2
+      fi
+      HOLD_MS="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "ERROR: Unknown argument: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if ! [[ "$RUNS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "ERROR: --runs must be a positive integer, got '$RUNS'" >&2
+  exit 2
+fi
+
+BIN_PATH="$TARGET_DIR/release/wa-diff"
+
+if [[ "$NO_BUILD" -eq 0 ]]; then
+  echo "=== Building production frontend bundle (bun run build) ==="
+  (cd "$ROOT_DIR" && bun run build)
+  echo "=== Building production Tauri v2 arm64 binary (custom-protocol) ==="
+  CARGO_TARGET_DIR="$TARGET_DIR" cargo build \
+    --release \
+    --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" \
+    --features tauri/custom-protocol
+fi
+
+if [[ ! -x "$BIN_PATH" ]]; then
+  echo "ERROR: Compiled wa-diff binary not found or not executable at $BIN_PATH" >&2
+  exit 1
+fi
+
+BASE_TMP="${TMPDIR:-/tmp}"
+BASE_TMP="${BASE_TMP%/}"
+RUN_TMP_DIR="${BASE_TMP}/wa-diff-bench-run-$$"
+mkdir -p "$RUN_TMP_DIR"
+FIXTURE_DIR=""
+ACTIVE_PID=""
+
+cleanup() {
+  if [[ -n "$ACTIVE_PID" ]] && kill -0 "$ACTIVE_PID" 2>/dev/null; then
+    kill -TERM "$ACTIVE_PID" 2>/dev/null || true
+    sleep 0.3
+    kill -KILL "$ACTIVE_PID" 2>/dev/null || true
+  fi
+  if [[ -n "$FIXTURE_DIR" && -d "$FIXTURE_DIR" ]]; then
+    rm -rf "$FIXTURE_DIR"
+  fi
+  if [[ -d "$RUN_TMP_DIR" ]]; then
+    rm -rf "$RUN_TMP_DIR"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+echo "=== Generating 30-repository APFS benchmark fixture ==="
+FIXTURE_DIR="$("$SCRIPT_DIR/generate_30repo_fixture.sh" --keep)"
+echo "Fixture ready: $FIXTURE_DIR"
+
+TARGET_EDIT_FILE="$FIXTURE_DIR/repo-01/src/bench_live_target.ts"
+if [[ ! -f "$TARGET_EDIT_FILE" ]]; then
+  echo "ERROR: Expected target edit file missing: $TARGET_EDIT_FILE" >&2
+  exit 1
+fi
+
+RUN_RECORDS_FILE="$RUN_TMP_DIR/runs.jsonl"
+: > "$RUN_RECORDS_FILE"
+
+for (( run=1; run<=RUNS; run++ )); do
+  echo ""
+  echo "=== Run ${run}/${RUNS} (mode=${MODE}) ==="
+
+  # Reset target file cleanly before each cold run so every run executes the exact same diff mutation
+  git -C "$FIXTURE_DIR/repo-01" checkout -- src/bench_live_target.ts
+
+  READY_FILE="$RUN_TMP_DIR/ready-${run}.json"
+  OUT_FILE="$RUN_TMP_DIR/out-${run}.json"
+  STDERR_FILE="$RUN_TMP_DIR/stderr-${run}.log"
+  FOOTPRINT_JSON="$RUN_TMP_DIR/footprint-${run}.json"
+  rm -f "$READY_FILE" "$OUT_FILE" "$STDERR_FILE" "$FOOTPRINT_JSON"
+
+  # Spawn wa-diff via macOS posix_spawn + responsibility_spawnattrs_setdisclaim(1),
+  # matching standalone macOS .app / LaunchServices process responsibility so
+  # responsibility_get_pid_responsible_for_pid attributes all com.apple.WebKit.* helpers
+  # directly to wa-diff (NFR-003 / AC-015).
+  SPAWN_INFO="$(python3 - "$BIN_PATH" "$FIXTURE_DIR" "$READY_FILE" "$OUT_FILE" "$HOLD_MS" "$STDERR_FILE" <<'PY'
+import ctypes, os, sys, time
+
+bin_path, fixture_dir, ready_file, out_file, hold_ms, stderr_file = sys.argv[1:7]
+
+lib = ctypes.CDLL(None)
+spawnattr_init = lib.posix_spawnattr_init
+spawnattr_init.argtypes = [ctypes.c_void_p]
+spawnattr_init.restype = ctypes.c_int
+
+spawnattr_destroy = lib.posix_spawnattr_destroy
+spawnattr_destroy.argtypes = [ctypes.c_void_p]
+spawnattr_destroy.restype = ctypes.c_int
+
+disclaim = lib.responsibility_spawnattrs_setdisclaim
+disclaim.argtypes = [ctypes.c_void_p, ctypes.c_int]
+disclaim.restype = ctypes.c_int
+
+file_actions_init = lib.posix_spawn_file_actions_init
+file_actions_init.argtypes = [ctypes.c_void_p]
+file_actions_init.restype = ctypes.c_int
+
+file_actions_destroy = lib.posix_spawn_file_actions_destroy
+file_actions_destroy.argtypes = [ctypes.c_void_p]
+file_actions_destroy.restype = ctypes.c_int
+
+file_actions_addopen = lib.posix_spawn_file_actions_addopen
+file_actions_addopen.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_uint16]
+file_actions_addopen.restype = ctypes.c_int
+
+posix_spawn = lib.posix_spawn
+posix_spawn.argtypes = [
+    ctypes.POINTER(ctypes.c_int),
+    ctypes.c_char_p,
+    ctypes.c_void_p,
+    ctypes.c_void_p,
+    ctypes.POINTER(ctypes.c_char_p),
+    ctypes.POINTER(ctypes.c_char_p),
+]
+posix_spawn.restype = ctypes.c_int
+
+attr = ctypes.c_void_p()
+assert spawnattr_init(ctypes.byref(attr)) == 0
+assert disclaim(ctypes.byref(attr), 1) == 0
+
+actions = ctypes.c_void_p()
+assert file_actions_init(ctypes.byref(actions)) == 0
+assert file_actions_addopen(ctypes.byref(actions), 1, b"/dev/null", os.O_WRONLY, 0o644) == 0
+assert file_actions_addopen(ctypes.byref(actions), 2, stderr_file.encode(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644) == 0
+
+env = dict(os.environ)
+env["WA_DIFF_BENCH_ROOT"] = fixture_dir
+env["WA_DIFF_BENCH_READY"] = ready_file
+env["WA_DIFF_BENCH_OUT"] = out_file
+env["WA_DIFF_BENCH_HOLD_MS"] = hold_ms
+
+launch_ms = int(time.time() * 1000)
+env["WA_DIFF_BENCH_LAUNCH_EPOCH_MS"] = str(launch_ms)
+
+argv = (ctypes.c_char_p * 2)(bin_path.encode(), None)
+env_list = [f"{k}={v}".encode() for k, v in env.items()]
+envp = (ctypes.c_char_p * (len(env_list) + 1))(*env_list, None)
+
+pid = ctypes.c_int(0)
+rc = posix_spawn(ctypes.byref(pid), bin_path.encode(), ctypes.byref(actions), ctypes.byref(attr), argv, envp)
+file_actions_destroy(ctypes.byref(actions))
+spawnattr_destroy(ctypes.byref(attr))
+if rc != 0:
+    raise SystemExit(f"posix_spawn failed with errno={rc}")
+print(f"{pid.value} {launch_ms}")
+PY
+)"
+  ACTIVE_PID="${SPAWN_INFO%% *}"
+  LAUNCH_EPOCH_MS="${SPAWN_INFO#* }"
+
+  # Wait up to 30 seconds for READY_FILE
+  READY_DEADLINE=$(( $(date +%s) + 30 ))
+  while [[ ! -f "$READY_FILE" ]]; do
+    if ! kill -0 "$ACTIVE_PID" 2>/dev/null; then
+      echo "ERROR: wa-diff exited before signaling READY on run ${run}" >&2
+      cat "$STDERR_FILE" >&2 || true
+      exit 1
+    fi
+    if [[ "$(date +%s)" -ge "$READY_DEADLINE" ]]; then
+      echo "ERROR: Timed out waiting for READY_FILE on run ${run}" >&2
+      cat "$STDERR_FILE" >&2 || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+
+  # Cross-check diagnostics/footprint.rs against /usr/bin/footprint while idle with 500-line diff open
+  python3 - "$ACTIVE_PID" "$READY_FILE" "$FOOTPRINT_JSON" <<'PY'
+import ctypes
+import json
+import re
+import subprocess
+import sys
+
+app_pid = int(sys.argv[1])
+ready_path = sys.argv[2]
+out_path = sys.argv[3]
+
+ready = json.load(open(ready_path, "r", encoding="utf-8"))
+rust_mem = ready.get("memoryIdle500", {})
+rust_procs = rust_mem.get("processes", [])
+rust_pids = [int(p["pid"]) for p in rust_procs if int(p.get("pid", 0)) > 0]
+if app_pid not in rust_pids:
+    rust_pids.insert(0, app_pid)
+
+# Independently verify responsible PIDs using libSystem responsibility_get_pid_responsible_for_pid
+independent_pids = {app_pid}
+try:
+    lib = ctypes.CDLL(None)
+    resp_fn = lib.responsibility_get_pid_responsible_for_pid
+    resp_fn.argtypes = [ctypes.c_int]
+    resp_fn.restype = ctypes.c_int
+    ps_out = subprocess.check_output(["ps", "-axo", "pid=,comm="], text=True)
+    for line in ps_out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        pid = int(parts[0])
+        comm = parts[1]
+        if pid <= 0 or pid == app_pid:
+            continue
+        if resp_fn(pid) == app_pid and ("WebKit" in comm or "wa-diff" in comm):
+            independent_pids.add(pid)
+except Exception:
+    pass
+
+all_pids = sorted(set(rust_pids) | independent_pids)
+
+# Run /usr/bin/footprint on all attributed PIDs
+fp_cmd = ["/usr/bin/footprint", "--noCategories", "-f", "bytes"]
+for pid in all_pids:
+    fp_cmd.extend(["-p", str(pid)])
+
+proc = subprocess.run(fp_cmd, capture_output=True, text=True)
+stdout = proc.stdout
+
+# Parse each section: "<name> [<pid>]: ... Auxiliary data: phys_footprint: <bytes> B"
+cli_procs = []
+current_name = None
+current_pid = None
+header_re = re.compile(r"^(.+?)\s+\[(\d+)\]:\s+.*Footprint:\s+(\d+)\s+B")
+aux_re = re.compile(r"^\s*phys_footprint:\s+(\d+)\s+B")
+
+for line in stdout.splitlines():
+    hm = header_re.match(line.strip())
+    if hm:
+        current_name = hm.group(1).strip()
+        current_pid = int(hm.group(2))
+        continue
+    am = aux_re.match(line)
+    if am and current_pid is not None:
+        cli_procs.append({
+            "pid": current_pid,
+            "name": current_name,
+            "physFootprintBytes": int(am.group(1)),
+        })
+        current_pid = None
+
+cli_total_bytes = sum(p["physFootprintBytes"] for p in cli_procs)
+cli_total_mb = round(cli_total_bytes / (1024.0 * 1024.0), 2)
+rust_total_mb = round(float(rust_mem.get("totalMb", 0.0)), 2)
+
+result = {
+    "appPid": app_pid,
+    "rustPids": sorted(set(rust_pids)),
+    "independentResponsiblePids": sorted(independent_pids),
+    "missingFromRustAttribution": sorted(independent_pids - set(rust_pids)),
+    "cliExitCode": proc.returncode,
+    "cliProcesses": cli_procs,
+    "cliTotalBytes": cli_total_bytes,
+    "cliTotalMb": cli_total_mb,
+    "rustTotalMb": rust_total_mb,
+    "deltaMb": round(cli_total_mb - rust_total_mb, 2),
+}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(result, fh, indent=2)
+PY
+
+  # Trigger real external file modification and capture exact syscall timestamp
+  EDIT_EPOCH_MS="$(python3 - "$TARGET_EDIT_FILE" "$run" <<'PY'
+import os, sys, time
+
+target = sys.argv[1]
+run_idx = int(sys.argv[2])
+with open(target, "a", encoding="utf-8") as fh:
+    t_ms = int(time.time() * 1000)
+    fh.write(f"\n// External AI agent edit run={run_idx} ts={t_ms}\nexport const EXTERNAL_EDIT_RUN_{run_idx} = {t_ms};\n")
+    fh.flush()
+    os.fsync(fh.fileno())
+print(t_ms)
+PY
+)"
+
+  # Wait up to 30 seconds for OUT_FILE (refresh + 2,000-line scroll bench + final JSON)
+  OUT_DEADLINE=$(( $(date +%s) + 30 ))
+  while [[ ! -f "$OUT_FILE" ]]; do
+    if ! kill -0 "$ACTIVE_PID" 2>/dev/null; then
+      echo "ERROR: wa-diff exited before writing OUT_FILE on run ${run}" >&2
+      cat "$STDERR_FILE" >&2 || true
+      exit 1
+    fi
+    if [[ "$(date +%s)" -ge "$OUT_DEADLINE" ]]; then
+      echo "ERROR: Timed out waiting for OUT_FILE on run ${run}" >&2
+      cat "$STDERR_FILE" >&2 || true
+      exit 1
+    fi
+    sleep 0.05
+  done
+
+  # Cleanly shut down wa-diff before next cold run
+  kill -TERM "$ACTIVE_PID" 2>/dev/null || true
+  for _ in $(seq 1 40); do
+    if ! kill -0 "$ACTIVE_PID" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+  if kill -0 "$ACTIVE_PID" 2>/dev/null; then
+    kill -KILL "$ACTIVE_PID" 2>/dev/null || true
+  fi
+  wait "$ACTIVE_PID" 2>/dev/null || true
+  ACTIVE_PID=""
+
+  # Combine run metrics and print per-run line
+  python3 - "$run" "$EDIT_EPOCH_MS" "$OUT_FILE" "$FOOTPRINT_JSON" "$RUN_RECORDS_FILE" <<'PY'
+import json, sys
+
+run_idx = int(sys.argv[1])
+edit_epoch_ms = int(sys.argv[2])
+out_data = json.load(open(sys.argv[3], "r", encoding="utf-8"))
+fp_data = json.load(open(sys.argv[4], "r", encoding="utf-8"))
+records_path = sys.argv[5]
+
+ui_paint_ms = int(out_data["uiRefreshPaintEpochMs"])
+refresh_ms = max(0, ui_paint_ms - edit_epoch_ms)
+cold_start_ms = int(out_data["coldStartMs"])
+radar_ms = int(out_data.get("radarInteractiveMs", cold_start_ms))
+mem_idle = out_data["memoryIdle500"]
+mem_after_2k = out_data.get("memoryAfter2000", mem_idle)
+scroll = out_data["scroll2000"]
+worker = out_data["workerHealth"]
+
+record = {
+    "run": run_idx,
+    "repoCount": out_data["repoCount"],
+    "worktreeCount": out_data["worktreeCount"],
+    "dirtyRepoCount": out_data["dirtyRepoCount"],
+    "watchedCount": out_data["watchedCount"],
+    "backendScanMs": out_data["backendScanMs"],
+    "radarInteractiveMs": radar_ms,
+    "coldStartMs": cold_start_ms,
+    "refreshMs": refresh_ms,
+    "refreshBackendMs": out_data["refreshBackendMs"],
+    "memoryIdle500": mem_idle,
+    "memoryAfter2000": mem_after_2k,
+    "footprintCliCheck": fp_data,
+    "scroll2000": scroll,
+    "workerHealth": worker,
+    "updatedDiffSha256": out_data.get("updatedDiffSha256"),
+}
+
+with open(records_path, "a", encoding="utf-8") as fh:
+    fh.write(json.dumps(record) + "\n")
+
+print(
+    f"Run {run_idx}: repos={record['repoCount']} wt={record['worktreeCount']} dirty={record['dirtyRepoCount']} | "
+    f"cold={cold_start_ms}ms (radar={radar_ms}ms, backend={record['backendScanMs']}ms) | "
+    f"refresh={refresh_ms}ms (backend={record['refreshBackendMs']}ms) | "
+    f"mem500={mem_idle['totalMb']:.2f}MB (cli={fp_data['cliTotalMb']:.2f}MB, procs={len(mem_idle['processes'])}) | "
+    f"scroll2k_max={scroll['maxFrameMs']:.2f}ms (p95={scroll['p95FrameMs']:.2f}ms) | "
+    f"worker={worker['managerState']} ready={worker['readyWorkers']} failed={worker['workersFailed']}"
+)
+PY
+
+  # Brief pause between cold runs so macOS reaps WebKit helpers cleanly
+  if [[ "$run" -lt "$RUNS" ]]; then
+    sleep 0.6
+  fi
+done
+
+echo ""
+echo "=== GATE-001 Aggregate Evaluation (${RUNS} run(s)) ==="
+
+python3 - "$RUN_RECORDS_FILE" "$REPORT_JSON" <<'PY'
+import json
+import math
+import sys
+
+records_path = sys.argv[1]
+report_out = sys.argv[2]
+
+records = [
+    json.loads(line)
+    for line in open(records_path, "r", encoding="utf-8")
+    if line.strip()
+]
+
+if not records:
+    print("ERROR: No benchmark runs recorded", file=sys.stderr)
+    sys.exit(1)
+
+
+def pct(vals, p):
+    s = sorted(vals)
+    idx = min(len(s) - 1, max(0, math.ceil(len(s) * p) - 1))
+    return round(s[idx], 2)
+
+
+cold_vals = [r["coldStartMs"] for r in records]
+radar_vals = [r["radarInteractiveMs"] for r in records]
+refresh_vals = [r["refreshMs"] for r in records]
+mem_vals = [float(r["memoryIdle500"]["totalMb"]) for r in records]
+cli_mem_vals = [float(r["footprintCliCheck"]["cliTotalMb"]) for r in records]
+scroll_max_vals = [float(r["scroll2000"]["maxFrameMs"]) for r in records]
+
+summary = {
+    "runs": len(records),
+    "thresholds": {
+        "coldStartP95Ms": 2000,
+        "refreshP95Ms": 2000,
+        "memoryIdle500MaxMb": 300.0,
+        "scroll2000MaxFrameMs": 100.0,
+    },
+    "aggregates": {
+        "coldStartMs": {
+            "p50": pct(cold_vals, 0.50),
+            "p95": pct(cold_vals, 0.95),
+            "max": round(max(cold_vals), 2),
+        },
+        "radarInteractiveMs": {
+            "p50": pct(radar_vals, 0.50),
+            "p95": pct(radar_vals, 0.95),
+            "max": round(max(radar_vals), 2),
+        },
+        "refreshMs": {
+            "p50": pct(refresh_vals, 0.50),
+            "p95": pct(refresh_vals, 0.95),
+            "max": round(max(refresh_vals), 2),
+        },
+        "memoryIdle500Mb": {
+            "p50": pct(mem_vals, 0.50),
+            "p95": pct(mem_vals, 0.95),
+            "max": round(max(mem_vals), 2),
+        },
+        "footprintCliMb": {
+            "p50": pct(cli_mem_vals, 0.50),
+            "p95": pct(cli_mem_vals, 0.95),
+            "max": round(max(cli_mem_vals), 2),
+        },
+        "scroll2000MaxFrameMs": {
+            "p50": pct(scroll_max_vals, 0.50),
+            "p95": pct(scroll_max_vals, 0.95),
+            "max": round(max(scroll_max_vals), 2),
+        },
+    },
+    "rawRuns": records,
+}
+
+failures = []
+for r in records:
+    if r["repoCount"] < 30:
+        failures.append(f"Run {r['run']}: expected >= 30 repos, observed {r['repoCount']}")
+    if r["worktreeCount"] < 33:
+        failures.append(f"Run {r['run']}: expected >= 33 worktrees (30 main + >=3 linked), observed {r['worktreeCount']}")
+    if r["dirtyRepoCount"] < 10:
+        failures.append(f"Run {r['run']}: expected >= 10 dirty repos, observed {r['dirtyRepoCount']}")
+    wh = r["workerHealth"]
+    if wh.get("workersFailed") or int(wh.get("readyWorkers", 0)) < 1:
+        failures.append(f"Run {r['run']}: @pierre/diffs Shiki Web Worker failed or not ready ({wh})")
+    fp = r["footprintCliCheck"]
+    if fp.get("cliExitCode", 1) != 0 or fp.get("cliTotalBytes", 0) <= 0:
+        failures.append(f"Run {r['run']}: /usr/bin/footprint cross-check failed ({fp})")
+    if fp.get("missingFromRustAttribution"):
+        failures.append(
+            f"Run {r['run']}: diagnostics/footprint.rs missed responsible PIDs: {fp['missingFromRustAttribution']}"
+        )
+    if len(r["memoryIdle500"].get("processes", [])) < 2:
+        failures.append(
+            f"Run {r['run']}: diagnostics/footprint.rs attributed <2 processes (missing WebKit helpers): {r['memoryIdle500']}"
+        )
+    if r["scroll2000"].get("framesMeasured", 0) < 10:
+        failures.append(f"Run {r['run']}: 2,000-line scroll bench measured too few frames ({r['scroll2000']})")
+
+agg = summary["aggregates"]
+if agg["coldStartMs"]["p95"] > 2000:
+    failures.append(f"NFR-001 BREACH: coldStartMs p95 = {agg['coldStartMs']['p95']} ms > 2000 ms")
+if agg["refreshMs"]["p95"] > 2000:
+    failures.append(f"NFR-002 BREACH: refreshMs p95 = {agg['refreshMs']['p95']} ms > 2000 ms")
+if agg["memoryIdle500Mb"]["max"] > 300.0:
+    failures.append(f"NFR-003 BREACH: Rust phys_footprint max = {agg['memoryIdle500Mb']['max']} MB > 300.0 MB")
+if agg["footprintCliMb"]["max"] > 300.0:
+    failures.append(f"NFR-003 BREACH: /usr/bin/footprint max = {agg['footprintCliMb']['max']} MB > 300.0 MB")
+if agg["scroll2000MaxFrameMs"]["max"] > 100.0:
+    failures.append(f"NFR-004 BREACH: 2,000-line scroll max frame = {agg['scroll2000MaxFrameMs']['max']} ms > 100.0 ms")
+
+summary["passed"] = len(failures) == 0
+summary["failures"] = failures
+
+if report_out:
+    with open(report_out, "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=2)
+
+print(f"NFR-001 Cold Start (<= 2000 ms p95):      p50={agg['coldStartMs']['p50']} ms | p95={agg['coldStartMs']['p95']} ms | max={agg['coldStartMs']['max']} ms")
+print(f"        Radar Interactive:                p50={agg['radarInteractiveMs']['p50']} ms | p95={agg['radarInteractiveMs']['p95']} ms | max={agg['radarInteractiveMs']['max']} ms")
+print(f"NFR-002 External Edit Refresh (<= 2000):  p50={agg['refreshMs']['p50']} ms | p95={agg['refreshMs']['p95']} ms | max={agg['refreshMs']['max']} ms")
+print(f"NFR-003 Idle 500-Line Footprint (<=300M): p50={agg['memoryIdle500Mb']['p50']} MB | p95={agg['memoryIdle500Mb']['p95']} MB | max={agg['memoryIdle500Mb']['max']} MB")
+print(f"        /usr/bin/footprint Cross-Check:   p50={agg['footprintCliMb']['p50']} MB | p95={agg['footprintCliMb']['p95']} MB | max={agg['footprintCliMb']['max']} MB")
+print(f"NFR-004 2,000-Line Scroll Max (<=100 ms): p50={agg['scroll2000MaxFrameMs']['p50']} ms | p95={agg['scroll2000MaxFrameMs']['p95']} ms | max={agg['scroll2000MaxFrameMs']['max']} ms")
+
+if failures:
+    print("\nGATE-001 FAILED — STOP-LOSS TRIGGERED:", file=sys.stderr)
+    for f in failures:
+        print(f"  - {f}", file=sys.stderr)
+    sys.exit(1)
+
+print("\nGATE-001 PASSED: All NFR-001..NFR-004 + A-SPEC-01 checks satisfied.")
+PY

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T062505Z-04b59e",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T06:25:05Z",
+  "seq": 1798266305232323000,
+  "branch": "feat/task-004-bench-prototype",
+  "data": {
+    "branch": "feat/task-004-bench-prototype",
+    "base": "main@21bb6321",
+    "tasks": [
+      "TASK-004"
+    ],
+    "purpose": "30-repo APFS fixture, license audit, @pierre/diffs adapter & GATE-001 stop-loss benchmark"
+  }
+}
