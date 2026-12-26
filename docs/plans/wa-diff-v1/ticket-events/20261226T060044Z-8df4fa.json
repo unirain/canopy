@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060044Z-8df4fa",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T06:00:44Z",
+  "seq": 1798264844548122000,
+  "branch": "feat/task-001-tauri-scaffold",
+  "data": {
+    "branch": "feat/task-001-tauri-scaffold",
+    "base": "main@4bab4935",
+    "tasks": [
+      "TASK-001"
+    ],
+    "purpose": "Install Rust toolchain, scaffold Tauri v2 + React 19 app shell, freeze IPC contracts/stubs, CSP, logging, and phys_footprint probe"
+  }
+}
