@@ -3,3 +3,12 @@
 
 # macOS
 .DS_Store
+
+# Frontend / Bun / Vite / Playwright build outputs
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+# Rust / Tauri build outputs
+src-tauri/target/

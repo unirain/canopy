@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060918Z-24e4a5",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T06:09:18Z",
+  "seq": 1798265358566456000,
+  "branch": "feat/task-001-tauri-scaffold",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "Installed rustc 1.101.0 (aarch64-apple-darwin), scaffolded Tauri v2 + React 19 + frozen IPC/slot/module stubs, CSP + on_navigation, rotating redacted logger, ErrorBoundary, and macOS responsible-PID phys_footprint probe; all Rust & TS checks passed."
+  }
+}

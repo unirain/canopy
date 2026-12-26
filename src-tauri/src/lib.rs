@@ -1,0 +1,172 @@
+pub mod ipc {
+    pub mod types;
+}
+
+pub mod commands;
+pub mod diagnostics;
+pub mod diff;
+pub mod edit;
+pub mod env;
+pub mod git;
+pub mod os;
+pub mod review;
+pub mod store;
+pub mod watcher;
+pub mod workspace;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use diagnostics::DiagnosticsService;
+use ipc::types::EnvDiagnosticHints;
+
+pub struct AppState {
+    pub diagnostics: Arc<DiagnosticsService>,
+    pub db_path: PathBuf,
+    pub log_dir: PathBuf,
+    pub env_hints: Mutex<EnvDiagnosticHints>,
+    pub watched_repo_count: Mutex<usize>,
+}
+
+impl AppState {
+    pub fn new_default() -> Self {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let app_support = home.join("Library/Application Support/wa-diff");
+        let db_path = app_support.join("wa-diff.db");
+        let log_dir = home.join("Library/Logs/wa-diff");
+        let diagnostics = Arc::new(DiagnosticsService::new(log_dir.clone(), db_path.clone()));
+        Self {
+            diagnostics,
+            db_path,
+            log_dir,
+            env_hints: Mutex::new(EnvDiagnosticHints::default()),
+            watched_repo_count: Mutex::new(0),
+        }
+    }
+
+    pub fn watched_count(&self) -> usize {
+        self.watched_repo_count.lock().map(|g| *g).unwrap_or(0)
+    }
+
+    pub fn set_watched_count(&self, count: usize) {
+        if let Ok(mut g) = self.watched_repo_count.lock() {
+            *g = count;
+        }
+    }
+
+    pub fn current_env_hints(&self) -> EnvDiagnosticHints {
+        self.env_hints
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_env_hints(&self, hints: EnvDiagnosticHints) {
+        if let Ok(mut g) = self.env_hints.lock() {
+            *g = hints;
+        }
+    }
+}
+
+/// Enforces `SEC-004`: blocks arbitrary external URL navigation inside the Tauri WKWebView window.
+pub fn is_navigation_allowed(url_str: &str) -> bool {
+    let lower = url_str.to_ascii_lowercase();
+    if lower.starts_with("tauri://localhost") || lower.starts_with("https://tauri.localhost") {
+        return true;
+    }
+    if cfg!(debug_assertions)
+        && (lower.starts_with("http://127.0.0.1:1420") || lower.starts_with("http://localhost:1420"))
+    {
+        return true;
+    }
+    false
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let state = AppState::new_default();
+    state
+        .diagnostics
+        .log_info("startup", "wa-diff initializing Tauri v2 runtime");
+
+    tauri::Builder::default()
+        .manage(state)
+        .on_page_load(|window, payload| {
+            let url = payload.url().as_str();
+            if !is_navigation_allowed(url) {
+                let _ = window.close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::diagnostics::get_diagnostics_snapshot,
+            commands::diagnostics::get_memory_footprint,
+            commands::os::detect_external_editors,
+            commands::os::open_in_external_tool,
+            commands::os::copy_to_clipboard,
+            commands::bench::run_bench_scan,
+            commands::workspace::get_workspace_snapshot,
+            commands::workspace::add_workspace_root,
+            commands::workspace::remove_workspace_root,
+            commands::workspace::add_repo_path,
+            commands::workspace::remove_repo,
+            commands::workspace::relocate_repo,
+            commands::workspace::refresh_workspace,
+            commands::workspace::set_default_editor,
+            commands::diff::get_all_dirty_diff,
+            commands::diff::get_worktree_diff,
+            commands::diff::load_oversized_file_diff,
+            commands::review::set_file_viewed,
+            commands::review::list_annotations,
+            commands::review::create_annotation,
+            commands::review::update_annotation,
+            commands::review::delete_annotation,
+            commands::review::export_annotations_markdown,
+            commands::review::run_review_housekeeping,
+            commands::commit::stage_files,
+            commands::commit::unstage_files,
+            commands::commit::stage_hunk,
+            commands::commit::unstage_hunk,
+            commands::commit::commit_changes,
+            commands::commit::check_head_pushed,
+            commands::git_ops::discard_tracked_file,
+            commands::git_ops::discard_tracked_hunk,
+            commands::git_ops::discard_untracked_path,
+            commands::git_ops::revert_commit,
+            commands::git_ops::list_stashes,
+            commands::git_ops::stash_save,
+            commands::git_ops::stash_apply,
+            commands::git_ops::stash_pop,
+            commands::git_ops::stash_drop,
+            commands::git_ops::git_fetch,
+            commands::git_ops::git_pull,
+            commands::git_ops::git_push,
+            commands::git_ops::list_branches,
+            commands::git_ops::create_branch,
+            commands::git_ops::switch_branch,
+            commands::git_ops::delete_branch,
+            commands::git_ops::create_worktree,
+            commands::git_ops::remove_worktree,
+            commands::git_ops::abort_conflict,
+            commands::graph::get_commit_graph,
+            commands::blame_history::list_repo_files,
+            commands::blame_history::read_repo_file,
+            commands::blame_history::get_file_blame,
+            commands::blame_history::get_file_history,
+            commands::blame_history::get_line_history,
+            commands::edit::open_inline_edit,
+            commands::edit::save_inline_edit,
+        ])
+        .setup(|app| {
+            use tauri::WebviewWindowBuilder;
+            if let Some(win_cfg) = app.config().app.windows.first() {
+                WebviewWindowBuilder::from_config(app.handle(), win_cfg)?
+                    .on_navigation(|url| is_navigation_allowed(url.as_str()))
+                    .build()?;
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running wa-diff Tauri application");
+}
