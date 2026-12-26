@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261226T122943Z-e8d616",
+  "ticket": "wa-diff-v1",
+  "type": "decision",
+  "at": "2026-12-26T12:29:43Z",
+  "seq": 1798288183526494000,
+  "branch": "main",
+  "data": {
+    "text": "GATE-004 Human Release Acceptance approved by lim (2026-12-26); installed /Applications/wa-diff.app (arm64, ad-hoc signed, SHA-256 e44e94b7...). FU-001 and FU-002 remain tracked as post-v1 non-blocking hardening follow-ups."
+  }
+}
