@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T062258Z-dd1db8",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T06:22:58Z",
+  "seq": 1798266178342510000,
+  "branch": "feat/task-002-store-env-os",
+  "data": {
+    "task": "TASK-002",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented SQLite WAL ReviewStore (0700/0600, DR-004 5-backup migration rotation, transactional Relocate cascade, DR-005 housekeeping), allowlisted 3s login-shell EnvResolver, macOS OsBridge (7-tool editor discovery + argv-only launcher, lstat+parent realpath NSFileManager Trash, statfs MNT_LOCAL volume probe, arboard clipboard), and 15 passing integration tests with 0 clippy warnings."
+  }
+}

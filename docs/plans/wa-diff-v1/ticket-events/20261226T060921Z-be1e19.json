@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060921Z-be1e19",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T06:09:21Z",
+  "seq": 1798265361330842000,
+  "branch": "feat/task-002-store-env-os",
+  "data": {
+    "branch": "feat/task-002-store-env-os",
+    "base": "main@70706d42",
+    "tasks": [
+      "TASK-002"
+    ],
+    "purpose": "Implement SQLite WAL ReviewStore, allowlisted EnvResolver, and macOS OsBridge"
+  }
+}
