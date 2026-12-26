@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T084351Z-7b8183",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T08:43:51Z",
+  "seq": 1798274631401061000,
+  "branch": "feat/task-009-git-ops-safety",
+  "data": {
+    "task": "TASK-009",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented safe destructive, remote, branch/worktree, conflict, and external handoff ops (BR-001..BR-004, FR-016..FR-021, OBS-003, spec condition #3); 91 Rust tests + 35 UI tests pass, 0 clippy/lint/typecheck errors, 2-round visual checks clean, 30-repo smoke bench passed (150.44 MB proc_pid_rusage / 207.36 MB footprint CLI, 1611 ms cold start)"
+  }
+}

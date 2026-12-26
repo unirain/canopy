@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T082152Z-d86bcc",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T08:21:52Z",
+  "seq": 1798273312438866000,
+  "branch": "feat/task-009-git-ops-safety",
+  "data": {
+    "branch": "feat/task-009-git-ops-safety",
+    "base": "main@2ba109b7",
+    "tasks": [
+      "TASK-009"
+    ],
+    "purpose": "Safe destructive ops, remote push/lease, branch/worktree CRUD, conflicts & GATE-002 spot-check"
+  }
+}
