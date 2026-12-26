@@ -526,8 +526,12 @@ export function RadarSidebar({
   });
 
   useEffect(() => {
-    rowVirtualizer.measure();
-  }, [relocatingRepoId, virtualRows.length, rowVirtualizer]);
+    const container = scrollParentRef.current;
+    if (!container) return;
+    container.querySelectorAll<HTMLElement>('[data-index]').forEach((el) => {
+      rowVirtualizer.measureElement(el);
+    });
+  }, [relocatingRepoId, virtualRows, rowVirtualizer]);
 
   const handleOpenRelocate = useCallback(
     (repoId: string, currentRootPath: string) => {

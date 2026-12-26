@@ -1,7 +1,6 @@
-use std::path::Path;
-
 use tauri::State;
 
+use crate::commands::validate_registered_worktree_path;
 use crate::diff::service;
 use crate::git::executor::GitExecutor;
 use crate::ipc::types::{AppResult, DiffBundle, DiffFileEntry, DiffScope};
@@ -28,9 +27,10 @@ pub async fn get_worktree_diff(
     worktree_path: String,
     scope: DiffScope,
 ) -> AppResult<DiffBundle> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_diff_executor(&state);
     let store = ReviewStore::open(&state.db_path).ok();
-    service::get_worktree_diff(&executor, store.as_ref(), Path::new(&worktree_path), &scope).await
+    service::get_worktree_diff(&executor, store.as_ref(), &wt, &scope).await
 }
 
 #[tauri::command]
@@ -40,14 +40,8 @@ pub async fn load_oversized_file_diff(
     scope: DiffScope,
     file_path: String,
 ) -> AppResult<DiffFileEntry> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_diff_executor(&state);
     let store = ReviewStore::open(&state.db_path).ok();
-    service::load_oversized_file_diff(
-        &executor,
-        store.as_ref(),
-        Path::new(&worktree_path),
-        &scope,
-        &file_path,
-    )
-    .await
+    service::load_oversized_file_diff(&executor, store.as_ref(), &wt, &scope, &file_path).await
 }

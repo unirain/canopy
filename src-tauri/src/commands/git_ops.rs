@@ -1,7 +1,6 @@
-use std::path::Path;
-
 use tauri::State;
 
+use crate::commands::{validate_new_worktree_target, validate_registered_worktree_path};
 use crate::env::EnvResolver;
 use crate::git::branch_worktree;
 use crate::git::conflicts;
@@ -36,8 +35,9 @@ pub async fn discard_tracked_file(
     worktree_path: String,
     file_path: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::discard_tracked_file(&executor, Path::new(&worktree_path), &file_path)
+    ops::discard_tracked_file(&executor, &wt, &file_path)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -48,8 +48,9 @@ pub async fn discard_tracked_hunk(
     worktree_path: String,
     patch: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::discard_tracked_hunk(&executor, Path::new(&worktree_path), &patch)
+    ops::discard_tracked_hunk(&executor, &wt, &patch)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -60,8 +61,9 @@ pub async fn discard_untracked_path(
     worktree_path: String,
     rel_path: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::discard_untracked_path(&executor, Path::new(&worktree_path), &rel_path)
+    ops::discard_untracked_path(&executor, &wt, &rel_path)
         .await
         .map(|_| ())
         .map_err(enrich_diagnostic_error)
@@ -73,8 +75,9 @@ pub async fn revert_commit(
     worktree_path: String,
     sha: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::revert_commit(&executor, Path::new(&worktree_path), &sha)
+    ops::revert_commit(&executor, &wt, &sha)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -84,8 +87,9 @@ pub async fn list_stashes(
     state: State<'_, AppState>,
     worktree_path: String,
 ) -> AppResult<Vec<StashEntry>> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::list_stashes(&executor, Path::new(&worktree_path))
+    ops::list_stashes(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -97,15 +101,11 @@ pub async fn stash_save(
     message: Option<String>,
     include_untracked: bool,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::stash_save(
-        &executor,
-        Path::new(&worktree_path),
-        message.as_deref(),
-        include_untracked,
-    )
-    .await
-    .map_err(enrich_diagnostic_error)
+    ops::stash_save(&executor, &wt, message.as_deref(), include_untracked)
+        .await
+        .map_err(enrich_diagnostic_error)
 }
 
 #[tauri::command]
@@ -114,8 +114,9 @@ pub async fn stash_apply(
     worktree_path: String,
     index: usize,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::stash_apply(&executor, Path::new(&worktree_path), index)
+    ops::stash_apply(&executor, &wt, index)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -126,8 +127,9 @@ pub async fn stash_pop(
     worktree_path: String,
     index: usize,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::stash_pop(&executor, Path::new(&worktree_path), index)
+    ops::stash_pop(&executor, &wt, index)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -138,24 +140,27 @@ pub async fn stash_drop(
     worktree_path: String,
     index: usize,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    ops::stash_drop(&executor, Path::new(&worktree_path), index)
+    ops::stash_drop(&executor, &wt, index)
         .await
         .map_err(enrich_diagnostic_error)
 }
 
 #[tauri::command]
 pub async fn git_fetch(state: State<'_, AppState>, worktree_path: String) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    remote::git_fetch(&executor, Path::new(&worktree_path))
+    remote::git_fetch(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }
 
 #[tauri::command]
 pub async fn git_pull(state: State<'_, AppState>, worktree_path: String) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    remote::git_pull(&executor, Path::new(&worktree_path))
+    remote::git_pull(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -166,8 +171,9 @@ pub async fn git_push(
     worktree_path: String,
     force_with_lease: bool,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    remote::git_push(&executor, Path::new(&worktree_path), force_with_lease)
+    remote::git_push(&executor, &wt, force_with_lease)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -177,8 +183,9 @@ pub async fn list_branches(
     state: State<'_, AppState>,
     worktree_path: String,
 ) -> AppResult<Vec<BranchInfo>> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::list_branches(&executor, Path::new(&worktree_path))
+    branch_worktree::list_branches(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -190,15 +197,11 @@ pub async fn create_branch(
     name: String,
     start_point: Option<String>,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::create_branch(
-        &executor,
-        Path::new(&worktree_path),
-        &name,
-        start_point.as_deref(),
-    )
-    .await
-    .map_err(enrich_diagnostic_error)
+    branch_worktree::create_branch(&executor, &wt, &name, start_point.as_deref())
+        .await
+        .map_err(enrich_diagnostic_error)
 }
 
 #[tauri::command]
@@ -207,8 +210,9 @@ pub async fn switch_branch(
     worktree_path: String,
     name: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::switch_branch(&executor, Path::new(&worktree_path), &name)
+    branch_worktree::switch_branch(&executor, &wt, &name)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -220,8 +224,9 @@ pub async fn delete_branch(
     name: String,
     force: bool,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::delete_branch(&executor, Path::new(&worktree_path), &name, force)
+    branch_worktree::delete_branch(&executor, &wt, &name, force)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -234,11 +239,13 @@ pub async fn create_worktree(
     branch: String,
     create_branch: bool,
 ) -> AppResult<()> {
+    let validated_repo = validate_registered_worktree_path(&state, &repo_path)?;
+    let validated_target = validate_new_worktree_target(&state, &validated_repo, &new_path)?;
     let executor = shared_git_ops_executor(&state);
     branch_worktree::create_worktree(
         &executor,
-        Path::new(&repo_path),
-        &new_path,
+        &validated_repo,
+        &validated_target.to_string_lossy(),
         &branch,
         create_branch,
     )
@@ -253,21 +260,19 @@ pub async fn remove_worktree(
     worktree_path: String,
     force_confirmed: bool,
 ) -> AppResult<()> {
+    let validated_repo = validate_registered_worktree_path(&state, &repo_path)?;
+    let validated_wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::remove_worktree(
-        &executor,
-        Path::new(&repo_path),
-        Path::new(&worktree_path),
-        force_confirmed,
-    )
-    .await
-    .map_err(enrich_diagnostic_error)
+    branch_worktree::remove_worktree(&executor, &validated_repo, &validated_wt, force_confirmed)
+        .await
+        .map_err(enrich_diagnostic_error)
 }
 
 #[tauri::command]
 pub async fn abort_conflict(state: State<'_, AppState>, worktree_path: String) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    conflicts::abort_conflict(&executor, Path::new(&worktree_path))
+    conflicts::abort_conflict(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }

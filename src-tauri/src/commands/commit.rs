@@ -1,7 +1,6 @@
-use std::path::Path;
-
 use tauri::State;
 
+use crate::commands::validate_registered_worktree_path;
 use crate::env::EnvResolver;
 use crate::git::commit as git_commit;
 use crate::git::executor::GitExecutor;
@@ -34,8 +33,9 @@ pub async fn stage_files(
     worktree_path: String,
     paths: Vec<String>,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_staging::stage_files(&executor, Path::new(&worktree_path), &paths)
+    git_staging::stage_files(&executor, &wt, &paths)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -46,8 +46,9 @@ pub async fn unstage_files(
     worktree_path: String,
     paths: Vec<String>,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_staging::unstage_files(&executor, Path::new(&worktree_path), &paths)
+    git_staging::unstage_files(&executor, &wt, &paths)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -58,8 +59,9 @@ pub async fn stage_hunk(
     worktree_path: String,
     patch: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_staging::stage_hunk(&executor, Path::new(&worktree_path), &patch)
+    git_staging::stage_hunk(&executor, &wt, &patch)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -70,8 +72,9 @@ pub async fn unstage_hunk(
     worktree_path: String,
     patch: String,
 ) -> AppResult<()> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_staging::unstage_hunk(&executor, Path::new(&worktree_path), &patch)
+    git_staging::unstage_hunk(&executor, &wt, &patch)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -83,8 +86,9 @@ pub async fn commit_changes(
     message: String,
     amend: bool,
 ) -> AppResult<String> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_commit::commit_changes(&executor, Path::new(&worktree_path), &message, amend)
+    git_commit::commit_changes(&executor, &wt, &message, amend)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -94,8 +98,9 @@ pub async fn check_head_pushed(
     state: State<'_, AppState>,
     worktree_path: String,
 ) -> AppResult<bool> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_commit_executor(&state);
-    git_commit::check_head_pushed(&executor, Path::new(&worktree_path))
+    git_commit::check_head_pushed(&executor, &wt)
         .await
         .map_err(enrich_diagnostic_error)
 }

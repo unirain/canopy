@@ -12,8 +12,8 @@
 - **Bundle Path**: `/Users/lim/workspace/code/unirain/wa-diff/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/wa-diff.app`
 - **Version / Bundle ID**: `0.1.0` / `local.lim.wa-diff` (`LSMinimumSystemVersion = 15.0`, `CFBundleExecutable = wa-diff`)
 - **Architecture**: Native Apple Silicon thin Mach-O (`file`: `Mach-O 64-bit executable arm64`, `lipo -archs`: `arm64`)
-- **Bundle Size**: `18.85 MiB` (`19M` on disk; executable `19,658,304` bytes)
-- **Executable SHA-256**: `ac7c1fd88958b31dac6ca671b0d9383640d25698520df045a8054edb084b2b3a`
+- **Bundle Size**: `18.89 MiB` (`19M` on disk; executable `19,695,968` bytes)
+- **Executable SHA-256**: `e44e94b7ef70a45e46886c62b86e7df680b791b00ad33cc3db526cc4e818ecd7`
 - **Code Signature Status**: Clean ad-hoc bundle signature (`codesign --verify --deep --strict` passed: `valid on disk`, `satisfies its Designated Requirement`, `Identifier=local.lim.wa-diff`, `Info.plist entries=14`, `Sealed Resources version=2 rules=13 files=1`).
   - *Build & Sign Note*: Running bare `bun run tauri build --target aarch64-apple-darwin` without a signing identity leaves only an unbound linker signature (`Info.plist=not bound`). Always seal the bundle with ad-hoc signing immediately after building so Finder launches and macOS TCC Folder Access permissions bind cleanly to `local.lim.wa-diff`:
     ```bash

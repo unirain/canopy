@@ -1,9 +1,9 @@
 use std::collections::{HashMap, VecDeque};
-use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use tauri::State;
 
+use crate::commands::validate_registered_worktree_path;
 use crate::edit::save_guard;
 use crate::git::executor::GitExecutor;
 use crate::ipc::types::{AppResult, InlineEditSaveRequest, InlineEditSession};
@@ -76,9 +76,9 @@ pub async fn open_inline_edit(
     worktree_path: String,
     file_path: String,
 ) -> AppResult<InlineEditSession> {
+    let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_edit_executor(&state);
-    let session =
-        save_guard::open_inline_edit(&executor, Path::new(&worktree_path), &file_path).await?;
+    let session = save_guard::open_inline_edit(&executor, &wt, &file_path).await?;
     if let Ok(mut bridge) = mtime_bridge().lock() {
         bridge.record(
             session.dev,
@@ -95,6 +95,8 @@ pub async fn save_inline_edit(
     state: State<'_, AppState>,
     mut request: InlineEditSaveRequest,
 ) -> AppResult<InlineEditSession> {
+    let wt = validate_registered_worktree_path(&state, &request.worktree_path)?;
+    request.worktree_path = wt.to_string_lossy().to_string();
     let executor = shared_edit_executor(&state);
     if !request.force_overwrite {
         if let Ok(bridge) = mtime_bridge().lock() {

@@ -1,5 +1,6 @@
 use tauri::State;
 
+use crate::commands::validate_registered_worktree_path;
 use crate::git::executor::GitExecutor;
 use crate::ipc::types::{
     Annotation, AppResult, CreateAnnotationInput, ExportAnnotationsResult, ViewedRecord,
@@ -22,13 +23,15 @@ pub async fn set_file_viewed(
     diff_sha256: String,
     viewed: bool,
 ) -> AppResult<Option<ViewedRecord>> {
+    let validated_wt = validate_registered_worktree_path(&state, &worktree_path)?;
+    let validated_wt_str = validated_wt.to_string_lossy().to_string();
     let executor = shared_review_executor(&state);
     let store = ReviewStore::open(&state.db_path)?;
     review::set_file_viewed_service(
         &executor,
         &store,
         &repo_common_git_dir,
-        &worktree_path,
+        &validated_wt_str,
         &scope_key,
         &file_path,
         &diff_sha256,
@@ -43,12 +46,18 @@ pub async fn list_annotations(
     worktree_path: Option<String>,
     scope_key: Option<String>,
 ) -> AppResult<Vec<Annotation>> {
+    let validated_wt = match worktree_path {
+        Some(ref wp) if !wp.trim().is_empty() => {
+            Some(validate_registered_worktree_path(&state, wp)?.to_string_lossy().to_string())
+        }
+        _ => None,
+    };
     let executor = shared_review_executor(&state);
     let store = ReviewStore::open(&state.db_path)?;
     review::list_annotations_service(
         &executor,
         &store,
-        worktree_path.as_deref(),
+        validated_wt.as_deref(),
         scope_key.as_deref(),
     )
     .await
@@ -57,8 +66,10 @@ pub async fn list_annotations(
 #[tauri::command]
 pub async fn create_annotation(
     state: State<'_, AppState>,
-    input: CreateAnnotationInput,
+    mut input: CreateAnnotationInput,
 ) -> AppResult<Annotation> {
+    let validated_wt = validate_registered_worktree_path(&state, &input.worktree_path)?;
+    input.worktree_path = validated_wt.to_string_lossy().to_string();
     let store = ReviewStore::open(&state.db_path)?;
     review::create_annotation_service(&store, input)
 }
@@ -87,13 +98,19 @@ pub async fn export_annotations_markdown(
     worktree_path: Option<String>,
     mark_resolved: bool,
 ) -> AppResult<ExportAnnotationsResult> {
+    let validated_wt = match worktree_path {
+        Some(ref wp) if !wp.trim().is_empty() => {
+            Some(validate_registered_worktree_path(&state, wp)?.to_string_lossy().to_string())
+        }
+        _ => None,
+    };
     let executor = shared_review_executor(&state);
     let store = ReviewStore::open(&state.db_path)?;
     review::export_annotations_service(
         &executor,
         &store,
         annotation_ids,
-        worktree_path.as_deref(),
+        validated_wt.as_deref(),
         mark_resolved,
     )
     .await

@@ -498,7 +498,7 @@ export function CommitGraphCanvas({
     const raw =
       GRAPH_LANE_PADDING_X * 2 +
       Math.max(layout.maxColumns, 1) * GRAPH_LANE_SPACING;
-    return Math.min(Math.max(raw, 48), GRAPH_MAX_SVG_WIDTH);
+    return Math.min(Math.max(raw, 68), GRAPH_MAX_SVG_WIDTH);
   }, [layout.maxColumns]);
 
   const virtualizer = useVirtualizer({
@@ -571,6 +571,7 @@ export function CommitGraphCanvas({
             width: graphWidth,
             flexShrink: 0,
             paddingLeft: 12,
+            paddingRight: 8,
           }}
         >
           Graph

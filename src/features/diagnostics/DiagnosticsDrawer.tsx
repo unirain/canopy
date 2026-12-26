@@ -264,7 +264,7 @@ export function DiagnosticsDrawer({ onClose }: DiagnosticsDrawerProps) {
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
-          padding: '8px 14px 10px',
+          padding: '8px 14px 58px',
           overflowY: 'auto',
           minHeight: 0,
           flex: 1,

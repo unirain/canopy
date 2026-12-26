@@ -13,11 +13,12 @@ use uuid::Uuid;
 
 use crate::diagnostics::DiagnosticsService;
 use crate::env::EnvResolver;
+use crate::git::conflicts as git_conflicts;
 use crate::git::executor::{GitExecutor, EMPTY_TREE_SHA};
 use crate::git::parser::{parse_diff_numstat_z, parse_status_porcelain_v2_z};
 use crate::git::worktree::{discover_repos_under_root, is_git_worktree_root, list_worktrees};
 use crate::ipc::types::{
-    AppError, AppErrorCode, AppResult, ConflictKind, ConflictState, RepoGroup, WorkspaceRoot,
+    AppError, AppErrorCode, AppResult, ConflictState, RepoGroup, WorkspaceRoot,
     WorkspaceSnapshot, WorktreeSummary,
 };
 use crate::os::volume::is_local_volume as os_is_local_volume;
@@ -216,8 +217,8 @@ async fn detect_conflict_state(
     conflicted_files: &[String],
 ) -> ConflictState {
     // Fast stat pre-check avoids spawning extra git processes on clean repositories while
-    // always delegating authoritative path resolution to `git rev-parse --path-format=absolute --git-path`
-    // whenever unmerged files or pending MERGE_HEAD/REVERT_HEAD markers are present (`FR-019`).
+    // always delegating authoritative path resolution and `#`-comment stripping on `MERGE_MSG`
+    // to `crate::git::conflicts::detect_conflict_state_with_files` (`FR-019`).
     let fast_gitdir = resolve_worktree_gitdir_fast(worktree_path);
     let maybe_pending = !conflicted_files.is_empty()
         || fast_gitdir
@@ -229,55 +230,9 @@ async fn detect_conflict_state(
         return ConflictState::default();
     }
 
-    let merge_head_exists = executor
-        .resolve_git_path(worktree_path, "MERGE_HEAD")
+    git_conflicts::detect_conflict_state_with_files(executor, worktree_path, conflicted_files)
         .await
-        .map(|p| p.exists())
-        .unwrap_or(false);
-
-    let revert_head_exists = executor
-        .resolve_git_path(worktree_path, "REVERT_HEAD")
-        .await
-        .map(|p| p.exists())
-        .unwrap_or(false);
-
-    let kind = if merge_head_exists {
-        ConflictKind::Merge
-    } else if revert_head_exists {
-        ConflictKind::Revert
-    } else if !conflicted_files.is_empty() {
-        ConflictKind::Stash
-    } else {
-        ConflictKind::None
-    };
-
-    if kind == ConflictKind::None {
-        return ConflictState::default();
-    }
-
-    let has_pending_head = merge_head_exists || revert_head_exists;
-    let ready_to_complete = conflicted_files.is_empty() && has_pending_head;
-    let can_abort = has_pending_head;
-
-    let prepared_message = if has_pending_head {
-        match executor.resolve_git_path(worktree_path, "MERGE_MSG").await {
-            Ok(msg_path) if msg_path.is_file() => fs::read_to_string(&msg_path)
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty()),
-            _ => None,
-        }
-    } else {
-        None
-    };
-
-    ConflictState {
-        kind,
-        conflicted_files: conflicted_files.to_vec(),
-        ready_to_complete,
-        prepared_message,
-        can_abort,
-    }
+        .unwrap_or_default()
 }
 
 struct MissingWorktreePlaceholder<'a> {
@@ -1305,7 +1260,8 @@ pub fn sync_global_workspace_watcher(
         let mut rx = watcher.subscribe();
         let app_handle = app.clone();
         let registry =
-            WorkspaceRegistry::new(state.db_path.clone(), Some(Arc::clone(&state.diagnostics)));
+            WorkspaceRegistry::new(state.db_path.clone(), Some(Arc::clone(&state.diagnostics)))
+                .with_executor(state.git_executor());
 
         let listener_task = tokio::spawn(async move {
             loop {
@@ -1403,4 +1359,79 @@ pub fn sync_global_workspace_watcher(
     let watched_count = active.watcher.watched_count();
     state.set_watched_count(watched_count);
     Ok(watched_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ipc::types::ConflictKind;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+
+    #[tokio::test]
+    async fn detect_conflict_state_strips_hash_comment_lines_from_merge_msg_fr019() {
+        let base = std::env::temp_dir().join(format!(
+            "wa-diff-reg-merge-msg-{}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).expect("mkdir");
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).expect("mkdir repo");
+
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .expect("git");
+            assert!(out.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&out.stderr));
+        };
+
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.name", "Tester"]);
+        run_git(&["config", "user.email", "tester@example.local"]);
+        fs::write(repo.join("conflict.txt"), "base\n").unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "base"]);
+
+        run_git(&["switch", "-c", "feature"]);
+        fs::write(repo.join("conflict.txt"), "feature\n").unwrap();
+        run_git(&["commit", "-am", "feature change"]);
+
+        run_git(&["switch", "main"]);
+        fs::write(repo.join("conflict.txt"), "main\n").unwrap();
+        run_git(&["commit", "-am", "main change"]);
+
+        // Produce a real Git merge conflict so Git writes MERGE_HEAD and MERGE_MSG with `# Conflicts:` lines.
+        let merge_out = Command::new("git")
+            .args(["merge", "feature"])
+            .current_dir(&repo)
+            .output()
+            .expect("git merge");
+        assert!(!merge_out.status.success(), "expected merge conflict");
+
+        let raw_merge_msg = fs::read_to_string(repo.join(".git/MERGE_MSG")).expect("read MERGE_MSG");
+        assert!(
+            raw_merge_msg.contains("# Conflicts:"),
+            "expected Git to write # Conflicts comment in raw MERGE_MSG: {raw_merge_msg}"
+        );
+
+        let executor = GitExecutor::new();
+        let state = detect_conflict_state(&executor, &repo, &["conflict.txt".to_string()]).await;
+        assert_eq!(state.kind, ConflictKind::Merge);
+        let prepared = state.prepared_message.expect("prepared_message present");
+        assert!(
+            prepared.contains("Merge branch 'feature'"),
+            "expected merge subject in prepared_message: {prepared}"
+        );
+        assert!(
+            !prepared.lines().any(|line| line.trim_start().starts_with('#')),
+            "prepared_message must strip Git '#' comment lines (FR-019): {prepared}"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }
