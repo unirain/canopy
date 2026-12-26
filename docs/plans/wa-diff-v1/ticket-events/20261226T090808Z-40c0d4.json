@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T090808Z-40c0d4",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T09:08:08Z",
+  "seq": 1798276088934113000,
+  "branch": "feat/task-012-inline-edit",
+  "data": {
+    "branch": "feat/task-012-inline-edit",
+    "base": "main@625d8ab8",
+    "tasks": [
+      "TASK-012"
+    ],
+    "purpose": "Lazy CodeMirror 6 inline diff editing, O_NOFOLLOW save guard & GATE-003 5-run benchmark"
+  }
+}
