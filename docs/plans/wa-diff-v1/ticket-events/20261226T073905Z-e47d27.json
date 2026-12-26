@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T073905Z-e47d27",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T07:39:05Z",
+  "seq": 1798270745230122000,
+  "branch": "feat/task-005-radar-all-dirty",
+  "data": {
+    "task": "TASK-005",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented WorkspaceRegistry, live FsWatcher event sync, 8 workspace IPC commands, normalized radarStore, virtualized RadarSidebar with filters/search/Relocate/non-local badges, WorkspaceSettingsModal with Default External Editor selector (FR-021), and AllDirtyAggregator (scope_key=uncommitted); verified with 5 Rust integration tests, 44 total Rust tests, clippy -D warnings, 9 frontend tests, typecheck, lint, Vite build, and 2-round visual screenshot review."
+  }
+}
