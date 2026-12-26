@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T062237Z-ce2a07",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T06:22:37Z",
+  "seq": 1798266157867042000,
+  "branch": "feat/task-003-git-fswatcher",
+  "data": {
+    "task": "TASK-003",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented GitExecutor concurrency engine (semaphore<=8, GIT_OPTIONAL_LOCKS=0, per-CanonicalCommonGitDir write mutex, --git-path resolution, index.lock 300ms/700ms retry, stderr classifiers, unborn-HEAD empty-tree fallback, run_write_with_stdin), porcelain v2 -z & numstat -z & worktree -z parsers + repo root discovery, and macOS FSEvents FsWatcher with ignore filter, 250ms per-worktree debounce, overflow rescan coalescing, and non-local manual-refresh downgrade. Verified with 24 Cargo unit+integration tests and clippy -D warnings."
+  }
+}

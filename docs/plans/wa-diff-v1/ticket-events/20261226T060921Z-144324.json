@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060921Z-144324",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T06:09:21Z",
+  "seq": 1798265361538233000,
+  "branch": "feat/task-003-git-fswatcher",
+  "data": {
+    "branch": "feat/task-003-git-fswatcher",
+    "base": "main@70706d42",
+    "tasks": [
+      "TASK-003"
+    ],
+    "purpose": "Implement GitExecutor concurrency engine and local APFS FSEvents watcher"
+  }
+}
