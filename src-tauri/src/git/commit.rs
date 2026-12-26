@@ -1,12 +1,17 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use crate::git::conflicts::detect_conflict_state;
 use crate::git::executor::{validate_no_nul, GitExecutor};
-use crate::ipc::types::{AppError, AppErrorCode, AppResult};
+use crate::ipc::types::{AppError, AppErrorCode, AppErrorExtra, AppResult, ConflictKind};
 
 /// Commits staged changes (or amends `HEAD` when `amend == true`) via system `git` CLI (`FR-015`).
 ///
 /// - NEVER passes `--no-verify` (`FR-020`, `BR-001`).
+/// - Blocks committing while unresolved unmerged paths exist (`FR-019`).
+/// - Supports completing resolved Merge / Revert states (`MERGE_HEAD` / `REVERT_HEAD` pending
+///   with zero unmerged paths), falling back to Git's prepared `MERGE_MSG` if `message` is blank
+///   and rejecting `--amend` during an active merge/revert.
 /// - Passes `message` via stdin (`git commit [-amend] -F -`) so arbitrary multi-line or
 ///   special-character commit messages never touch shell quoting (`SEC-005`).
 /// - On Git hook rejection (`pre-commit`, `prepare-commit-msg`, `commit-msg`, etc.), returns
@@ -20,12 +25,55 @@ pub async fn commit_changes(
     amend: bool,
 ) -> AppResult<String> {
     validate_no_nul(message)?;
-    if message.trim().is_empty() {
+
+    let conflict_state = detect_conflict_state(executor, worktree_path)
+        .await
+        .unwrap_or_default();
+
+    if !conflict_state.conflicted_files.is_empty() {
+        return Err(AppError::new(
+            AppErrorCode::MergeConflict,
+            format!(
+                "Cannot commit while {} unresolved conflicted file(s) remain",
+                conflict_state.conflicted_files.len()
+            ),
+        )
+        .with_extra(AppErrorExtra {
+            conflicted_files: Some(conflict_state.conflicted_files),
+            ..Default::default()
+        }));
+    }
+
+    let is_pending_conflict_completion =
+        matches!(conflict_state.kind, ConflictKind::Merge | ConflictKind::Revert)
+            && conflict_state.ready_to_complete;
+
+    if amend && is_pending_conflict_completion {
         return Err(AppError::new(
             AppErrorCode::GitError,
-            "Commit message must not be empty",
+            "Cannot amend while completing a pending merge or revert commit",
         ));
     }
+
+    let effective_message: String = if message.trim().is_empty() {
+        if is_pending_conflict_completion {
+            if let Some(prepared) = conflict_state.prepared_message {
+                prepared
+            } else {
+                return Err(AppError::new(
+                    AppErrorCode::GitError,
+                    "Commit message must not be empty",
+                ));
+            }
+        } else {
+            return Err(AppError::new(
+                AppErrorCode::GitError,
+                "Commit message must not be empty",
+            ));
+        }
+    } else {
+        message.to_string()
+    };
 
     let args: &[&str] = if amend {
         &["commit", "--amend", "-F", "-"]
@@ -34,7 +82,7 @@ pub async fn commit_changes(
     };
 
     match executor
-        .run_write_with_stdin(worktree_path, args, message.as_bytes())
+        .run_write_with_stdin(worktree_path, args, effective_message.as_bytes())
         .await
     {
         Ok(_) => {

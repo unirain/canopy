@@ -89,6 +89,48 @@ export function CommitDrawer({
     null
   );
   const errorPanelRef = useRef<HTMLDivElement | null>(null);
+  const hydratedMergeMsgKeyRef = useRef<string | null>(null);
+
+  const isReadyToComplete = Boolean(
+    worktree &&
+      worktree.conflictState.readyToComplete &&
+      (worktree.conflictState.kind === 'merge' ||
+        worktree.conflictState.kind === 'revert')
+  );
+
+  // Auto-populate CommitDrawer draft from Git's prepared `MERGE_MSG` when entering
+  // `Ready to Complete Merge / Revert` and the draft is currently empty (`FR-019`).
+  useEffect(() => {
+    if (!worktreePath || !isReadyToComplete) {
+      hydratedMergeMsgKeyRef.current = null;
+      return;
+    }
+    const prepared = worktree?.conflictState.preparedMessage?.trim() ?? '';
+    if (!prepared) return;
+    const key = `${worktreePath}::${prepared}`;
+    if (hydratedMergeMsgKeyRef.current === key) return;
+
+    const currentDraft = useCommitStore.getState().getDraft(worktreePath);
+    if (currentDraft.summary.trim().length === 0) {
+      const [firstLine, ...rest] = prepared.split('\n');
+      setSummary(worktreePath, firstLine.trim());
+      const body = rest.join('\n').trim();
+      if (body && currentDraft.description.trim().length === 0) {
+        setDescription(worktreePath, body);
+      }
+      if (currentDraft.amend) {
+        setAmend(worktreePath, false);
+      }
+    }
+    hydratedMergeMsgKeyRef.current = key;
+  }, [
+    worktreePath,
+    isReadyToComplete,
+    worktree?.conflictState.preparedMessage,
+    setSummary,
+    setDescription,
+    setAmend,
+  ]);
 
   useEffect(() => {
     if (activeError && errorPanelRef.current?.scrollIntoView) {
@@ -213,7 +255,7 @@ export function CommitDrawer({
     !mutating &&
     conflictedFiles.length === 0 &&
     draft.summary.trim().length > 0 &&
-    (draft.amend || stagedFiles.length > 0) &&
+    (draft.amend || stagedFiles.length > 0 || isReadyToComplete) &&
     (!draft.amend || (!checkingPushed && (!headPushed || amendConfirmed)));
 
   const handleCommit = useCallback(async () => {
@@ -643,7 +685,7 @@ export function CommitDrawer({
             display: 'grid',
             gridTemplateColumns: 'minmax(290px, 1.15fr) minmax(320px, 1fr)',
             gap: 14,
-            padding: '12px 14px',
+            padding: '12px 14px 54px 14px',
             overflowY: 'auto',
             minHeight: 0,
             flex: 1,
@@ -932,6 +974,48 @@ export function CommitDrawer({
                           >
                             Stage
                           </button>
+                          {!isConflicted && worktree && (
+                            <button
+                              type="button"
+                              className="btn"
+                              data-testid={`discard-file-${file.path}`}
+                              disabled={mutating}
+                              title={
+                                file.status === 'untracked'
+                                  ? `Move ${file.path} to macOS Trash`
+                                  : `Discard unstaged changes in ${file.path}`
+                              }
+                              onClick={() => {
+                                const detail =
+                                  file.status === 'untracked'
+                                    ? {
+                                        type: 'discard_untracked_path' as const,
+                                        worktreePath: worktree.path,
+                                        repoName: worktree.repoName,
+                                        relPath: file.path,
+                                      }
+                                    : {
+                                        type: 'discard_tracked_file' as const,
+                                        worktreePath: worktree.path,
+                                        repoName: worktree.repoName,
+                                        filePath: file.path,
+                                        insertions: file.insertions,
+                                        deletions: file.deletions,
+                                        hasStagedHunks: file.staged,
+                                      };
+                                window.dispatchEvent(
+                                  new CustomEvent('wa-diff:git-op', { detail })
+                                );
+                              }}
+                              style={{
+                                padding: '1px 7px',
+                                fontSize: 11,
+                                color: 'var(--danger-fg)',
+                              }}
+                            >
+                              {file.status === 'untracked' ? 'Trash' : 'Discard'}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1097,20 +1181,22 @@ export function CommitDrawer({
                   alignItems: 'center',
                   gap: 6,
                   fontSize: 12,
-                  cursor: worktree.unborn ? 'not-allowed' : 'pointer',
-                  opacity: worktree.unborn ? 0.5 : 1,
+                  cursor: worktree.unborn || isReadyToComplete ? 'not-allowed' : 'pointer',
+                  opacity: worktree.unborn || isReadyToComplete ? 0.5 : 1,
                 }}
                 title={
                   worktree.unborn
                     ? 'Cannot amend before the initial commit exists'
-                    : 'Amend the most recent HEAD commit'
+                    : isReadyToComplete
+                      ? 'Cannot amend while completing an active merge or revert'
+                      : 'Amend the most recent HEAD commit'
                 }
               >
                 <input
                   type="checkbox"
                   data-testid="commit-amend-checkbox"
-                  disabled={worktree.unborn || committing}
-                  checked={draft.amend}
+                  disabled={worktree.unborn || isReadyToComplete || committing}
+                  checked={isReadyToComplete ? false : draft.amend}
                   onChange={(e) => setAmend(worktreePath, e.target.checked)}
                 />
                 <span>Amend last commit</span>
@@ -1135,10 +1221,16 @@ export function CommitDrawer({
                 {committing
                   ? draft.amend
                     ? 'Amending…'
-                    : 'Committing…'
-                  : draft.amend
-                    ? 'Amend Commit'
-                    : `Commit (${stagedFiles.length} staged)`}
+                    : isReadyToComplete
+                      ? 'Completing…'
+                      : 'Committing…'
+                  : isReadyToComplete
+                    ? worktree.conflictState.kind === 'merge'
+                      ? 'Complete Merge'
+                      : 'Complete Revert'
+                    : draft.amend
+                      ? 'Amend Commit'
+                      : `Commit (${stagedFiles.length} staged)`}
               </button>
             </div>
 
