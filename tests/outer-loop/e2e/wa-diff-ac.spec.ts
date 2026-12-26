@@ -1297,6 +1297,13 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('radar-relocate-submit-repo-gamma').click();
     await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toHaveCount(0);
 
+    // Visual regression guard: relocated repo row must not overlap tall non-local+conflicted card above it
+    const stashBox = await page.getByTestId('radar-worktree-wt-stash-conflict').boundingBox();
+    const gammaRepoBox = await page.getByTestId('radar-repo-repo-gamma').boundingBox();
+    expect(stashBox).not.toBeNull();
+    expect(gammaRepoBox).not.toBeNull();
+    expect(gammaRepoBox!.y).toBeGreaterThanOrEqual(stashBox!.y + stashBox!.height - 1);
+
     // Verify WorkspaceSettingsModal Default External Editor persistence (FR-021)
     await page.getByTestId('radar-settings-btn').click();
     await expect(page.getByTestId('workspace-settings-modal')).toBeVisible();
@@ -1434,6 +1441,15 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('env-hint-path')).toBeVisible();
     await expect(page.getByTestId('env-hint-ssh')).toBeVisible();
 
+    // Visual regression guard: DiagnosticsDrawer reserves bottom clearance padding above floating GitOps bar
+    const diagBottomPadding = await page
+      .getByTestId('diagnostics-drawer')
+      .evaluate((drawer) => {
+        const scrollBody = drawer.children[1] as HTMLElement | undefined;
+        return scrollBody ? Number.parseFloat(getComputedStyle(scrollBody).paddingBottom) : 0;
+      });
+    expect(diagBottomPadding).toBeGreaterThanOrEqual(50);
+
     await page.screenshot({ path: screenshotPath('commit-diagnostics-dark-1280x800') });
 
     // Close bottom drawers to inspect GitOpsOverlays cleanly
@@ -1488,6 +1504,26 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('graph-ref-head')).toBeVisible();
     await page.getByTestId('graph-load-more').click();
     await expect(page.getByTestId('graph-row-c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')).toBeVisible();
+
+    // Visual regression guard: GRAPH sticky column header keeps horizontal gap before COMMIT / REFS
+    const graphHeaderGap = await page.getByTestId('commit-graph-view').evaluate((root) => {
+      const divs = Array.from(root.querySelectorAll('div'));
+      const graphCol = divs.find((d) => d.textContent?.trim() === 'Graph');
+      const commitCol = divs.find((d) => d.textContent?.trim() === 'Commit / Refs');
+      if (!graphCol || !commitCol) return null;
+      const gStyle = getComputedStyle(graphCol);
+      const gRect = graphCol.getBoundingClientRect();
+      const cRect = commitCol.getBoundingClientRect();
+      return {
+        graphWidth: gRect.width,
+        paddingRight: Number.parseFloat(gStyle.paddingRight),
+        commitLeftMinusGraphLeft: cRect.left - gRect.left,
+      };
+    });
+    expect(graphHeaderGap).not.toBeNull();
+    expect(graphHeaderGap!.graphWidth).toBeGreaterThanOrEqual(68);
+    expect(graphHeaderGap!.paddingRight).toBeGreaterThanOrEqual(8);
+    expect(graphHeaderGap!.commitLeftMinusGraphLeft).toBeGreaterThanOrEqual(68);
 
     await page.screenshot({ path: screenshotPath('graph-light-1280x800') });
 

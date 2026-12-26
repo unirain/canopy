@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T101929Z-25f832",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T10:19:29Z",
+  "seq": 1798280369466001000,
+  "branch": "feat/task-014-outer-loop-verify-r2",
+  "data": {
+    "branch": "feat/task-014-outer-loop-verify-r2",
+    "base": "main@29b01260",
+    "tasks": [
+      "TASK-014"
+    ],
+    "purpose": "Re-verify Round 1: Stage 1 independent-test adding SEC-002/FR-019 outer-loop regression coverage"
+  }
+}
