@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060025Z-f833a8",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-26T06:00:25Z",
+  "seq": 1798264825271079000,
+  "branch": "main",
+  "data": {
+    "summary": "Plan v0.2 approved under /goal; Ticket wa-diff-v1 entered Executing with TASK-001..TASK-014 authorized in mandate; starting PHASE-001.",
+    "next_steps": [
+      "Open worktree ../wa-diff-wt-001 (feat/task-001-tauri-scaffold) and execute TASK-001"
+    ],
+    "blockers": []
+  }
+}
