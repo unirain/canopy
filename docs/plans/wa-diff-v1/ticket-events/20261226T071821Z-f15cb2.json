@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T071821Z-f15cb2",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T07:18:21Z",
+  "seq": 1798269501478361000,
+  "branch": "feat/task-005-radar-all-dirty",
+  "data": {
+    "branch": "feat/task-005-radar-all-dirty",
+    "base": "main@a0125494",
+    "tasks": [
+      "TASK-005"
+    ],
+    "purpose": "Workspace Registry, Default External Editor Settings, Radar Sidebar & All Dirty Overview"
+  }
+}
