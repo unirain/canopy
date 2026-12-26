@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T081900Z-5087a7",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T08:19:00Z",
+  "seq": 1798273140986813000,
+  "branch": "feat/task-007-viewed-notes",
+  "data": {
+    "task": "TASK-007",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented Viewed fingerprinting (working-tree-vs-HEAD diff_sha256, unborn-HEAD EMPTY_TREE_SHA fallback, >2MB untracked size+mtime_ns cap, snippet_hash Outdated reconciliation), grouped Markdown clipboard export with detached-HEAD short SHA and backtick-safe fences, 7 review Tauri IPC commands, dompurify-sanitized inline AnnotationThread/ReviewOverlaySlot/ViewedBadge/NotesDrawer UI, integration + React tests, and 2-round visual verification."
+  }
+}
