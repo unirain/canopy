@@ -13,7 +13,15 @@ import { FilesBlameSlot } from './features/files-blame/FilesBlameSlot';
 import { BenchHarness } from './features/prototype/BenchHarness';
 
 export function App() {
-  const [mode, setMode] = useState<ActiveWorkbenchMode>('all_dirty');
+  const [mode, setMode] = useState<ActiveWorkbenchMode>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mode') === 'prototype') {
+        return 'prototype';
+      }
+    }
+    return 'all_dirty';
+  });
   const [selectedWorktree, setSelectedWorktree] = useState<WorktreeSummary | null>(null);
   const [scope, setScope] = useState<DiffScope>({ kind: 'uncommitted' });
   const [commitDrawerOpen, setCommitDrawerOpen] = useState(false);

@@ -159,9 +159,13 @@ pub fn run() {
             commands::edit::save_inline_edit,
         ])
         .setup(|app| {
-            use tauri::WebviewWindowBuilder;
+            use tauri::{WebviewUrl, WebviewWindowBuilder};
             if let Some(win_cfg) = app.config().app.windows.first() {
-                WebviewWindowBuilder::from_config(app.handle(), win_cfg)?
+                let mut cfg = win_cfg.clone();
+                if std::env::var_os("WA_DIFF_BENCH_ROOT").is_some() {
+                    cfg.url = WebviewUrl::App("index.html?mode=prototype".into());
+                }
+                WebviewWindowBuilder::from_config(app.handle(), &cfg)?
                     .on_navigation(|url| is_navigation_allowed(url.as_str()))
                     .build()?;
             }
