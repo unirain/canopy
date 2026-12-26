@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T075028Z-a8e125",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T07:50:28Z",
+  "seq": 1798271428912655000,
+  "branch": "feat/task-006-diff-viewer",
+  "data": {
+    "task": "TASK-006",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented multi-scope Diff backend (Uncommitted incl. unborn-HEAD, Branch vs Base merge-base, Commit/Range incl. root commit, Compare Refs, All-Dirty aggregation), 8-kind classifier & Load Anyway fallbacks (BR-006), Zustand 5-repo LRU diffStore, ScopeBar, DiffFileTree, FallbackCards, DiffWorkbench with DiffWorkerPoolProvider+DiffVirtualizer(COMPACT_VIRTUALIZER_CONFIG), wordWrap default true, F7/Shift+F7/j/k nav, pre-wired 4 slots, 6 Rust + 7 TS tests passing, 0 clippy/lint/type errors, and 2-round Playwright visual verification."
+  }
+}
