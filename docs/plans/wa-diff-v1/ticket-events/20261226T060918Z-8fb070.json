@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T060918Z-8fb070",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T06:09:18Z",
+  "seq": 1798265358873221000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-001-tauri-scaffold",
+    "into": "main",
+    "commit": "531cf23dae0eb87e449544cd44dd82025fb4a4d2"
+  }
+}
