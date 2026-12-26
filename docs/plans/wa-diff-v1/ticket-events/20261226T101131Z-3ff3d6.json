@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261226T101131Z-3ff3d6",
+  "ticket": "wa-diff-v1",
+  "type": "phase",
+  "at": "2026-12-26T10:11:31Z",
+  "seq": 1798279891307882000,
+  "branch": "main",
+  "data": {
+    "phase": "Executing",
+    "reason": "auto-rework round 1/2 from check verification"
+  }
+}
