@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T092935Z-fcea84",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T09:29:35Z",
+  "seq": 1798277375982955000,
+  "branch": "feat/task-013-package-rollout",
+  "data": {
+    "branch": "feat/task-013-package-rollout",
+    "base": "main@bd4aaeb7",
+    "tasks": [
+      "TASK-013"
+    ],
+    "purpose": "Apple Silicon release .app build, final license/benchmark check & rollout-checklist.md"
+  }
+}

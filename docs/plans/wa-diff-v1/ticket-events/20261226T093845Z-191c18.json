@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T093845Z-191c18",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T09:38:45Z",
+  "seq": 1798277925446295000,
+  "branch": "feat/task-013-package-rollout",
+  "data": {
+    "task": "TASK-013",
+    "status": "Done",
+    "commit": "",
+    "note": "Built & ad-hoc signed arm64 wa-diff.app (18.85 MiB, local.lim.wa-diff, macOS 15.0+), smoke-verified embedded .app binary, passed AC-020 audit (268 Cargo + 288 npm/Bun + 99 source files, 0 violations) & 5-run 30-repo release bench (cold p95 1367ms, refresh p95 339ms, idle Rust 153.38MB / CLI 219.47MB, scroll 1.0ms), and authored docs/plans/wa-diff-v1/rollout-checklist.md."
+  }
+}

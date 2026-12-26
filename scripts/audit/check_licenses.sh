@@ -210,18 +210,16 @@ else:
     seen_pkgs = set()
     for pj in sorted(node_modules.rglob("package.json")):
         rel_parts = pj.relative_to(node_modules).parts
-        # Skip test/example/fixture package.json files inside third-party packages
-        if any(p in ("test", "tests", "__tests__", "fixtures", "examples", "docs") for p in rel_parts):
-            continue
         # Only inspect actual package root package.json files (node_modules/pkg or node_modules/@scope/pkg or nested node_modules/...)
-        parent_name = pj.parent.name
         grandparent = pj.parent.parent.name
         great_grandparent = pj.parent.parent.parent.name if len(pj.parent.parents) >= 3 else ""
-        is_pkg_root = (
-            grandparent == "node_modules"
-            or (grandparent.startswith("@") and great_grandparent == "node_modules")
-        )
-        if not is_pkg_root:
+        is_scoped_root = grandparent.startswith("@") and great_grandparent == "node_modules"
+        is_unscoped_root = grandparent == "node_modules"
+        if not (is_unscoped_root or is_scoped_root):
+            continue
+        # Skip package.json files nested inside third-party test/example/fixture folders without skipping scoped packages like @playwright/test
+        prefix_parts = rel_parts[:-3] if is_scoped_root else rel_parts[:-2]
+        if any(p in ("test", "tests", "__tests__", "fixtures", "examples", "docs") for p in prefix_parts):
             continue
         try:
             data = json.loads(pj.read_text(encoding="utf-8"))
@@ -270,6 +268,18 @@ else:
                 f"[npm] '@pierre/diffs@{pd_ver}' license expected Apache-2.0, found '{pd_lic}'"
             )
 
+    # Verify every direct dependency declared in package.json is present in node_modules and audited
+    root_pkg_path = ROOT / "package.json"
+    if root_pkg_path.exists():
+        root_pkg = json.loads(root_pkg_path.read_text(encoding="utf-8"))
+        audited_names = {name for (name, _ver) in seen_pkgs}
+        for section in ("dependencies", "devDependencies"):
+            for dep_name in sorted(root_pkg.get(section, {}).keys()):
+                if dep_name not in audited_names:
+                    errors.append(
+                        f"[npm] Direct {section} entry '{dep_name}' in package.json was not found/audited in node_modules"
+                    )
+
     # Also cross-check bun.lock package entries resolve in node_modules
     lock_text = bun_lock.read_text(encoding="utf-8")
     if "@pierre/diffs" not in lock_text:
@@ -305,43 +315,58 @@ ALLOWED_URL_PREFIXES = (
     "https://www.w3.org/",
     "https://schema.tauri.app/",
 )
+# Exact non-network file-format specification URIs matched locally (`FR-007`, `DEC-006`).
+ALLOWED_EXACT_SPEC_URLS = {
+    "https://git-lfs.github.com/spec/v1",
+}
 
-scanned_source_files = 0
+source_files_to_scan = []
 for scan_root in (ROOT / "src", ROOT / "src-tauri" / "src"):
     if not scan_root.exists():
         continue
     for path in sorted(scan_root.rglob("*")):
         if not path.is_file():
             continue
-        if path.suffix not in (".ts", ".tsx", ".js", ".jsx", ".rs"):
+        if path.suffix not in (".ts", ".tsx", ".js", ".jsx", ".css", ".rs"):
             continue
         if path.name.endswith((".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx")):
             continue
-        scanned_source_files += 1
-        raw_text = path.read_text(encoding="utf-8", errors="ignore")
-        # Exclude Rust inline #[cfg(test)] unit test blocks from production URL scan
-        prod_text = raw_text
-        if path.suffix == ".rs":
-            idx = raw_text.find("#[cfg(test)]")
-            if idx != -1:
-                prod_text = raw_text[:idx]
-        rel = path.relative_to(ROOT)
-        for lineno, line in enumerate(prod_text.splitlines(), 1):
-            stripped = line.strip()
-            if stripped.startswith("//") or stripped.startswith("*") or stripped.startswith("/*"):
+        source_files_to_scan.append(path)
+
+for extra_file in (ROOT / "index.html", ROOT / "src-tauri" / "build.rs"):
+    if extra_file.is_file():
+        source_files_to_scan.append(extra_file)
+
+scanned_source_files = 0
+for path in source_files_to_scan:
+    scanned_source_files += 1
+    raw_text = path.read_text(encoding="utf-8", errors="ignore")
+    # Exclude Rust inline #[cfg(test)] unit test blocks from production URL scan
+    prod_text = raw_text
+    if path.suffix == ".rs":
+        idx = raw_text.find("#[cfg(test)]")
+        if idx != -1:
+            prod_text = raw_text[:idx]
+    rel = path.relative_to(ROOT)
+    for lineno, line in enumerate(prod_text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("//") or stripped.startswith("*") or stripped.startswith("/*"):
+            continue
+        lower_line = line.lower()
+        for bad_host in DISALLOWED_DOMAINS:
+            if bad_host in lower_line:
+                errors.append(
+                    f"[Endpoint] Disallowed external API/telemetry host '{bad_host}' in {rel}:{lineno}"
+                )
+        for match in URL_RE.finditer(line):
+            url = match.group(0)
+            url_lower = url.lower()
+            if url_lower in ALLOWED_EXACT_SPEC_URLS:
                 continue
-            lower_line = line.lower()
-            for bad_host in DISALLOWED_DOMAINS:
-                if bad_host in lower_line:
-                    errors.append(
-                        f"[Endpoint] Disallowed external API/telemetry host '{bad_host}' in {rel}:{lineno}"
-                    )
-            for match in URL_RE.finditer(line):
-                url = match.group(0)
-                if not any(url.lower().startswith(p) for p in ALLOWED_URL_PREFIXES):
-                    errors.append(
-                        f"[Endpoint] Disallowed non-local URL '{url}' in {rel}:{lineno}"
-                    )
+            if not any(url_lower.startswith(p) for p in ALLOWED_URL_PREFIXES):
+                errors.append(
+                    f"[Endpoint] Disallowed non-local URL '{url}' in {rel}:{lineno}"
+                )
 
 # Verify strict local-only CSP in tauri.conf.json
 tauri_conf_path = ROOT / "src-tauri" / "tauri.conf.json"
