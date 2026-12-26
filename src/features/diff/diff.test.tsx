@@ -1,0 +1,711 @@
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { Window } from 'happy-dom';
+import type {
+  DiffBundle,
+  DiffFileEntry,
+  DiffScope,
+  ExternalEditor,
+  WorktreeSummary,
+} from '../../types/ipc';
+import type { ActiveWorkbenchMode } from '../../types/slots';
+
+// Register happy-dom globals BEFORE importing React / @testing-library/react, and backfill
+// any DOM constructors omitted by earlier test files when running the full `bun test src/` suite.
+const activeWin =
+  typeof window !== 'undefined' && 'document' in window
+    ? (window as unknown as Window)
+    : new Window();
+Object.assign(globalThis, {
+  window: activeWin,
+  document: activeWin.document,
+  navigator: activeWin.navigator,
+  HTMLElement: activeWin.HTMLElement,
+  HTMLInputElement: activeWin.HTMLInputElement,
+  HTMLTextAreaElement: activeWin.HTMLTextAreaElement,
+  HTMLSelectElement: activeWin.HTMLSelectElement,
+  HTMLButtonElement: activeWin.HTMLButtonElement,
+  Element: activeWin.Element,
+  Node: activeWin.Node,
+  Event: activeWin.Event,
+  InputEvent: activeWin.InputEvent,
+  MouseEvent: activeWin.MouseEvent,
+  KeyboardEvent: activeWin.KeyboardEvent,
+  customElements: activeWin.customElements,
+});
+
+const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
+
+/**
+ * Simulates typing into a controlled React text input reliably whether `react-dom` initialized
+ * before or after `happy-dom` in a multi-file `bun test src/` run.
+ */
+function typeIntoInput(element: HTMLElement, value: string): void {
+  fireEvent.focus(element);
+  fireEvent.change(element, { target: { value } });
+  fireEvent.keyUp(element, { key: value.slice(-1) || 'Backspace' });
+}
+
+type InvokeHandler = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+let mockInvokeImpl: InvokeHandler = async () => {
+  throw new Error('Unhandled invoke');
+};
+
+const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
+  mockInvokeImpl(cmd, args)
+);
+
+mock.module('@tauri-apps/api/core', () => ({
+  invoke: invokeSpy,
+  convertFileSrc: (path: string) => `asset://localhost/${encodeURIComponent(path)}`,
+}));
+
+const { DiffWorkbench } = await import('./DiffWorkbench');
+const { FallbackCards } = await import('./FallbackCards');
+const { MAX_CACHED_REPOS, useDiffStore } = await import('./diffStore');
+
+function makeWorktree(overrides: Partial<WorktreeSummary> = {}): WorktreeSummary {
+  return {
+    id: 'wt-main',
+    repoId: 'repo-01',
+    repoCommonGitDir: '/tmp/repo-01/.git',
+    repoName: 'wa-diff',
+    name: 'main',
+    path: '/tmp/repo-01',
+    isMain: true,
+    branch: 'feat/task-006',
+    headShortSha: 'a1b2c3d',
+    detached: false,
+    unborn: false,
+    dirtyFileCount: 2,
+    stagedCount: 1,
+    unstagedCount: 1,
+    untrackedCount: 0,
+    insertions: 6,
+    deletions: 2,
+    ahead: 1,
+    behind: 0,
+    openNoteCount: 0,
+    outdatedNoteCount: 0,
+    conflictState: {
+      kind: 'none',
+      conflictedFiles: [],
+      readyToComplete: false,
+      canAbort: false,
+    },
+    missingOnDisk: false,
+    isLocalVolume: true,
+    manualRefreshOnly: false,
+    hasSubmodules: false,
+    lastRefreshedAt: '2026-12-26T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeTextFile(path: string, overrides: Partial<DiffFileEntry> = {}): DiffFileEntry {
+  return {
+    repoId: 'repo-01',
+    repoCommonGitDir: '/tmp/repo-01/.git',
+    repoName: 'wa-diff',
+    worktreeId: 'wt-main',
+    worktreePath: '/tmp/repo-01',
+    worktreeName: 'main',
+    branchOrSha: 'feat/task-006',
+    path,
+    status: 'modified',
+    kind: 'text',
+    staged: false,
+    unstaged: true,
+    insertions: 3,
+    deletions: 1,
+    byteSize: 420,
+    lineCount: 10,
+    diffSha256: `sha-${path}`,
+    patchText: [
+      `diff --git a/${path} b/${path}`,
+      `--- a/${path}`,
+      `+++ b/${path}`,
+      '@@ -1,3 +1,4 @@',
+      ' export function alpha() {',
+      '-  return 1;',
+      '+  const next = 2;',
+      '+  return next;',
+      ' }',
+      '@@ -20,2 +21,3 @@',
+      ' export function beta() {',
+      '+  return true;',
+      ' }',
+      '',
+    ].join('\n'),
+    hunks: [
+      {
+        index: 0,
+        header: '@@ -1,3 +1,4 @@',
+        oldStart: 1,
+        oldLines: 3,
+        newStart: 1,
+        newLines: 4,
+        staged: true,
+        lines: [
+          { kind: 'context', oldLine: 1, newLine: 1, content: 'export function alpha() {' },
+          { kind: 'del', oldLine: 2, content: '  return 1;' },
+          { kind: 'add', newLine: 2, content: '  const next = 2;' },
+          { kind: 'add', newLine: 3, content: '  return next;' },
+          { kind: 'context', oldLine: 3, newLine: 4, content: '}' },
+        ],
+      },
+      {
+        index: 1,
+        header: '@@ -20,2 +21,3 @@',
+        oldStart: 20,
+        oldLines: 2,
+        newStart: 21,
+        newLines: 3,
+        staged: false,
+        lines: [
+          { kind: 'context', oldLine: 20, newLine: 21, content: 'export function beta() {' },
+          { kind: 'add', newLine: 22, content: '  return true;' },
+          { kind: 'context', oldLine: 21, newLine: 23, content: '}' },
+        ],
+      },
+    ],
+    viewedStatus: 'unviewed',
+    editable: true,
+    ...overrides,
+  };
+}
+
+function makeBundle(files: DiffFileEntry[], scopeKey = 'uncommitted'): DiffBundle {
+  return {
+    scopeKey,
+    files,
+    totalInsertions: files.reduce((a, f) => a + f.insertions, 0),
+    totalDeletions: files.reduce((a, f) => a + f.deletions, 0),
+    viewedCount: files.filter((f) => f.viewedStatus === 'viewed').length,
+    totalFiles: files.length,
+  };
+}
+
+beforeEach(() => {
+  useDiffStore.getState().reset();
+  invokeSpy.mockClear();
+  mockInvokeImpl = async (cmd) => {
+    if (cmd === 'list_annotations') return [];
+    if (cmd === 'list_branches') return [];
+    if (cmd === 'detect_external_editors') {
+      const editors: ExternalEditor[] = [
+        {
+          id: 'vscode',
+          name: 'Visual Studio Code',
+          appPath: '/Applications/Visual Studio Code.app',
+          kind: 'editor',
+          available: true,
+        },
+        {
+          id: 'iterm2',
+          name: 'iTerm 2',
+          appPath: '/Applications/iTerm.app',
+          kind: 'terminal',
+          available: true,
+        },
+      ];
+      return editors;
+    }
+    if (cmd === 'open_in_external_tool') return null;
+    return makeBundle([]);
+  };
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('diffStore LRU cache eviction (NFR-003)', () => {
+  it('defaults wordWrap to true and strictly caps cached repos at 5 with LRU eviction', () => {
+    const store = useDiffStore.getState();
+    expect(MAX_CACHED_REPOS).toBe(5);
+    expect(store.wordWrap).toBe(true);
+    expect(store.layout).toBe('split');
+    expect(store.collapseUnchanged).toBe(true);
+
+    // Populate 5 distinct repos
+    for (let i = 1; i <= 5; i += 1) {
+      useDiffStore
+        .getState()
+        .putCachedBundle(`repo-${i}`, `wt-${i}::uncommitted`, makeBundle([]));
+    }
+    expect(Object.keys(useDiffStore.getState().cachedBundlesByRepo)).toHaveLength(5);
+    expect(useDiffStore.getState().repoCacheOrder).toEqual([
+      'repo-1',
+      'repo-2',
+      'repo-3',
+      'repo-4',
+      'repo-5',
+    ]);
+
+    // Access repo-1 -> promotes repo-1 to MRU; repo-2 is now least-recently-used
+    useDiffStore.getState().touchRepoCache('repo-1');
+    expect(useDiffStore.getState().repoCacheOrder[0]).toBe('repo-2');
+    expect(useDiffStore.getState().repoCacheOrder[4]).toBe('repo-1');
+
+    // Insert 6th repo -> must evict repo-2 and retain exactly 5 repos
+    useDiffStore
+      .getState()
+      .putCachedBundle('repo-6', 'wt-6::uncommitted', makeBundle([]));
+    const after6 = useDiffStore.getState();
+    expect(Object.keys(after6.cachedBundlesByRepo)).toHaveLength(5);
+    expect(after6.cachedBundlesByRepo['repo-2']).toBeUndefined();
+    expect(after6.cachedBundlesByRepo['repo-1']).toBeDefined();
+    expect(after6.cachedBundlesByRepo['repo-6']).toBeDefined();
+
+    // Insert 7th and 8th repos -> cache must never exceed 5
+    useDiffStore
+      .getState()
+      .putCachedBundle('repo-7', 'wt-7::uncommitted', makeBundle([]));
+    useDiffStore
+      .getState()
+      .putCachedBundle('repo-8', 'wt-8::uncommitted', makeBundle([]));
+    const after8 = useDiffStore.getState();
+    expect(Object.keys(after8.cachedBundlesByRepo)).toHaveLength(5);
+    expect(after8.repoCacheOrder).toEqual([
+      'repo-5',
+      'repo-1',
+      'repo-6',
+      'repo-7',
+      'repo-8',
+    ]);
+  });
+});
+
+describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => {
+  it('switches across all 4 diff scopes and workbench modes cleanly', async () => {
+    const fileA = makeTextFile('src/diff/alpha.ts');
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'get_worktree_diff') return makeBundle([fileA]);
+      if (cmd === 'list_annotations') return [];
+      if (cmd === 'list_branches') return [];
+      return null;
+    };
+
+    const scopes: DiffScope[] = [];
+    const modes: ActiveWorkbenchMode[] = [];
+    const wt = makeWorktree();
+
+    const view = render(
+      <DiffWorkbench
+        mode="diff"
+        worktree={wt}
+        scope={{ kind: 'uncommitted' }}
+        onScopeChange={(s) => scopes.push(s)}
+        onModeChange={(m) => modes.push(m)}
+        onRequestRefresh={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('diff-file-card-src/diff/alpha.ts')).toBeTruthy();
+    });
+
+    // Switch to Branch vs Base
+    fireEvent.click(view.getByTestId('scope-btn-branch-base'));
+    expect(scopes.at(-1)).toEqual({ kind: 'branch_base', baseRef: 'main' });
+
+    // Rerender in Branch vs Base and submit custom base ref
+    view.rerender(
+      <DiffWorkbench
+        mode="diff"
+        worktree={wt}
+        scope={{ kind: 'branch_base', baseRef: 'main' }}
+        onScopeChange={(s) => scopes.push(s)}
+        onModeChange={(m) => modes.push(m)}
+        onRequestRefresh={() => {}}
+      />
+    );
+    typeIntoInput(view.getByTestId('input-base-ref'), 'develop');
+    fireEvent.submit(view.getByTestId('scope-branch-base-form'));
+    expect(scopes.at(-1)).toEqual({ kind: 'branch_base', baseRef: 'develop' });
+
+    // Switch to Commits (single + range)
+    fireEvent.click(view.getByTestId('scope-btn-commits'));
+    expect(scopes.at(-1)).toEqual({ kind: 'commit', sha: 'a1b2c3d' });
+
+    view.rerender(
+      <DiffWorkbench
+        mode="diff"
+        worktree={wt}
+        scope={{ kind: 'commit', sha: 'a1b2c3d' }}
+        onScopeChange={(s) => scopes.push(s)}
+        onModeChange={(m) => modes.push(m)}
+        onRequestRefresh={() => {}}
+      />
+    );
+    typeIntoInput(view.getByTestId('input-commit-sha'), '1111aaa..2222bbb');
+    fireEvent.submit(view.getByTestId('scope-commits-form'));
+    expect(scopes.at(-1)).toEqual({
+      kind: 'range',
+      fromSha: '1111aaa',
+      toSha: '2222bbb',
+    });
+
+    // Switch to Compare Refs
+    fireEvent.click(view.getByTestId('scope-btn-refs'));
+    expect(scopes.at(-1)).toEqual({ kind: 'refs', refA: 'main', refB: 'HEAD' });
+
+    view.rerender(
+      <DiffWorkbench
+        mode="diff"
+        worktree={wt}
+        scope={{ kind: 'refs', refA: 'main', refB: 'HEAD' }}
+        onScopeChange={(s) => scopes.push(s)}
+        onModeChange={(m) => modes.push(m)}
+        onRequestRefresh={() => {}}
+      />
+    );
+    typeIntoInput(view.getByTestId('input-ref-a'), 'v1.0');
+    typeIntoInput(view.getByTestId('input-ref-b'), 'release');
+    fireEvent.submit(view.getByTestId('scope-refs-form'));
+    expect(scopes.at(-1)).toEqual({ kind: 'refs', refA: 'v1.0', refB: 'release' });
+
+    // Mode tabs (Graph & Files)
+    fireEvent.click(view.getByTestId('mode-tab-graph'));
+    fireEvent.click(view.getByTestId('mode-tab-files'));
+    expect(modes).toEqual(['graph', 'files']);
+  });
+
+  it('toggles Split/Unified, Continuous/Single, collapse unchanged, whitespace, and word wrap', async () => {
+    const fileA = makeTextFile('src/a.ts', { viewedStatus: 'viewed' });
+    const fileB = makeTextFile('src/b.ts', { viewedStatus: 'stale' });
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'get_worktree_diff') return makeBundle([fileA, fileB]);
+      if (cmd === 'list_annotations') return [];
+      if (cmd === 'list_branches') return [];
+      return null;
+    };
+
+    const view = render(
+      <DiffWorkbench
+        mode="diff"
+        worktree={makeWorktree()}
+        scope={{ kind: 'uncommitted' }}
+        onScopeChange={() => {}}
+        onModeChange={() => {}}
+        onRequestRefresh={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('diff-file-card-src/a.ts')).toBeTruthy();
+      expect(view.getByTestId('diff-file-card-src/b.ts')).toBeTruthy();
+    });
+
+    const firstRenderer = view.getAllByTestId('diff-renderer-fallback')[0];
+    expect(firstRenderer.getAttribute('data-layout')).toBe('split');
+    expect(firstRenderer.getAttribute('data-word-wrap')).toBe('true');
+    expect(firstRenderer.getAttribute('data-collapse-unchanged')).toBe('true');
+    expect(firstRenderer.getAttribute('data-show-whitespace')).toBe('false');
+
+    // Toggle Unified, Collapse Unchanged, Whitespace, Wrap
+    fireEvent.click(view.getByTestId('layout-btn-unified'));
+    fireEvent.click(view.getByTestId('toggle-collapse-unchanged'));
+    fireEvent.click(view.getByTestId('toggle-whitespace'));
+    fireEvent.click(view.getByTestId('toggle-word-wrap'));
+
+    const updatedRenderer = view.getAllByTestId('diff-renderer-fallback')[0];
+    expect(updatedRenderer.getAttribute('data-layout')).toBe('unified');
+    expect(updatedRenderer.getAttribute('data-collapse-unchanged')).toBe('false');
+    expect(updatedRenderer.getAttribute('data-show-whitespace')).toBe('true');
+    expect(updatedRenderer.getAttribute('data-word-wrap')).toBe('false');
+
+    // Switch to Single-file focus mode -> only active file renders
+    fireEvent.click(view.getByTestId('viewmode-btn-single'));
+    expect(view.queryByTestId('diff-file-card-src/a.ts')).toBeTruthy();
+    expect(view.queryByTestId('diff-file-card-src/b.ts')).toBeNull();
+
+    // Verify file tree search & viewed/stale markers
+    expect(view.getByTestId('tree-file-src/a.ts').getAttribute('data-viewed-status')).toBe('viewed');
+    expect(view.getByTestId('tree-file-src/b.ts').getAttribute('data-viewed-status')).toBe('stale');
+
+    typeIntoInput(view.getByTestId('file-tree-search'), 'b.ts');
+    expect(Boolean(view.queryByTestId('tree-file-src/a.ts'))).toBe(false);
+    expect(view.getByTestId('tree-file-src/b.ts')).toBeTruthy();
+  });
+
+  it('supports F7 / Shift+F7 hunk navigation and j / k file navigation', async () => {
+    const fileA = makeTextFile('src/first.ts');
+    const fileB = makeTextFile('src/second.ts');
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'get_worktree_diff') return makeBundle([fileA, fileB]);
+      if (cmd === 'list_annotations') return [];
+      if (cmd === 'list_branches') return [];
+      return null;
+    };
+
+    const view = render(
+      <DiffWorkbench
+        mode="diff"
+        worktree={makeWorktree()}
+        scope={{ kind: 'uncommitted' }}
+        onScopeChange={() => {}}
+        onModeChange={() => {}}
+        onRequestRefresh={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('diff-file-card-src/first.ts')).toBeTruthy();
+    });
+
+    // Initially at file 1/2, hunk 1/2
+    expect(view.getByTestId('nav-file-position').textContent).toBe('1/2');
+    expect(view.getByTestId('nav-hunk-position').textContent).toBe('H1/2');
+
+    // F7 -> hunk 2/2 of first.ts
+    fireEvent.keyDown(window, { key: 'F7' });
+    expect(view.getByTestId('nav-hunk-position').textContent).toBe('H2/2');
+
+    // F7 again -> advances across file boundary to second.ts hunk 1/2
+    fireEvent.keyDown(window, { key: 'F7' });
+    expect(view.getByTestId('nav-file-position').textContent).toBe('2/2');
+    expect(view.getByTestId('nav-hunk-position').textContent).toBe('H1/2');
+
+    // Shift+F7 -> steps back across file boundary to first.ts hunk 2/2
+    fireEvent.keyDown(window, { key: 'F7', shiftKey: true });
+    expect(view.getByTestId('nav-file-position').textContent).toBe('1/2');
+    expect(view.getByTestId('nav-hunk-position').textContent).toBe('H2/2');
+
+    // j -> second.ts, k -> first.ts
+    fireEvent.keyDown(window, { key: 'j' });
+    expect(view.getByTestId('nav-file-position').textContent).toBe('2/2');
+    fireEvent.keyDown(window, { key: 'k' });
+    expect(view.getByTestId('nav-file-position').textContent).toBe('1/2');
+
+    // Pressing j inside search input must NOT steal focus / navigate files
+    const searchInput = view.getByTestId('file-tree-search');
+    fireEvent.keyDown(searchInput, { key: 'j' });
+    expect(view.getByTestId('nav-file-position').textContent).toBe('1/2');
+  });
+
+  it('mounts ReviewOverlaySlot, HunkStageControls, FilesBlameSlot, and InlineEditSlot cleanly', async () => {
+    const fileA = makeTextFile('src/slot_target.ts');
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'get_worktree_diff') return makeBundle([fileA]);
+      if (cmd === 'list_annotations') return [];
+      if (cmd === 'list_branches') return [];
+      return null;
+    };
+
+    const view = render(
+      <DiffWorkbench
+        mode="diff"
+        worktree={makeWorktree()}
+        scope={{ kind: 'uncommitted' }}
+        onScopeChange={() => {}}
+        onModeChange={() => {}}
+        onRequestRefresh={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('review-overlay-slot-src/slot_target.ts')).toBeTruthy();
+    });
+
+    // Per-hunk HunkStageControls slots mounted with accurate staged metadata
+    const hunk0 = view.getByTestId('hunk-stage-slot-src/slot_target.ts-0');
+    const hunk1 = view.getByTestId('hunk-stage-slot-src/slot_target.ts-1');
+    expect(hunk0.getAttribute('data-hunk-staged')).toBe('true');
+    expect(hunk1.getAttribute('data-hunk-staged')).toBe('false');
+
+    // Blame drawer mounts FilesBlameSlot
+    fireEvent.click(view.getByTestId('file-blame-btn-src/slot_target.ts'));
+    expect(view.getByTestId('diff-blame-drawer')).toBeTruthy();
+    expect(view.getByTestId('files-blame-stub')).toBeTruthy();
+    fireEvent.click(view.getByTestId('close-blame-drawer'));
+    expect(view.queryByTestId('diff-blame-drawer')).toBeNull();
+
+    // Edit button mounts InlineEditSlot
+    fireEvent.click(view.getByTestId('file-edit-btn-src/slot_target.ts'));
+    expect(view.getByTestId('inline-edit-host-src/slot_target.ts')).toBeTruthy();
+    expect(view.getByTestId('inline-edit-stub')).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    expect(view.queryByTestId('inline-edit-stub')).toBeNull();
+  });
+
+  it('loads oversized files via Load Anyway and transforms fallback card into diff view', async () => {
+    const largeWithheld = makeTextFile('logs/huge.log', {
+      kind: 'large',
+      byteSize: 3 * 1024 * 1024,
+      insertions: 12_000,
+      deletions: 0,
+      lineCount: 12_000,
+      patchText: undefined,
+      hunks: [],
+      editable: false,
+      readOnlyReason: 'Large file (> 2 MB or > 10,000 changed lines) is read-only',
+    });
+
+    const largeLoaded: DiffFileEntry = {
+      ...largeWithheld,
+      patchText: [
+        'diff --git a/logs/huge.log b/logs/huge.log',
+        '--- /dev/null',
+        '+++ b/logs/huge.log',
+        '@@ -0,0 +1,2 @@',
+        '+oversized line 1',
+        '+oversized line 2',
+        '',
+      ].join('\n'),
+      hunks: [
+        {
+          index: 0,
+          header: '@@ -0,0 +1,2 @@',
+          oldStart: 0,
+          oldLines: 0,
+          newStart: 1,
+          newLines: 2,
+          staged: false,
+          lines: [
+            { kind: 'add', newLine: 1, content: 'oversized line 1' },
+            { kind: 'add', newLine: 2, content: 'oversized line 2' },
+          ],
+        },
+      ],
+    };
+
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'get_worktree_diff') return makeBundle([largeWithheld]);
+      if (cmd === 'load_oversized_file_diff') return largeLoaded;
+      if (cmd === 'list_annotations') return [];
+      if (cmd === 'list_branches') return [];
+      return null;
+    };
+
+    const view = render(
+      <DiffWorkbench
+        mode="diff"
+        worktree={makeWorktree()}
+        scope={{ kind: 'uncommitted' }}
+        onScopeChange={() => {}}
+        onModeChange={() => {}}
+        onRequestRefresh={() => {}}
+      />
+    );
+
+    await waitFor(() => {
+      expect(view.getByTestId('fallback-card-large')).toBeTruthy();
+    });
+
+    fireEvent.click(view.getByTestId('fallback-load-anyway'));
+
+    await waitFor(() => {
+      expect(view.queryByTestId('fallback-card-large')).toBeNull();
+      expect(view.getByTestId('diff-renderer-fallback')).toBeTruthy();
+      expect(view.getByText('oversized line 1')).toBeTruthy();
+    });
+
+    const loadCall = invokeSpy.mock.calls.find((c) => c[0] === 'load_oversized_file_diff');
+    expect(loadCall).toBeTruthy();
+  });
+});
+
+describe('FallbackCards variants (FR-007, BR-006)', () => {
+  it('renders all 7 fallback variants with accurate metadata and actions', () => {
+    const onLoadAnyway = mock(() => {});
+    const onOpenExternal = mock(() => {});
+
+    const cases: Array<{
+      kind: DiffFileEntry['kind'];
+      extra: Partial<DiffFileEntry>;
+      expectedText: RegExp;
+    }> = [
+      {
+        kind: 'large',
+        extra: { byteSize: 2_600_000, insertions: 11_000, lineCount: 11_000 },
+        expectedText: /Large diff withheld/i,
+      },
+      {
+        kind: 'minified',
+        extra: { byteSize: 64_000 },
+        expectedText: /Minified file detected/i,
+      },
+      {
+        kind: 'binary',
+        extra: { byteSize: 16_384 },
+        expectedText: /Binary file changed/i,
+      },
+      {
+        kind: 'image',
+        extra: {
+          path: 'assets/logo.png',
+          byteSize: 8_192,
+          newContent: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        },
+        expectedText: /Image asset/i,
+      },
+      {
+        kind: 'symlink',
+        extra: {
+          path: 'bin/current',
+          symlinkTarget: '../releases/v2',
+          readOnlyReason: 'Symlink is read-only',
+        },
+        expectedText: /\.\.\/releases\/v2/,
+      },
+      {
+        kind: 'lfs',
+        extra: { path: 'models/weights.bin', byteSize: 132 },
+        expectedText: /Git LFS pointer object/i,
+      },
+      {
+        kind: 'submodule',
+        extra: {
+          path: 'vendor/core',
+          status: 'submodule',
+          submoduleStatus: 'Pointer 1a2b3c4 → 9f8e7d6 · Modified content',
+          readOnlyReason: 'Submodule pointer is read-only',
+        },
+        expectedText: /Pointer 1a2b3c4 → 9f8e7d6/,
+      },
+    ];
+
+    for (const c of cases) {
+      const file = makeTextFile(c.extra.path ?? `file.${c.kind}`, {
+        kind: c.kind,
+        patchText: undefined,
+        hunks: [],
+        editable: false,
+        ...c.extra,
+      });
+
+      const view = render(
+        <FallbackCards
+          file={file}
+          onLoadAnyway={c.kind === 'large' || c.kind === 'minified' ? onLoadAnyway : undefined}
+          onOpenExternal={onOpenExternal}
+        />
+      );
+
+      expect(view.getByTestId(`fallback-card-${c.kind}`)).toBeTruthy();
+      expect(view.getByText(c.expectedText)).toBeTruthy();
+
+      if (c.kind === 'large' || c.kind === 'minified') {
+        fireEvent.click(view.getByTestId('fallback-load-anyway'));
+      }
+      if (c.kind === 'image') {
+        expect(view.getByTestId('fallback-image-preview')).toBeTruthy();
+      }
+      if (c.kind === 'symlink') {
+        expect(view.getByTestId('fallback-symlink-target')).toBeTruthy();
+        fireEvent.click(view.getByTestId('fallback-open-terminal'));
+      }
+      if (c.kind === 'submodule') {
+        expect(view.getByTestId('fallback-submodule-status')).toBeTruthy();
+        expect(view.getByText(/BR-006 Read-only/i)).toBeTruthy();
+        fireEvent.click(view.getByTestId('fallback-open-editor'));
+      }
+
+      cleanup();
+    }
+
+    expect(onLoadAnyway).toHaveBeenCalledTimes(2);
+    expect(onOpenExternal).toHaveBeenCalledTimes(2);
+  });
+});

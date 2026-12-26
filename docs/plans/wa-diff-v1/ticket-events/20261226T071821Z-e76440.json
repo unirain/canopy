@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T071821Z-e76440",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T07:18:21Z",
+  "seq": 1798269501723713000,
+  "branch": "feat/task-006-diff-viewer",
+  "data": {
+    "branch": "feat/task-006-diff-viewer",
+    "base": "main@a0125494",
+    "tasks": [
+      "TASK-006"
+    ],
+    "purpose": "Multi-Scope Diff Viewer, File Tree, LRU Cache, Slot Composition & Safe Fallback Cards"
+  }
+}
