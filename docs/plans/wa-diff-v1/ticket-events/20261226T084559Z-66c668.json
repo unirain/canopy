@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T084559Z-66c668",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T08:45:59Z",
+  "seq": 1798274759289043000,
+  "branch": "feat/task-011-files-blame-hist",
+  "data": {
+    "branch": "feat/task-011-files-blame-hist",
+    "base": "main@12b10f56",
+    "tasks": [
+      "TASK-011"
+    ],
+    "purpose": "Lightweight Files tree, on-demand Git Blame & File/Line History"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T090413Z-566d2f",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T09:04:13Z",
+  "seq": 1798275853616270000,
+  "branch": "feat/task-011-files-blame-hist",
+  "data": {
+    "task": "TASK-011",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented Files tree, on-demand Git Blame, and File/Line History (--follow & -L) across Rust backend and FilesBlameSlot UI (files_tab, blame_drawer, history_drawer) with full integration/React tests and 3-round visual verification."
+  }
+}
