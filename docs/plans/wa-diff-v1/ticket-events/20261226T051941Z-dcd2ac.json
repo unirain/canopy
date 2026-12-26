@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261226T051941Z-dcd2ac",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-26T05:19:41Z",
+  "seq": 1798262381148744000,
+  "branch": "main",
+  "data": {
+    "summary": "Spec v0.2 approved by lim; Ticket wa-diff-v1 advanced to Plan with approved intent.md + spec.md registered in mandate; starting plan-readiness workshop.",
+    "next_steps": [
+      "Complete plan-readiness workshop, draft docs/plans/wa-diff-v1/plan.md (+ child task/enabler plans), validate with evaluate_plan.py and independent readiness-eval"
+    ],
+    "blockers": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "20261226T051941Z-5d8917",
+  "ticket": "wa-diff-v1",
+  "type": "mandate",
+  "at": "2026-12-26T05:19:41Z",
+  "seq": 1798262381040554000,
+  "branch": "main",
+  "data": {
+    "docs": [
+      {
+        "path": "docs/plans/wa-diff-v1/intent.md",
+        "sha256": "21ac74cdb7037e0b13f346d56f0c574b8a7f9a9b285d61b8e2ae4adaffdc322e",
+        "status": "Approved"
+      },
+      {
+        "path": "docs/plans/wa-diff-v1/spec.md",
+        "sha256": "29bec66c9cbd2842b7e83e162aea2b0f96232708a3d7b26732a9fa8065f79685",
+        "status": "Approved"
+      }
+    ],
+    "tasks": [],
+    "base": "8f9857d",
+    "note": "Approved spec.md v0.2 (ratifying DEC-001..DEC-007 and carrying 3 IMPORTANT + 5 NIT conditions into plan.md)"
+  }
+}

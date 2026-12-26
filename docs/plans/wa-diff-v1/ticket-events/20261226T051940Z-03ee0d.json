@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261226T051940Z-03ee0d",
+  "ticket": "wa-diff-v1",
+  "type": "phase",
+  "at": "2026-12-26T05:19:40Z",
+  "seq": 1798262380867038000,
+  "branch": "main",
+  "data": {
+    "phase": "Plan",
+    "reason": "Human approved docs/plans/wa-diff-v1/spec.md v0.2 (sha256 b3fca95c, Round 2 86/100) and DEC-001..DEC-007"
+  }
+}
