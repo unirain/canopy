@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T093952Z-fefa1f",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T09:39:52Z",
+  "seq": 1798277992233176000,
+  "branch": "feat/task-014-outer-loop-verify",
+  "data": {
+    "branch": "feat/task-014-outer-loop-verify",
+    "base": "main@c303f778",
+    "tasks": [
+      "TASK-014"
+    ],
+    "purpose": "Stage 1 clean-context independent-test outer-loop black-box suite"
+  }
+}
