@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T093938Z-96215f",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T09:39:38Z",
+  "seq": 1798277978671648000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-013-package-rollout",
+    "into": "main",
+    "commit": "4109fe33663733a186060b7f2df12d20820a8f23"
+  }
+}
