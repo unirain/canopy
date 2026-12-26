@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T075316Z-a2dda5",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T07:53:16Z",
+  "seq": 1798271596745606000,
+  "branch": "feat/task-007-viewed-notes",
+  "data": {
+    "branch": "feat/task-007-viewed-notes",
+    "base": "main@0cabd3cd",
+    "tasks": [
+      "TASK-007"
+    ],
+    "purpose": "Viewed fingerprinting, inline Markdown annotations with dompurify XSS guard & AI export"
+  }
+}
