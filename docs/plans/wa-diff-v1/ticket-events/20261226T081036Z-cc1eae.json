@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261226T081036Z-cc1eae",
+  "ticket": "wa-diff-v1",
+  "type": "task",
+  "at": "2026-12-26T08:10:36Z",
+  "seq": 1798272636186676000,
+  "branch": "feat/task-008-staging-commit",
+  "data": {
+    "task": "TASK-008",
+    "status": "Done",
+    "commit": "",
+    "note": "Implemented hunk/line patch builder, staging (with unborn-HEAD git rm --cached fallback), commit/amend with pushed-HEAD guard & hook rejection preservation (FR-015, FR-020), CommitDrawer, HunkStageControls, commitStore, DiagnosticsDrawer (OBS-002 phys_footprint & OBS-003 hints), integration/unit tests (66 Rust + 24 TS passing), and 2-round visual verification."
+  }
+}
