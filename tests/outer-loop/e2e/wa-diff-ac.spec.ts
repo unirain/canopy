@@ -1,0 +1,1583 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+const SCREENSHOT_DIR = '/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/screenshots';
+
+function ensureScreenshotDir(): void {
+  fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+}
+
+function screenshotPath(name: string): string {
+  ensureScreenshotDir();
+  return path.join(SCREENSHOT_DIR, `wa-diff-v1-outer-loop-${name}.png`);
+}
+
+interface E2eHarnessOptions {
+  failFirstAllDirtyWithMalformedRender?: boolean;
+  failCommitWithHook?: boolean;
+  failInlineSaveWithConflict?: boolean;
+}
+
+/**
+ * Installs a stateful Tauri IPC bridge in the live WebKit browser context so the real Vite +
+ * React 19 + `@pierre/diffs` Shiki Worker + CodeMirror 6 + Canvas Commit Graph bundle executes
+ * full cross-feature journeys end-to-end with zero production code modifications.
+ */
+async function installStatefulTauriBridge(
+  page: Page,
+  options: E2eHarnessOptions = {}
+): Promise<void> {
+  await page.addInitScript((opts: E2eHarnessOptions) => {
+    const callbacks = new Map<number, (payload: unknown) => void>();
+    const listeners = new Map<
+      string,
+      Map<number, (event: { event: string; id: number; payload: unknown }) => void>
+    >();
+    let nextCbId = 1;
+    let nextEventId = 1;
+
+    let defaultEditorId = 'vscode';
+    let missingRelocated = false;
+    let engineStaged = false;
+    let commitAttempts = 0;
+    let inlineSaveAttempts = 0;
+    const crashStorageKey = '__wa_diff_outer_e2e_crashed_once__';
+
+    const makeWorktrees = () => {
+      const wtAlphaMain = {
+        id: 'wt-alpha-main',
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        name: 'alpha',
+        path: '/Users/lim/code/alpha',
+        isMain: true,
+        branch: 'feat/review-v1',
+        headShortSha: 'a1b2c3d',
+        detached: false,
+        unborn: false,
+        dirtyFileCount: 6,
+        stagedCount: engineStaged ? 2 : 1,
+        unstagedCount: 5,
+        untrackedCount: 1,
+        insertions: 48,
+        deletions: 12,
+        ahead: 2,
+        behind: 1,
+        openNoteCount: annotations.filter(
+          (a) => a.worktreePath === '/Users/lim/code/alpha' && a.status === 'open'
+        ).length,
+        outdatedNoteCount: annotations.filter(
+          (a) => a.worktreePath === '/Users/lim/code/alpha' && a.status === 'outdated'
+        ).length,
+        conflictState: {
+          kind: 'none',
+          conflictedFiles: [],
+          readyToComplete: false,
+          canAbort: false,
+        },
+        missingOnDisk: false,
+        isLocalVolume: true,
+        manualRefreshOnly: false,
+        hasSubmodules: true,
+        lastRefreshedAt: '2026-12-26T09:40:00Z',
+      };
+
+      const wtAlphaDetached = {
+        id: 'wt-alpha-detached',
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        name: 'alpha-detached',
+        path: '/Users/lim/worktrees/alpha-detached',
+        isMain: false,
+        headShortSha: '9f8e7d6',
+        detached: true,
+        unborn: false,
+        dirtyFileCount: 1,
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        insertions: 6,
+        deletions: 2,
+        ahead: 0,
+        behind: 0,
+        openNoteCount: annotations.filter(
+          (a) =>
+            a.worktreePath === '/Users/lim/worktrees/alpha-detached' && a.status === 'open'
+        ).length,
+        outdatedNoteCount: 0,
+        conflictState: {
+          kind: 'none',
+          conflictedFiles: [],
+          readyToComplete: false,
+          canAbort: false,
+        },
+        missingOnDisk: false,
+        isLocalVolume: true,
+        manualRefreshOnly: false,
+        hasSubmodules: false,
+        lastRefreshedAt: '2026-12-26T09:40:00Z',
+      };
+
+      const wtMergeConflict = {
+        id: 'wt-merge-conflict',
+        repoId: 'repo-beta',
+        repoCommonGitDir: '/Users/lim/code/beta/.git',
+        repoName: 'beta',
+        name: 'beta-merge',
+        path: '/Users/lim/code/beta',
+        isMain: true,
+        branch: 'feat/merge-sync',
+        headShortSha: '4455667',
+        detached: false,
+        unborn: false,
+        dirtyFileCount: 1,
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        insertions: 4,
+        deletions: 4,
+        ahead: 1,
+        behind: 2,
+        openNoteCount: 0,
+        outdatedNoteCount: 0,
+        conflictState: {
+          kind: 'merge',
+          conflictedFiles: ['src/router.ts'],
+          readyToComplete: false,
+          preparedMessage: "Merge branch 'origin/feat/merge-sync' into feat/merge-sync",
+          canAbort: true,
+        },
+        missingOnDisk: false,
+        isLocalVolume: true,
+        manualRefreshOnly: false,
+        hasSubmodules: false,
+        lastRefreshedAt: '2026-12-26T09:40:00Z',
+      };
+
+      const wtStashConflict = {
+        id: 'wt-stash-conflict',
+        repoId: 'repo-beta',
+        repoCommonGitDir: '/Users/lim/code/beta/.git',
+        repoName: 'beta',
+        name: 'beta-stash-wt',
+        path: '/Users/lim/worktrees/beta-stash-wt',
+        isMain: false,
+        branch: 'feat/stash-apply',
+        headShortSha: '778899a',
+        detached: false,
+        unborn: false,
+        dirtyFileCount: 1,
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        insertions: 3,
+        deletions: 1,
+        ahead: 0,
+        behind: 0,
+        openNoteCount: 0,
+        outdatedNoteCount: 0,
+        conflictState: {
+          kind: 'stash',
+          conflictedFiles: ['src/cache.ts'],
+          readyToComplete: false,
+          canAbort: false,
+        },
+        missingOnDisk: false,
+        isLocalVolume: false,
+        manualRefreshOnly: true,
+        hasSubmodules: false,
+        lastRefreshedAt: '2026-12-26T09:40:00Z',
+      };
+
+      const wtMoved = {
+        id: 'wt-gamma-moved',
+        repoId: 'repo-gamma',
+        repoCommonGitDir: missingRelocated
+          ? '/Users/lim/code/gamma-relocated/.git'
+          : '/Users/lim/code/gamma-old/.git',
+        repoName: missingRelocated ? 'gamma-relocated' : 'gamma-old',
+        name: missingRelocated ? 'gamma-relocated' : 'gamma-old',
+        path: missingRelocated ? '/Users/lim/code/gamma-relocated' : '/Users/lim/code/gamma-old',
+        isMain: true,
+        branch: 'main',
+        headShortSha: '1122334',
+        detached: false,
+        unborn: false,
+        dirtyFileCount: 0,
+        stagedCount: 0,
+        unstagedCount: 0,
+        untrackedCount: 0,
+        insertions: 0,
+        deletions: 0,
+        ahead: 0,
+        behind: 0,
+        openNoteCount: 0,
+        outdatedNoteCount: 0,
+        conflictState: {
+          kind: 'none',
+          conflictedFiles: [],
+          readyToComplete: false,
+          canAbort: false,
+        },
+        missingOnDisk: !missingRelocated,
+        isLocalVolume: true,
+        manualRefreshOnly: false,
+        hasSubmodules: false,
+        lastRefreshedAt: '2026-12-26T09:40:00Z',
+      };
+
+      return { wtAlphaMain, wtAlphaDetached, wtMergeConflict, wtStashConflict, wtMoved };
+    };
+
+    const viewedMap: Record<string, 'unviewed' | 'viewed' | 'stale'> = {
+      '/Users/lim/code/alpha::uncommitted::src/engine.ts': 'unviewed',
+      '/Users/lim/code/alpha::uncommitted::src/utils.ts': 'stale',
+      '/Users/lim/worktrees/alpha-detached::uncommitted::src/worker.ts': 'viewed',
+    };
+
+    const annotations = [
+      {
+        id: 'ann-outdated-1',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        scopeKey: 'uncommitted',
+        filePath: 'src/utils.ts',
+        side: 'new',
+        startLine: 2,
+        endLine: 3,
+        snippetText: 'export const timeoutMs = 2000;',
+        snippetHash: 'hash-old',
+        bodyMarkdown: 'Previous snippet changed externally; verify timeout.',
+        status: 'outdated',
+        createdAt: '2026-12-26T08:00:00Z',
+        updatedAt: '2026-12-26T08:15:00Z',
+      },
+      {
+        id: 'ann-detached-1',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreePath: '/Users/lim/worktrees/alpha-detached',
+        worktreeName: 'alpha-detached',
+        branchOrSha: '9f8e7d6',
+        scopeKey: 'uncommitted',
+        filePath: 'src/worker.ts',
+        side: 'new',
+        startLine: 1,
+        endLine: 2,
+        snippetText: 'export function poll() { return true; }',
+        snippetHash: 'hash-det',
+        bodyMarkdown: 'Check detached HEAD retry jitter.',
+        status: 'open',
+        createdAt: '2026-12-26T08:30:00Z',
+        updatedAt: '2026-12-26T08:30:00Z',
+      },
+    ];
+
+    const enginePatch = [
+      'diff --git a/src/engine.ts b/src/engine.ts',
+      '--- a/src/engine.ts',
+      '+++ b/src/engine.ts',
+      '@@ -1,3 +1,4 @@',
+      ' export function runEngine(input: number): number {',
+      '-  return input + 1;',
+      '+  const factor = 2;',
+      '+  return input * factor;',
+      ' }',
+      '@@ -12,3 +13,4 @@',
+      ' export function stopEngine(): boolean {',
+      '-  return false;',
+      '+  return true;',
+      '+  // clean shutdown',
+      ' }',
+      '',
+    ].join('\n');
+
+    const utilsPatch = [
+      'diff --git a/src/utils.ts b/src/utils.ts',
+      '--- a/src/utils.ts',
+      '+++ b/src/utils.ts',
+      '@@ -1,3 +1,3 @@',
+      ' export const appName = "wa-diff";',
+      '-export const timeoutMs = 1500;',
+      '+export const timeoutMs = 2000;',
+      ' export const maxWorkers = 8;',
+      '',
+    ].join('\n');
+
+    const workerPatch = [
+      'diff --git a/src/worker.ts b/src/worker.ts',
+      '--- a/src/worker.ts',
+      '+++ b/src/worker.ts',
+      '@@ -1,3 +1,4 @@',
+      ' export function poll() {',
+      '+  // detached worktree edit',
+      '   return true;',
+      ' }',
+      '',
+    ].join('\n');
+
+    const makeAlphaFiles = (scopeKey: string) => [
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'src/engine.ts',
+        status: 'modified',
+        kind: 'text',
+        staged: engineStaged,
+        unstaged: !engineStaged,
+        insertions: 4,
+        deletions: 2,
+        byteSize: 412,
+        lineCount: 16,
+        diffSha256: 'sha-engine-v1',
+        patchText: enginePatch,
+        oldContent:
+          'export function runEngine(input: number): number {\n  return input + 1;\n}\n',
+        newContent:
+          'export function runEngine(input: number): number {\n  const factor = 2;\n  return input * factor;\n}\n',
+        hunks: [
+          {
+            index: 0,
+            header: '@@ -1,4 +1,5 @@',
+            oldStart: 1,
+            oldLines: 4,
+            newStart: 1,
+            newLines: 5,
+            staged: engineStaged,
+            lines: [
+              {
+                kind: 'context',
+                oldLine: 1,
+                newLine: 1,
+                content: 'export function runEngine(input: number): number {',
+              },
+              { kind: 'del', oldLine: 2, content: '  return input + 1;' },
+              { kind: 'add', newLine: 2, content: '  const factor = 2;' },
+              { kind: 'add', newLine: 3, content: '  return input * factor;' },
+              { kind: 'context', oldLine: 3, newLine: 4, content: '}' },
+            ],
+          },
+          {
+            index: 1,
+            header: '@@ -12,3 +13,4 @@',
+            oldStart: 12,
+            oldLines: 3,
+            newStart: 13,
+            newLines: 4,
+            staged: false,
+            lines: [
+              {
+                kind: 'context',
+                oldLine: 12,
+                newLine: 13,
+                content: 'export function stopEngine(): boolean {',
+              },
+              { kind: 'del', oldLine: 13, content: '  return false;' },
+              { kind: 'add', newLine: 14, content: '  return true;' },
+              { kind: 'add', newLine: 15, content: '  // clean shutdown' },
+              { kind: 'context', oldLine: 14, newLine: 16, content: '}' },
+            ],
+          },
+        ],
+        viewedStatus:
+          viewedMap[`/Users/lim/code/alpha::${scopeKey}::src/engine.ts`] ?? 'unviewed',
+        editable: scopeKey === 'uncommitted',
+      },
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'src/utils.ts',
+        status: 'modified',
+        kind: 'text',
+        staged: true,
+        unstaged: false,
+        insertions: 1,
+        deletions: 1,
+        byteSize: 180,
+        lineCount: 4,
+        diffSha256: 'sha-utils-v2',
+        patchText: utilsPatch,
+        hunks: [
+          {
+            index: 0,
+            header: '@@ -1,3 +1,3 @@',
+            oldStart: 1,
+            oldLines: 3,
+            newStart: 1,
+            newLines: 3,
+            staged: true,
+            lines: [
+              { kind: 'context', oldLine: 1, newLine: 1, content: 'export const appName = "wa-diff";' },
+              { kind: 'del', oldLine: 2, content: 'export const timeoutMs = 1500;' },
+              { kind: 'add', newLine: 2, content: 'export const timeoutMs = 2000;' },
+              { kind: 'context', oldLine: 3, newLine: 3, content: 'export const maxWorkers = 8;' },
+            ],
+          },
+        ],
+        viewedStatus:
+          viewedMap[`/Users/lim/code/alpha::${scopeKey}::src/utils.ts`] ?? 'stale',
+        editable: scopeKey === 'uncommitted',
+      },
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'assets/huge-dump.log',
+        status: 'modified',
+        kind: 'large',
+        staged: false,
+        unstaged: true,
+        insertions: 12000,
+        deletions: 0,
+        byteSize: 2_621_440,
+        lineCount: 12000,
+        diffSha256: 'sha-large',
+        hunks: [],
+        viewedStatus: 'unviewed',
+        editable: false,
+        readOnlyReason: 'File exceeds 2 MB safe inline edit limit',
+      },
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'assets/model.bin',
+        status: 'modified',
+        kind: 'binary',
+        staged: false,
+        unstaged: true,
+        insertions: 0,
+        deletions: 0,
+        byteSize: 4096,
+        lineCount: 0,
+        diffSha256: 'sha-bin',
+        hunks: [],
+        viewedStatus: 'unviewed',
+        editable: false,
+        readOnlyReason: 'Binary file is read-only',
+      },
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'links/config-link.json',
+        status: 'modified',
+        kind: 'symlink',
+        staged: false,
+        unstaged: true,
+        insertions: 0,
+        deletions: 0,
+        byteSize: 24,
+        lineCount: 1,
+        diffSha256: 'sha-sym',
+        symlinkTarget: '../shared/config.json',
+        hunks: [],
+        viewedStatus: 'unviewed',
+        editable: false,
+        readOnlyReason: 'Symlinks are strictly read-only',
+      },
+      {
+        repoId: 'repo-alpha',
+        repoCommonGitDir: '/Users/lim/code/alpha/.git',
+        repoName: 'alpha',
+        worktreeId: 'wt-alpha-main',
+        worktreePath: '/Users/lim/code/alpha',
+        worktreeName: 'alpha',
+        branchOrSha: 'feat/review-v1',
+        path: 'deps/core-sub',
+        status: 'submodule',
+        kind: 'submodule',
+        staged: false,
+        unstaged: true,
+        insertions: 0,
+        deletions: 0,
+        byteSize: 0,
+        lineCount: 0,
+        diffSha256: 'sha-sub',
+        submoduleStatus: 'Dirty working tree (read-only indicator)',
+        hunks: [],
+        viewedStatus: 'unviewed',
+        editable: false,
+        readOnlyReason: 'Submodules are read-only in v1 (BR-006)',
+      },
+    ];
+
+    const makeDetachedWorkerFile = () => ({
+      repoId: 'repo-alpha',
+      repoCommonGitDir: '/Users/lim/code/alpha/.git',
+      repoName: 'alpha',
+      worktreeId: 'wt-alpha-detached',
+      worktreePath: '/Users/lim/worktrees/alpha-detached',
+      worktreeName: 'alpha-detached',
+      branchOrSha: '9f8e7d6',
+      path: 'src/worker.ts',
+      status: 'modified',
+      kind: 'text',
+      staged: false,
+      unstaged: true,
+      insertions: 1,
+      deletions: 0,
+      byteSize: 120,
+      lineCount: 4,
+      diffSha256: 'sha-worker',
+      patchText: workerPatch,
+      hunks: [
+        {
+          index: 0,
+          header: '@@ -1,2 +1,3 @@',
+          oldStart: 1,
+          oldLines: 2,
+          newStart: 1,
+          newLines: 3,
+          staged: false,
+          lines: [
+            { kind: 'context', oldLine: 1, newLine: 1, content: 'export function poll() {' },
+            { kind: 'add', newLine: 2, content: '  // detached worktree edit' },
+            { kind: 'context', oldLine: 2, newLine: 3, content: '  return true;' },
+          ],
+        },
+      ],
+      viewedStatus:
+        viewedMap['/Users/lim/worktrees/alpha-detached::uncommitted::src/worker.ts'] ?? 'viewed',
+      editable: true,
+    });
+
+    const makeBetaRouterFile = () => ({
+      repoId: 'repo-beta',
+      repoCommonGitDir: '/Users/lim/code/beta/.git',
+      repoName: 'beta',
+      worktreeId: 'wt-merge-conflict',
+      worktreePath: '/Users/lim/code/beta',
+      worktreeName: 'beta-merge',
+      branchOrSha: 'feat/merge-sync',
+      path: 'src/router.ts',
+      status: 'conflicted',
+      kind: 'text',
+      staged: false,
+      unstaged: true,
+      insertions: 4,
+      deletions: 4,
+      byteSize: 220,
+      lineCount: 10,
+      diffSha256: 'sha-router',
+      patchText: [
+        'diff --git a/src/router.ts b/src/router.ts',
+        '--- a/src/router.ts',
+        '+++ b/src/router.ts',
+        '@@ -1,1 +1,4 @@',
+        ' export const route = "/api";',
+        '+<<<<<<< HEAD',
+        '+export const version = 2;',
+        '+>>>>>>> origin/feat/merge-sync',
+        '',
+      ].join('\n'),
+      hunks: [],
+      viewedStatus: 'unviewed',
+      editable: true,
+    });
+
+    const editors = [
+      {
+        id: 'intellij-idea',
+        name: 'IntelliJ IDEA',
+        appPath: '/Applications/IntelliJ IDEA.app',
+        cliPath: '/Applications/IntelliJ IDEA.app/Contents/MacOS/idea',
+        kind: 'editor',
+        available: true,
+      },
+      {
+        id: 'vscode',
+        name: 'Visual Studio Code',
+        appPath: '/Applications/Visual Studio Code.app',
+        cliPath: '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code',
+        kind: 'editor',
+        available: true,
+      },
+      {
+        id: 'iterm2',
+        name: 'iTerm 2',
+        appPath: '/Users/lim/Applications/iTerm.app',
+        kind: 'terminal',
+        available: true,
+      },
+      {
+        id: 'finder',
+        name: 'Finder',
+        appPath: '/System/Library/CoreServices/Finder.app',
+        kind: 'finder',
+        available: true,
+      },
+    ];
+
+    const graphNodesPage1 = [
+      {
+        sha: 'wip-local-changes',
+        shortSha: 'WIP',
+        parents: ['a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2'],
+        authorName: 'Working Tree',
+        authorEmail: 'wip@wa-diff.local',
+        timestamp: 1798278000,
+        subject: 'Uncommitted changes (6 dirty files)',
+        refs: ['WIP'],
+        worktreeNames: ['alpha'],
+        isHead: false,
+        isWip: true,
+      },
+      {
+        sha: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+        shortSha: 'a1b2c3d',
+        parents: ['b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3'],
+        authorName: 'Alice Reviewer',
+        authorEmail: 'alice@wa-diff.local',
+        timestamp: 1798275000,
+        subject: 'feat(engine): double engine factor',
+        refs: ['HEAD', 'feat/review-v1', 'tag: v1.0.0'],
+        worktreeNames: ['alpha'],
+        isHead: true,
+        isWip: false,
+      },
+      {
+        sha: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+        shortSha: 'b2c3d4e',
+        parents: ['c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4'],
+        authorName: 'Bob Maintainer',
+        authorEmail: 'bob@wa-diff.local',
+        timestamp: 1798270000,
+        subject: 'fix(utils): raise timeout to 2000ms',
+        refs: ['main', 'origin/main'],
+        worktreeNames: ['alpha-detached'],
+        isHead: false,
+        isWip: false,
+      },
+    ];
+
+    const graphNodesPage2 = [
+      {
+        sha: 'c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4',
+        shortSha: 'c3d4e5f',
+        parents: [],
+        authorName: 'Alice Reviewer',
+        authorEmail: 'alice@wa-diff.local',
+        timestamp: 1798260000,
+        subject: 'chore: initial repository scaffold',
+        refs: [],
+        worktreeNames: [],
+        isHead: false,
+        isWip: false,
+      },
+    ];
+
+    const buildWorkspaceSnapshot = () => {
+      const { wtAlphaMain, wtAlphaDetached, wtMergeConflict, wtStashConflict, wtMoved } =
+        makeWorktrees();
+      return {
+        roots: [
+          {
+            id: 'root-code',
+            path: '/Users/lim/code',
+            label: 'Code',
+            addedAt: '2026-12-25T10:00:00Z',
+          },
+        ],
+        repos: [
+          {
+            id: 'repo-alpha',
+            commonGitDir: '/Users/lim/code/alpha/.git',
+            name: 'alpha',
+            rootPath: '/Users/lim/code/alpha',
+            rootId: 'root-code',
+            worktrees: [wtAlphaMain, wtAlphaDetached],
+            missingOnDisk: false,
+          },
+          {
+            id: 'repo-beta',
+            commonGitDir: '/Users/lim/code/beta/.git',
+            name: 'beta',
+            rootPath: '/Users/lim/code/beta',
+            rootId: 'root-code',
+            worktrees: [wtMergeConflict, wtStashConflict],
+            missingOnDisk: false,
+          },
+          {
+            id: 'repo-gamma',
+            commonGitDir: wtMoved.repoCommonGitDir,
+            name: wtMoved.repoName,
+            rootPath: wtMoved.path,
+            rootId: 'root-code',
+            worktrees: [wtMoved],
+            missingOnDisk: !missingRelocated,
+          },
+        ],
+        defaultEditorId,
+        scannedAt: '2026-12-26T09:40:00Z',
+      };
+    };
+
+    const winRecord = window as unknown as Record<string, unknown>;
+    winRecord.__TAURI_INTERNALS__ = {
+      metadata: {
+        currentWindow: { label: 'main' },
+        currentWebview: { label: 'main' },
+      },
+      transformCallback: (cb: (payload: unknown) => void) => {
+        const id = nextCbId++;
+        callbacks.set(id, cb);
+        return id;
+      },
+      unregisterCallback: (id: number) => {
+        callbacks.delete(id);
+      },
+      convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}`,
+      invoke: async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'plugin:event|listen') {
+          const eventName = String(args?.event ?? '');
+          const cbId = Number(args?.handler ?? 0);
+          const cb = callbacks.get(cbId);
+          const eventId = nextEventId++;
+          if (cb) {
+            let map = listeners.get(eventName);
+            if (!map) {
+              map = new Map();
+              listeners.set(eventName, map);
+            }
+            map.set(eventId, cb as (e: { event: string; id: number; payload: unknown }) => void);
+          }
+          return eventId;
+        }
+        if (cmd === 'plugin:event|unlisten') {
+          const eventName = String(args?.event ?? '');
+          const eventId = Number(args?.eventId ?? 0);
+          listeners.get(eventName)?.delete(eventId);
+          return null;
+        }
+
+        switch (cmd) {
+          case 'get_workspace_snapshot':
+          case 'refresh_workspace': {
+            const snap = buildWorkspaceSnapshot();
+            if (
+              opts.failFirstAllDirtyWithMalformedRender &&
+              !window.sessionStorage.getItem(crashStorageKey)
+            ) {
+              window.sessionStorage.setItem(crashStorageKey, '1');
+              // Deliberately malformed `conflictState: null` to trigger a genuine React render crash
+              // caught by ErrorBoundary (`AC-019` / `OBS-003`).
+              (snap.repos[0].worktrees[0] as unknown as Record<string, unknown>).conflictState =
+                null;
+            }
+            return snap;
+          }
+          case 'relocate_repo':
+            missingRelocated = true;
+            return buildWorkspaceSnapshot();
+          case 'detect_external_editors':
+            return editors;
+          case 'set_default_editor':
+            defaultEditorId = String(args?.editorId ?? 'vscode');
+            return null;
+          case 'open_in_external_tool':
+            return null;
+          case 'copy_to_clipboard':
+            return null;
+          case 'get_all_dirty_diff': {
+            const files = [
+              ...makeAlphaFiles('uncommitted'),
+              makeDetachedWorkerFile(),
+              makeBetaRouterFile(),
+            ];
+            return {
+              scopeKey: 'uncommitted',
+              files,
+              totalInsertions: files.reduce((acc, f) => acc + f.insertions, 0),
+              totalDeletions: files.reduce((acc, f) => acc + f.deletions, 0),
+              viewedCount: files.filter((f) => f.viewedStatus === 'viewed').length,
+              totalFiles: files.length,
+            };
+          }
+          case 'get_worktree_diff': {
+            const scope = (args?.scope as { kind: string; baseRef?: string; sha?: string; refA?: string; refB?: string }) ?? {
+              kind: 'uncommitted',
+            };
+            const scopeKey =
+              scope.kind === 'uncommitted'
+                ? 'uncommitted'
+                : scope.kind === 'branch_base'
+                  ? `branch_base:${scope.baseRef ?? 'main'}`
+                  : scope.kind === 'commit'
+                    ? `commit:${scope.sha ?? 'a1b2c3d'}`
+                    : `refs:${scope.refA ?? 'main'}..${scope.refB ?? 'HEAD'}`;
+            const wtPath = String(args?.worktreePath ?? '');
+            const files = wtPath.includes('beta')
+              ? [makeBetaRouterFile()]
+              : makeAlphaFiles(scopeKey);
+            return {
+              scopeKey,
+              files,
+              totalInsertions: files.reduce((acc, f) => acc + f.insertions, 0),
+              totalDeletions: files.reduce((acc, f) => acc + f.deletions, 0),
+              viewedCount: files.filter((f) => f.viewedStatus === 'viewed').length,
+              totalFiles: files.length,
+            };
+          }
+          case 'load_oversized_file_diff': {
+            const filePath = String(args?.filePath ?? 'assets/huge-dump.log');
+            return {
+              ...makeAlphaFiles('uncommitted')[2],
+              path: filePath,
+              patchText: [
+                `diff --git a/${filePath} b/${filePath}`,
+                `--- a/${filePath}`,
+                `+++ b/${filePath}`,
+                '@@ -1,1 +1,2 @@',
+                ' [INFO] boot ok',
+                '+[INFO] loaded on demand via Load Anyway',
+                '',
+              ].join('\n'),
+              hunks: [
+                {
+                  index: 0,
+                  header: '@@ -1,1 +1,2 @@',
+                  oldStart: 1,
+                  oldLines: 1,
+                  newStart: 1,
+                  newLines: 2,
+                  staged: false,
+                  lines: [
+                    { kind: 'context', oldLine: 1, newLine: 1, content: '[INFO] boot ok' },
+                    {
+                      kind: 'add',
+                      newLine: 2,
+                      content: '[INFO] loaded on demand via Load Anyway',
+                    },
+                  ],
+                },
+              ],
+            };
+          }
+          case 'set_file_viewed': {
+            const wtPath = String(args?.worktreePath ?? '');
+            const scopeKey = String(args?.scopeKey ?? 'uncommitted');
+            const filePath = String(args?.filePath ?? '');
+            const viewed = Boolean(args?.viewed);
+            const key = `${wtPath}::${scopeKey}::${filePath}`;
+            viewedMap[key] = viewed ? 'viewed' : 'unviewed';
+            if (!viewed) return null;
+            return {
+              repoCommonGitDir: String(args?.repoCommonGitDir ?? ''),
+              worktreePath: wtPath,
+              scopeKey,
+              filePath,
+              diffSha256: String(args?.diffSha256 ?? 'sha'),
+              status: 'viewed',
+              updatedAt: '2026-12-26T09:42:00Z',
+            };
+          }
+          case 'list_annotations': {
+            const wtFilter = args?.worktreePath as string | null | undefined;
+            if (!wtFilter) return [...annotations];
+            return annotations.filter((a) => a.worktreePath === wtFilter);
+          }
+          case 'create_annotation': {
+            const input = args?.input as Record<string, unknown>;
+            const created = {
+              id: `ann-new-${annotations.length + 1}`,
+              repoCommonGitDir: String(input.repoCommonGitDir ?? ''),
+              repoName: String(input.repoName ?? 'alpha'),
+              worktreePath: String(input.worktreePath ?? '/Users/lim/code/alpha'),
+              worktreeName: String(input.worktreeName ?? 'alpha'),
+              branchOrSha: String(input.branchOrSha ?? 'feat/review-v1'),
+              scopeKey: String(input.scopeKey ?? 'uncommitted'),
+              filePath: String(input.filePath ?? 'src/engine.ts'),
+              side: String(input.side ?? 'new'),
+              startLine: Number(input.startLine ?? 2),
+              endLine: Number(input.endLine ?? 3),
+              snippetText: String(input.snippetText ?? 'const factor = 2;'),
+              snippetHash: 'hash-new',
+              bodyMarkdown: String(input.bodyMarkdown ?? ''),
+              status: 'open',
+              createdAt: '2026-12-26T09:43:00Z',
+              updatedAt: '2026-12-26T09:43:00Z',
+            };
+            annotations.push(created);
+            return created;
+          }
+          case 'update_annotation': {
+            const id = String(args?.id ?? '');
+            const target = annotations.find((a) => a.id === id);
+            if (!target) throw { code: 'STORE_ERROR', message: 'Annotation not found' };
+            if (args?.bodyMarkdown) target.bodyMarkdown = String(args.bodyMarkdown);
+            if (args?.status) target.status = String(args.status);
+            return { ...target };
+          }
+          case 'delete_annotation': {
+            const id = String(args?.id ?? '');
+            const idx = annotations.findIndex((a) => a.id === id);
+            if (idx >= 0) annotations.splice(idx, 1);
+            return null;
+          }
+          case 'export_annotations_markdown': {
+            const active = annotations.filter((a) => a.status !== 'resolved');
+            const md = [
+              '## alpha (feat/review-v1 @ alpha)',
+              '### src/utils.ts (L2-L3, new) [OUTDATED]',
+              '```ts',
+              'export const timeoutMs = 2000;',
+              '```',
+              'Previous snippet changed externally; verify timeout.',
+              '',
+              '## alpha (9f8e7d6 @ alpha-detached)',
+              '### src/worker.ts (L1-L2, new)',
+              '```ts',
+              'export function poll() { return true; }',
+              '```',
+              'Check detached HEAD retry jitter.',
+            ].join('\n');
+            return {
+              markdown: md,
+              repoCount: 1,
+              fileCount: active.length,
+              noteCount: active.length,
+              copiedToClipboard: true,
+            };
+          }
+          case 'run_review_housekeeping':
+            return 0;
+          case 'stage_files':
+            engineStaged = true;
+            return null;
+          case 'unstage_files':
+            engineStaged = false;
+            return null;
+          case 'check_head_pushed':
+            return true;
+          case 'commit_changes': {
+            commitAttempts += 1;
+            if (opts.failCommitWithHook && commitAttempts === 1) {
+              throw {
+                code: 'HOOK_REJECTED',
+                message: 'Git hook rejected commit',
+                stderr: 'pre-commit: eslint found 1 unused variable in src/engine.ts:4',
+              };
+            }
+            return 'deadbeef1234567890';
+          }
+          case 'list_branches':
+            return [
+              {
+                name: 'feat/review-v1',
+                isCurrent: true,
+                isRemote: false,
+                upstream: 'origin/feat/review-v1',
+                ahead: 2,
+                behind: 1,
+                headSha: 'a1b2c3d',
+                merged: false,
+              },
+              {
+                name: 'main',
+                isCurrent: false,
+                isRemote: false,
+                upstream: 'origin/main',
+                ahead: 0,
+                behind: 0,
+                headSha: 'b2c3d4e',
+                merged: true,
+              },
+            ];
+          case 'list_stashes':
+            return [
+              {
+                index: 0,
+                refName: 'stash@{0}',
+                message: 'WIP cache refactor',
+                branch: 'feat/stash-apply',
+                createdAt: '2026-12-26T08:00:00Z',
+              },
+            ];
+          case 'git_push':
+            return null;
+          case 'get_diagnostics_snapshot':
+            return {
+              recentCommands: [
+                {
+                  id: 'cmd-1',
+                  timestamp: '2026-12-26T09:41:00Z',
+                  repoPath: '/Users/lim/code/alpha',
+                  args: ['status', '--porcelain=v2', '-z'],
+                  durationMs: 11,
+                  exitCode: 0,
+                },
+                {
+                  id: 'cmd-2',
+                  timestamp: '2026-12-26T09:41:12Z',
+                  repoPath: '/Users/lim/code/alpha',
+                  args: ['add', '--', 'src/engine.ts'],
+                  durationMs: 1008,
+                  exitCode: 128,
+                  errorCode: 'INDEX_LOCKED',
+                  stderrPreview:
+                    "fatal: Unable to create '/Users/lim/code/alpha/.git/index.lock': File exists.",
+                },
+              ],
+              watchedRepoCount: 3,
+              memory: {
+                totalPhysFootprintBytes: 152 * 1024 * 1024,
+                totalMb: 152.0,
+                attributionMethod: 'responsible_pid',
+                processes: [
+                  {
+                    pid: 41001,
+                    name: 'wa-diff',
+                    role: 'main',
+                    physFootprintBytes: 32 * 1024 * 1024,
+                  },
+                  {
+                    pid: 41002,
+                    name: 'com.apple.WebKit.WebContent',
+                    role: 'webkit_webcontent',
+                    physFootprintBytes: 86 * 1024 * 1024,
+                  },
+                  {
+                    pid: 41003,
+                    name: 'com.apple.WebKit.GPU',
+                    role: 'webkit_gpu',
+                    physFootprintBytes: 24 * 1024 * 1024,
+                  },
+                  {
+                    pid: 41004,
+                    name: 'com.apple.WebKit.Networking',
+                    role: 'webkit_networking',
+                    physFootprintBytes: 10 * 1024 * 1024,
+                  },
+                ],
+                capturedAt: '2026-12-26T09:41:15Z',
+              },
+              envHints: {
+                shell: '/bin/zsh',
+                pathPresent: true,
+                sshAuthSockPresent: true,
+                gnupgHomePresent: false,
+                probeDurationMs: 42,
+                probeTimedOut: false,
+              },
+              logDir: '/Users/lim/Library/Logs/wa-diff',
+              dbPath: '/Users/lim/Library/Application Support/wa-diff/wa-diff.db',
+            };
+          case 'get_commit_graph': {
+            const filter = (args?.filter as { skip?: number; author?: string }) ?? {};
+            const skip = Number(filter.skip ?? 0);
+            const author = (filter.author ?? '').toLowerCase();
+            if (author) {
+              const all = [...graphNodesPage1, ...graphNodesPage2].filter((n) =>
+                n.authorName.toLowerCase().includes(author)
+              );
+              return { nodes: all, hasMore: false, nextSkip: all.length };
+            }
+            if (skip > 0) {
+              return { nodes: graphNodesPage2, hasMore: false, nextSkip: 4 };
+            }
+            return { nodes: graphNodesPage1, hasMore: true, nextSkip: 3 };
+          }
+          case 'list_repo_files':
+            return ['README.md', 'src/engine.ts', 'src/unchanged.ts', 'src/utils.ts'];
+          case 'read_repo_file': {
+            const fp = String(args?.filePath ?? '');
+            if (fp === 'src/unchanged.ts') {
+              return [
+                'export const VERSION = "1.0.0";',
+                'export function stableHelper(x: number): number {',
+                '  return x * 2;',
+                '}',
+              ].join('\n');
+            }
+            return 'export const readme = true;\n';
+          }
+          case 'get_file_blame':
+            return [
+              {
+                lineNumber: 1,
+                sha: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+                shortSha: 'a1b2c3d',
+                author: 'Alice Reviewer',
+                timestamp: 1798275000,
+                summary: 'feat(engine): double engine factor',
+                isUncommitted: false,
+                content: 'export const VERSION = "1.0.0";',
+              },
+              {
+                lineNumber: 2,
+                sha: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+                shortSha: 'b2c3d4e',
+                author: 'Bob Maintainer',
+                timestamp: 1798270000,
+                summary: 'fix(utils): raise timeout to 2000ms',
+                isUncommitted: false,
+                content: 'export function stableHelper(x: number): number {',
+              },
+              {
+                lineNumber: 3,
+                sha: '0000000000000000000000000000000000000000',
+                shortSha: '0000000',
+                author: 'Not Committed Yet',
+                timestamp: 1798278000,
+                summary: 'Uncommitted change',
+                isUncommitted: true,
+                content: '  return x * 2;',
+              },
+              {
+                lineNumber: 4,
+                sha: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+                shortSha: 'a1b2c3d',
+                author: 'Alice Reviewer',
+                timestamp: 1798275000,
+                summary: 'feat(engine): double engine factor',
+                isUncommitted: false,
+                content: '}',
+              },
+            ];
+          case 'get_file_history':
+          case 'get_line_history':
+            return [
+              {
+                sha: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+                shortSha: 'a1b2c3d',
+                author: 'Alice Reviewer',
+                timestamp: 1798275000,
+                subject: 'feat(engine): double engine factor',
+                oldPath: 'src/legacy_unchanged.ts',
+              },
+              {
+                sha: 'b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3',
+                shortSha: 'b2c3d4e',
+                author: 'Bob Maintainer',
+                timestamp: 1798270000,
+                subject: 'chore: seed helper module',
+              },
+            ];
+          case 'open_inline_edit':
+            return {
+              worktreePath: '/Users/lim/code/alpha',
+              filePath: 'src/engine.ts',
+              content:
+                'export function runEngine(input: number): number {\n  const factor = 2;\n  return input * factor;\n}\n',
+              lineEnding: 'crlf',
+              dev: 16777234,
+              ino: 551122,
+              mtimeNs: 1798276000000000,
+              byteSize: 98,
+              contentSha256: 'sha-baseline-1',
+              hasStagedHunks: true,
+              baseContent:
+                'export function runEngine(input: number): number {\n  return input + 1;\n}\n',
+            };
+          case 'save_inline_edit': {
+            inlineSaveAttempts += 1;
+            const req = args?.request as { content?: string; forceOverwrite?: boolean };
+            if (opts.failInlineSaveWithConflict && !req?.forceOverwrite && inlineSaveAttempts === 1) {
+              throw {
+                code: 'EXTERNAL_EDIT_CONFLICT',
+                message: 'File was modified externally on disk since edit session opened.',
+                details: 'Expected sha-baseline-1, disk now has sha-external-agent-edit',
+              };
+            }
+            return {
+              worktreePath: '/Users/lim/code/alpha',
+              filePath: 'src/engine.ts',
+              content: req?.content ?? '',
+              lineEnding: 'crlf',
+              dev: 16777234,
+              ino: 551122,
+              mtimeNs: 1798279000000000,
+              byteSize: (req?.content ?? '').length,
+              contentSha256: 'sha-saved-2',
+              hasStagedHunks: true,
+              baseContent:
+                'export function runEngine(input: number): number {\n  return input + 1;\n}\n',
+            };
+          }
+          default:
+            return null;
+        }
+      },
+    };
+
+    winRecord.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener: (eventName: string, eventId: number) => {
+        listeners.get(eventName)?.delete(eventId);
+      },
+    };
+  }, options);
+}
+
+function attachErrorCollectors(page: Page): {
+  consoleErrors: string[];
+  pageErrors: string[];
+} {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message);
+  });
+  return { consoleErrors, pageErrors };
+}
+
+test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
+  test('AC-001, AC-002, AC-017, AC-018: RadarSidebar filters/Relocate/Non-local, Editor Settings & All Dirty Overview (1440x900 dark)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+    await installStatefulTauriBridge(page);
+
+    await page.goto('/');
+    await expect(page.getByTestId('wa-diff-shell')).toBeVisible();
+    await expect(page.getByTestId('radar-sidebar')).toBeVisible();
+    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+
+    // Verify All Dirty Overview aggregates files across >=2 repos & >=2 worktrees under canonical uncommitted scope
+    await expect(page.getByTestId('all-dirty-scope-badge')).toContainText('uncommitted');
+    await expect(page.getByTestId('all-dirty-group-wt-alpha-main')).toBeVisible();
+    await expect(page.getByTestId('all-dirty-group-wt-alpha-detached')).toBeVisible();
+    await expect(page.getByTestId('all-dirty-group-wt-merge-conflict')).toBeVisible();
+
+    // Verify Non-local manual-refresh badge (AC-017) & Missing on Disk badge (AC-018)
+    await expect(page.getByTestId('radar-nonlocal-badge-wt-stash-conflict')).toBeVisible();
+    await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toBeVisible();
+
+    // Exercise sidebar filters + incremental search (FR-003)
+    await page.getByTestId('radar-filter-conflicts').click();
+    await expect(page.getByTestId('radar-worktree-wt-merge-conflict')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toHaveCount(0);
+
+    await page.getByTestId('radar-filter-has_notes').click();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toBeVisible();
+
+    await page.getByTestId('radar-filter-all').click();
+    await page.getByTestId('radar-search-input').fill('detached');
+    await expect(page.getByTestId('radar-worktree-wt-alpha-detached')).toBeVisible();
+    await page.getByTestId('radar-search-clear').click();
+
+    // Relocate Missing on Disk repository inline (AC-018)
+    await page.getByTestId('radar-relocate-open-repo-gamma').click();
+    await page.getByTestId('radar-relocate-input-repo-gamma').fill('/Users/lim/code/gamma-relocated');
+    await page.getByTestId('radar-relocate-submit-repo-gamma').click();
+    await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toHaveCount(0);
+
+    // Verify WorkspaceSettingsModal Default External Editor persistence (FR-021)
+    await page.getByTestId('radar-settings-btn').click();
+    await expect(page.getByTestId('workspace-settings-modal')).toBeVisible();
+    await page.getByTestId('default-editor-select').selectOption('intellij-idea');
+    await expect(page.getByTestId('default-editor-saved')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('workspace-settings-modal')).toHaveCount(0);
+
+    // Toggle Split/Unified & verify live @pierre/diffs WebKit worker mount
+    await page.getByTestId('all-dirty-layout-unified').click();
+    await page.getByTestId('all-dirty-layout-split').click();
+    await expect(page.getByTestId('diff-renderer-pierre').first()).toBeVisible();
+
+    await page.screenshot({ path: screenshotPath('all-dirty-dark-1440x900') });
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('AC-002, AC-003, AC-004, AC-005: 4-Scope DiffWorkbench, F7/j/k nav, Fallbacks + Load Anyway, Viewed/Stale, XSS-Safe Notes & Export (1440x900 light)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+    await installStatefulTauriBridge(page);
+
+    await page.goto('/');
+    await page.getByTestId('radar-worktree-wt-alpha-main').click();
+    await expect(page.getByTestId('diff-workbench')).toBeVisible();
+
+    // Switch across all 4 diff scopes (FR-005)
+    await page.getByTestId('scope-btn-branch-base').click();
+    await expect(page.getByTestId('scope-branch-base-form')).toBeVisible();
+    await page.getByTestId('scope-btn-commits').click();
+    await expect(page.getByTestId('scope-commits-form')).toBeVisible();
+    await page.getByTestId('scope-btn-refs').click();
+    await expect(page.getByTestId('scope-refs-form')).toBeVisible();
+    await page.getByTestId('scope-btn-uncommitted').click();
+
+    // Toggles + keyboard navigation (F7 / j / k)
+    await page.getByTestId('layout-btn-unified').click();
+    await page.getByTestId('layout-btn-split').click();
+    await page.getByTestId('toggle-whitespace').click();
+    await page.keyboard.press('F7');
+    await page.keyboard.press('j');
+    await page.keyboard.press('k');
+
+    // Verify safe FallbackCards (FR-007, BR-006) & explicit Load Anyway
+    await expect(page.getByTestId('fallback-card-large')).toBeVisible();
+    await expect(page.getByTestId('fallback-card-binary')).toBeVisible();
+    await expect(page.getByTestId('fallback-card-symlink')).toBeVisible();
+    await expect(page.getByTestId('fallback-card-submodule')).toBeVisible();
+    await expect(page.getByTestId('file-edit-btn-links/config-link.json')).toHaveCount(0);
+    await expect(page.getByTestId('file-edit-btn-deps/core-sub')).toHaveCount(0);
+
+    await page.getByTestId('fallback-card-large').getByTestId('fallback-load-anyway').click();
+    await expect(page.getByTestId('fallback-card-large')).toHaveCount(0);
+
+    // Viewed toggle + Stale badge (FR-010, FR-011)
+    await expect(page.getByTestId('viewed-badge-src/utils.ts')).toContainText(/Re-review|Stale/i);
+    await page.getByTestId('viewed-badge-src/engine.ts').click();
+    await expect(page.getByTestId('viewed-badge-src/engine.ts')).toContainText(/Viewed/i);
+
+    // Inline Annotation with XSS payload -> DOMPurify neutralizes script/onerror (SEC-004, FR-012)
+    await page.getByTestId('review-add-note-btn-src/engine.ts').click();
+    await expect(page.getByTestId('annotation-composer')).toBeVisible();
+    await page
+      .getByTestId('composer-body-textarea')
+      .fill('<script>window.__waDiffXss = true;</script><img src=x onerror="window.__waDiffXss=true" />**Verify** `factor` bounds.');
+    await page.getByTestId('composer-submit-btn').click();
+    await expect(page.getByTestId('annotation-thread-src/engine.ts')).toContainText('Verify');
+
+    const xssCheck = await page.evaluate(() => {
+      const win = window as unknown as Record<string, unknown>;
+      const scripts = document.querySelectorAll('[data-testid^="annotation-card-"] script').length;
+      const onerrorEls = document.querySelectorAll('[data-testid^="annotation-card-"] [onerror]').length;
+      return { xssFlag: Boolean(win.__waDiffXss), scripts, onerrorEls };
+    });
+    expect(xssCheck).toEqual({ xssFlag: false, scripts: 0, onerrorEls: 0 });
+
+    // Open NotesDrawer & export Markdown (FR-014, AC-005)
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(page.getByTestId('notes-drawer')).toBeVisible();
+    await expect(page.getByTestId('notes-tab-outdated')).toBeVisible();
+    await page.getByTestId('export-notes-btn').click();
+    await expect(page.getByTestId('export-markdown-preview')).toContainText(
+      '## alpha (9f8e7d6 @ alpha-detached)'
+    );
+    await expect(page.getByTestId('export-markdown-preview')).toContainText('[OUTDATED]');
+
+    await page.screenshot({ path: screenshotPath('diff-notes-light-1440x900') });
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('AC-006, AC-007, AC-009, AC-015, AC-019: CommitDrawer, HOOK_REJECTED, DiagnosticsDrawer OBS-002/OBS-003, & GitOpsOverlays Conflicts (1280x800 dark)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+    await installStatefulTauriBridge(page, { failCommitWithHook: true });
+
+    await page.goto('/');
+    await page.getByTestId('radar-worktree-wt-alpha-main').click();
+
+    // Open Commit Drawer -> stage file -> Amend pushed-HEAD warning -> HOOK_REJECTED draft preservation
+    await page.getByRole('button', { name: 'Commit Drawer' }).click();
+    await expect(page.getByTestId('commit-drawer')).toBeVisible();
+    await page.getByTestId('stage-file-src/engine.ts').click();
+    await page.getByTestId('commit-summary-input').fill('feat: preserve draft on hook fail');
+    await page.getByTestId('commit-amend-checkbox').check();
+    await expect(page.getByTestId('amend-pushed-warning')).toBeVisible();
+    await expect(page.getByTestId('commit-submit-btn')).toBeDisabled();
+    await page.getByTestId('amend-confirm-checkbox').check();
+    await expect(page.getByTestId('commit-submit-btn')).toBeEnabled();
+    await page.getByTestId('commit-submit-btn').click();
+
+    await expect(page.getByTestId('hook-rejected-panel')).toBeVisible();
+    await expect(page.getByTestId('hook-rejected-output')).toContainText(
+      'pre-commit: eslint found 1 unused variable'
+    );
+    await expect(page.getByTestId('commit-summary-input')).toHaveValue(
+      'feat: preserve draft on hook fail'
+    );
+
+    // Open Diagnostics Drawer (OBS-002 phys_footprint + OBS-003 lock/env hints)
+    await page.getByRole('button', { name: 'Diagnostics' }).click();
+    await expect(page.getByTestId('diagnostics-drawer')).toBeVisible();
+    await expect(page.getByTestId('diagnostics-memory-pill')).toContainText('152.0 MB / 300 MB');
+    await expect(page.getByTestId('diagnostics-attribution-method')).toContainText(/responsible/i);
+    await expect(page.getByTestId('diagnostics-lock-path')).toContainText('.git/index.lock');
+    await expect(page.getByTestId('env-hint-path')).toBeVisible();
+    await expect(page.getByTestId('env-hint-ssh')).toBeVisible();
+
+    await page.screenshot({ path: screenshotPath('commit-diagnostics-dark-1280x800') });
+
+    // Close bottom drawers to inspect GitOpsOverlays cleanly
+    await page.getByTestId('diagnostics-close-btn').click();
+    await page.getByTestId('commit-drawer-close-btn').click();
+
+    // Strong confirmation modal for `--force-with-lease` (BR-002)
+    await page.getByTestId('git-op-force-push-lease').click();
+    await expect(page.getByTestId('confirm-modal')).toBeVisible();
+    await expect(page.getByTestId('strong-confirm-impact')).toContainText('--force-with-lease');
+    await expect(page.getByTestId('confirm-modal-submit')).toBeDisabled();
+    await page.getByTestId('strong-confirm-checkbox').check();
+    await expect(page.getByTestId('confirm-modal-submit')).toBeEnabled();
+    await page.getByTestId('confirm-modal-cancel').click();
+
+    // Merge conflict banner -> Abort enabled
+    await page.getByTestId('radar-worktree-wt-merge-conflict').click();
+    await expect(page.getByTestId('conflict-banner')).toBeVisible();
+    await expect(page.getByTestId('conflict-abort-btn')).toBeEnabled();
+    await expect(page.getByTestId('conflict-abort-btn')).toContainText('Abort Merge');
+    await expect(page.getByTestId('conflict-file-chip-src/router.ts')).toBeVisible();
+
+    // Stash conflict banner -> destructive Abort DISABLED (spec.md approval condition #3)
+    await page.getByTestId('radar-worktree-wt-stash-conflict').click();
+    await expect(page.getByTestId('conflict-banner')).toBeVisible();
+    await expect(page.getByTestId('stash-abort-disabled-badge')).toBeVisible();
+    await expect(page.getByTestId('stash-conflict-guidance')).toBeVisible();
+    await expect(page.getByTestId('conflict-abort-btn')).toBeDisabled();
+    await expect(page.getByTestId('conflict-abort-btn')).toContainText('Abort Disabled');
+
+    await page.screenshot({ path: screenshotPath('gitops-conflicts-dark-1280x800') });
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('AC-010, AC-011, AC-012: CommitGraphView, FilesBlameSlot, & Live CodeMirror 6 InlineEditSlot + Conflict Modal + Unsaved Guard (1280x800 light)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    const { consoleErrors, pageErrors } = attachErrorCollectors(page);
+    await installStatefulTauriBridge(page, { failInlineSaveWithConflict: true });
+
+    await page.goto('/');
+    await page.getByTestId('radar-worktree-wt-alpha-main').click();
+
+    // AC-010: Commit Graph view, pagination, WIP/worktree pills, and filter
+    await page.getByTestId('mode-tab-graph').click();
+    await expect(page.getByTestId('commit-graph-view')).toBeVisible();
+    await expect(page.getByTestId('graph-ref-wip')).toBeVisible();
+    await expect(page.getByTestId('graph-ref-head')).toBeVisible();
+    await page.getByTestId('graph-load-more').click();
+    await expect(page.getByTestId('graph-row-c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')).toBeVisible();
+
+    await page.screenshot({ path: screenshotPath('graph-light-1280x800') });
+
+    await page.getByTestId('graph-filter-author').fill('Bob');
+    await page.getByTestId('graph-filter-apply').click();
+    await expect(page.getByTestId('graph-row-b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3')).toBeVisible();
+    await page.getByTestId('graph-clear-filters').click();
+
+    // Inspect commit jumps cleanly back to DiffWorkbench
+    await page.getByTestId('graph-inspect-commit').click();
+    await expect(page.getByTestId('diff-workbench')).toBeVisible();
+
+    // AC-011: Files tab with unchanged file, Blame toggle, & Line History
+    await page.getByTestId('mode-tab-files').click();
+    await expect(page.getByTestId('files-blame-slot-files_tab')).toBeVisible();
+    await page.getByTestId('repo-file-src/unchanged.ts').click();
+    await expect(page.getByTestId('file-viewer-path')).toContainText('src/unchanged.ts');
+    await page.getByTestId('toggle-blame-btn').click();
+    await expect(page.getByTestId('blame-gutter-1')).toContainText('Alice Reviewer');
+    await expect(page.getByTestId('blame-uncommitted-label-3')).toBeVisible();
+    await page.getByTestId('open-file-history-btn').click();
+    await expect(page.getByTestId('history-panel')).toBeVisible();
+    await expect(page.getByTestId('history-rename-badge-a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2')).toBeVisible();
+
+    await page.screenshot({ path: screenshotPath('files-blame-light-1280x800') });
+
+    // AC-012: Live CodeMirror 6 InlineEditSlot in Split mode + UnsavedDraftGuard + EditConflictModal
+    await page.getByTestId('radar-worktree-wt-alpha-main').click();
+    // Switch from Files tab back to Diff via topbar All Dirty -> worktree click
+    await page.getByRole('button', { name: 'All Dirty Overview', exact: true }).click();
+    await page.getByTestId('radar-worktree-wt-alpha-main').click();
+    await page.getByTestId('scope-btn-uncommitted').click();
+    await page.getByTestId('file-edit-btn-src/engine.ts').click();
+
+    await expect(page.getByTestId('inline-edit-split-grid')).toBeVisible();
+    await expect(page.getByTestId('inline-edit-reference-pane')).toContainText('return input + 1;');
+    await expect(page.getByTestId('inline-edit-line-ending')).toHaveText('CRLF');
+    await expect(page.getByTestId('inline-edit-staged-banner')).toBeVisible();
+    await expect(page.getByTestId('inline-codemirror-host')).toHaveAttribute(
+      'data-editor-engine',
+      'codemirror6'
+    );
+
+    // Wait for real CodeMirror 6 `.cm-content` editor to mount and type an edit
+    const cmContent = page.locator('[data-testid="inline-codemirror-host"] .cm-content');
+    await expect(cmContent).toBeVisible();
+    await cmContent.click();
+    await page.keyboard.type('// live webkit edit\n');
+    await expect(page.getByTestId('inline-edit-dirty-badge')).toBeVisible();
+
+    // UnsavedDraftGuard intercepts Cancel when dirty
+    await page.getByTestId('inline-edit-cancel-btn').click();
+    await expect(page.getByTestId('inline-unsaved-draft-modal')).toBeVisible();
+    await page.getByTestId('unsaved-guard-cancel').click();
+    await expect(page.getByTestId('inline-unsaved-draft-modal')).toHaveCount(0);
+
+    // Save triggers simulated EXTERNAL_EDIT_CONFLICT -> EditConflictModal with strong overwrite confirmation
+    await page.getByTestId('inline-edit-save-btn').click();
+    await expect(page.getByTestId('edit-conflict-modal')).toBeVisible();
+    await expect(page.getByTestId('conflict-overwrite-submit')).toBeDisabled();
+
+    await page.screenshot({ path: screenshotPath('inline-edit-conflict-light-1280x800') });
+
+    await page.getByTestId('conflict-overwrite-checkbox').check();
+    await expect(page.getByTestId('conflict-overwrite-submit')).toBeEnabled();
+    await page.getByTestId('conflict-overwrite-submit').click();
+    await expect(page.getByTestId('edit-conflict-modal')).toHaveCount(0);
+
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('AC-019 (OBS-003): ErrorBoundary catches synthetic render crash and recovers cleanly on Reload Workbench', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await installStatefulTauriBridge(page, { failFirstAllDirtyWithMalformedRender: true });
+
+    await page.goto('/');
+    await expect(page.getByTestId('error-boundary-fallback')).toBeVisible();
+    await expect(page.getByTestId('error-boundary-fallback')).toContainText(
+      'Your SQLite review annotations, Viewed progress, and Git repositories on disk remain safely preserved.'
+    );
+
+    // Reload Workbench recovers into healthy app with 0 errors post-reload
+    const postReloadErrors: string[] = [];
+    page.on('pageerror', (err) => postReloadErrors.push(err.message));
+    await page.getByRole('button', { name: 'Reload Workbench' }).click();
+    await expect(page.getByTestId('wa-diff-shell')).toBeVisible();
+    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+    expect(postReloadErrors).toEqual([]);
+  });
+});
