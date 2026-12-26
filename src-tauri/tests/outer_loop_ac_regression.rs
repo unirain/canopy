@@ -53,8 +53,8 @@ use wa_diff_lib::ipc::types::{
 };
 use wa_diff_lib::is_navigation_allowed;
 use wa_diff_lib::os::{
-    detect_external_editors, open_in_external_tool_with, ClipboardBackend, LaunchInvocation,
-    ProcessLauncher, TrashBackend,
+    canonicalize_inside_roots, detect_external_editors, open_in_external_tool_with,
+    validate_trash_target, ClipboardBackend, LaunchInvocation, ProcessLauncher, TrashBackend,
 };
 use wa_diff_lib::review::{
     create_annotation_service, export_annotations_with_reconcile, list_annotations_service,
@@ -1919,4 +1919,467 @@ async fn ac013_ac014_ac015_ac017_security_env_editors_fsevents_footprint_and_log
     assert!(nl_status.manual_refresh_only);
     assert!(!nl_status.watching);
     assert_eq!(nonlocal_watcher.watched_count(), 0);
+}
+
+// =============================================================================
+// 7. Rework Round 1 Regression — FR-019 End-to-End Merge & Revert Completion
+//    via WorkspaceRegistry (`scan_workspace` + `refresh_single_worktree`) ->
+//    `git::commit::commit_changes` (`git commit -F -`) with ZERO `#` comments
+// =============================================================================
+
+#[tokio::test]
+async fn fr019_workspace_registry_merge_and_revert_completion_strips_hash_comments() {
+    let tmp = TempDir::new().expect("tempdir");
+    let db_path = tmp.path().join("app-data").join("wa-diff.db");
+    let ws_root = tmp.path().join("workspace");
+    fs::create_dir_all(&ws_root).expect("mkdir ws_root");
+
+    // --- Part A: Main repository real Git merge conflict ---
+    let main_repo = ws_root.join("repo-merge-fr019");
+    init_repo(&main_repo);
+    fs::write(main_repo.join("conflict.txt"), "base line\n").unwrap();
+    run_git(&main_repo, &["add", "conflict.txt"]);
+    commit_as(&main_repo, "Outer", "outer@wa-diff.local", "base commit");
+
+    run_git(&main_repo, &["switch", "-c", "feature/merge-target"]);
+    fs::write(main_repo.join("conflict.txt"), "feature branch change\n").unwrap();
+    run_git(&main_repo, &["add", "conflict.txt"]);
+    commit_as(&main_repo, "Outer", "outer@wa-diff.local", "feature change");
+
+    run_git(&main_repo, &["switch", "main"]);
+    fs::write(main_repo.join("conflict.txt"), "main branch change\n").unwrap();
+    run_git(&main_repo, &["add", "conflict.txt"]);
+    commit_as(&main_repo, "Outer", "outer@wa-diff.local", "main change");
+
+    // Create linked worktree before triggering main-repo conflict so both appear in registry
+    let linked_wt = tmp.path().join("wt-linked-fr019");
+    run_git(
+        &main_repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feat/linked-merge",
+            linked_wt.to_str().unwrap(),
+            "main",
+        ],
+    );
+
+    // Produce a real Git merge conflict in main_repo -> writes MERGE_HEAD + MERGE_MSG with `# Conflicts:`
+    let merge_out = Command::new("git")
+        .current_dir(&main_repo)
+        .args(["merge", "feature/merge-target"])
+        .output()
+        .expect("git merge");
+    assert!(!merge_out.status.success(), "expected real merge conflict");
+
+    let raw_merge_msg =
+        fs::read_to_string(main_repo.join(".git/MERGE_MSG")).expect("read raw MERGE_MSG");
+    assert!(
+        raw_merge_msg.contains("# Conflicts:"),
+        "Git must have written `# Conflicts:` into raw MERGE_MSG: {raw_merge_msg}"
+    );
+
+    let executor = GitExecutor::new();
+    let registry = WorkspaceRegistry::new(db_path.clone(), None).with_executor(executor.clone());
+    let snap_conflicted = registry
+        .add_workspace_root(ws_root.to_str().unwrap(), Some("FR019 Root".into()))
+        .await
+        .expect("add_workspace_root");
+
+    let canon_main = fs::canonicalize(&main_repo).unwrap();
+    let wt_conflicted = snap_conflicted
+        .repos
+        .iter()
+        .flat_map(|r| r.worktrees.iter())
+        .find(|w| Path::new(&w.path) == canon_main)
+        .expect("main worktree present in WorkspaceRegistry snapshot");
+    assert_eq!(wt_conflicted.conflict_state.kind, ConflictKind::Merge);
+    assert!(wt_conflicted.conflict_state.can_abort);
+    assert!(!wt_conflicted.conflict_state.ready_to_complete);
+    assert!(wt_conflicted
+        .conflict_state
+        .conflicted_files
+        .contains(&"conflict.txt".to_string()));
+    let conflicted_msg = wt_conflicted
+        .conflict_state
+        .prepared_message
+        .as_deref()
+        .expect("prepared_message during active merge conflict");
+    assert!(
+        !conflicted_msg
+            .lines()
+            .any(|l| l.trim_start().starts_with('#')),
+        "WorkspaceRegistry must strip '#' lines during active conflict: {conflicted_msg}"
+    );
+
+    // Resolve and stage conflict.txt -> WorkspaceRegistry must report ready_to_complete == true
+    // with ZERO `#` comment lines via BOTH scan_workspace() and refresh_single_worktree()
+    fs::write(main_repo.join("conflict.txt"), "resolved cleanly\n").unwrap();
+    run_git(&main_repo, &["add", "conflict.txt"]);
+
+    let snap_ready = registry.scan_workspace().await.expect("scan_workspace");
+    let wt_ready_scan = snap_ready
+        .repos
+        .iter()
+        .flat_map(|r| r.worktrees.iter())
+        .find(|w| Path::new(&w.path) == canon_main)
+        .expect("main wt after resolve");
+    assert_eq!(wt_ready_scan.conflict_state.kind, ConflictKind::Merge);
+    assert!(wt_ready_scan.conflict_state.ready_to_complete);
+    assert!(wt_ready_scan.conflict_state.conflicted_files.is_empty());
+
+    let wt_ready_single = registry
+        .refresh_single_worktree(&main_repo)
+        .await
+        .expect("refresh_single_worktree")
+        .expect("worktree summary returned");
+    assert_eq!(wt_ready_single.conflict_state.kind, ConflictKind::Merge);
+    assert!(wt_ready_single.conflict_state.ready_to_complete);
+    assert!(wt_ready_single.conflict_state.conflicted_files.is_empty());
+
+    let prepared_main = wt_ready_single
+        .conflict_state
+        .prepared_message
+        .expect("prepared_message present when ready_to_complete");
+    assert_eq!(
+        wt_ready_scan.conflict_state.prepared_message.as_deref(),
+        Some(prepared_main.as_str())
+    );
+    assert!(
+        prepared_main.contains("Merge branch 'feature/merge-target'"),
+        "expected merge subject in prepared_message: {prepared_main}"
+    );
+    assert!(
+        !prepared_main
+            .lines()
+            .any(|line| line.trim_start().starts_with('#')),
+        "prepared_message must contain ZERO '#' comment lines: {prepared_main}"
+    );
+
+    // Commit exact prepared_message via production `git::commit::commit_changes` (`git commit -F -`)
+    commit_changes(&executor, &main_repo, &prepared_main, false)
+        .await
+        .expect("complete resolved merge commit with prepared_message");
+
+    let logged_main_msg = run_git(&main_repo, &["log", "-1", "--pretty=%B"]);
+    assert!(
+        logged_main_msg.contains("Merge branch 'feature/merge-target'"),
+        "commit log missing merge subject: {logged_main_msg}"
+    );
+    assert!(
+        !logged_main_msg.contains("# Conflicts:"),
+        "git log -1 --pretty=%B MUST NOT contain '# Conflicts:': {logged_main_msg}"
+    );
+    assert!(
+        !logged_main_msg
+            .lines()
+            .any(|line| line.trim_start().starts_with('#')),
+        "git log -1 --pretty=%B MUST NOT contain any '#' comment lines: {logged_main_msg}"
+    );
+
+    let wt_after_commit = registry
+        .refresh_single_worktree(&main_repo)
+        .await
+        .expect("refresh after merge commit")
+        .expect("worktree present");
+    assert_eq!(wt_after_commit.conflict_state.kind, ConflictKind::None);
+    assert!(!wt_after_commit.conflict_state.ready_to_complete);
+
+    // --- Part B: Linked worktree real Merge conflict & Revert conflict via WorkspaceRegistry ---
+    let linked_merge_out = Command::new("git")
+        .current_dir(&linked_wt)
+        .args(["merge", "feature/merge-target"])
+        .output()
+        .expect("linked git merge");
+    assert!(
+        !linked_merge_out.status.success(),
+        "expected real merge conflict in linked worktree"
+    );
+
+    let linked_merge_msg_path = executor
+        .resolve_git_path(&linked_wt, "MERGE_MSG")
+        .await
+        .expect("resolve linked MERGE_MSG");
+    let raw_linked_msg = fs::read_to_string(&linked_merge_msg_path).expect("read linked MERGE_MSG");
+    assert!(
+        raw_linked_msg.contains("# Conflicts:"),
+        "linked worktree raw MERGE_MSG must contain '# Conflicts:': {raw_linked_msg}"
+    );
+
+    fs::write(linked_wt.join("conflict.txt"), "linked resolved\n").unwrap();
+    run_git(&linked_wt, &["add", "conflict.txt"]);
+
+    let linked_ready = registry
+        .refresh_single_worktree(&linked_wt)
+        .await
+        .expect("refresh linked wt")
+        .expect("linked wt returned");
+    assert_eq!(linked_ready.conflict_state.kind, ConflictKind::Merge);
+    assert!(linked_ready.conflict_state.ready_to_complete);
+    let prepared_linked = linked_ready
+        .conflict_state
+        .prepared_message
+        .expect("linked prepared_message");
+    assert!(
+        !prepared_linked
+            .lines()
+            .any(|line| line.trim_start().starts_with('#')),
+        "linked worktree prepared_message must contain ZERO '#' lines: {prepared_linked}"
+    );
+
+    commit_changes(&executor, &linked_wt, &prepared_linked, false)
+        .await
+        .expect("commit linked resolved merge");
+    let logged_linked_msg = run_git(&linked_wt, &["log", "-1", "--pretty=%B"]);
+    assert!(
+        !logged_linked_msg.contains("# Conflicts:")
+            && !logged_linked_msg
+                .lines()
+                .any(|line| line.trim_start().starts_with('#')),
+        "linked worktree commit message must contain ZERO '#' lines: {logged_linked_msg}"
+    );
+
+    // Trigger real Revert conflict in linked worktree -> resolve -> complete via WorkspaceRegistry
+    fs::write(linked_wt.join("revert_target.txt"), "rev-v1\n").unwrap();
+    run_git(&linked_wt, &["add", "revert_target.txt"]);
+    let rev_v1 = commit_as(&linked_wt, "Outer", "outer@wa-diff.local", "feat: add rev-v1");
+    fs::write(linked_wt.join("revert_target.txt"), "rev-v2\n").unwrap();
+    run_git(&linked_wt, &["add", "revert_target.txt"]);
+    commit_as(&linked_wt, "Outer", "outer@wa-diff.local", "feat: update to rev-v2");
+
+    let rev_err = revert_commit(&executor, &linked_wt, &rev_v1)
+        .await
+        .expect_err("revert must conflict");
+    assert_eq!(rev_err.code, AppErrorCode::MergeConflict);
+
+    fs::write(linked_wt.join("revert_target.txt"), "rev-reverted-clean\n").unwrap();
+    run_git(&linked_wt, &["add", "revert_target.txt"]);
+
+    let rev_ready = registry
+        .refresh_single_worktree(&linked_wt)
+        .await
+        .expect("refresh linked revert")
+        .expect("linked wt present");
+    assert_eq!(rev_ready.conflict_state.kind, ConflictKind::Revert);
+    assert!(rev_ready.conflict_state.ready_to_complete);
+    let prepared_revert = rev_ready
+        .conflict_state
+        .prepared_message
+        .expect("revert prepared_message");
+    assert!(
+        prepared_revert.contains("Revert \"feat: add rev-v1\""),
+        "expected revert subject: {prepared_revert}"
+    );
+    assert!(
+        !prepared_revert
+            .lines()
+            .any(|line| line.trim_start().starts_with('#')),
+        "revert prepared_message must contain ZERO '#' lines: {prepared_revert}"
+    );
+
+    commit_changes(&executor, &linked_wt, &prepared_revert, false)
+        .await
+        .expect("complete resolved revert");
+    let logged_revert_msg = run_git(&linked_wt, &["log", "-1", "--pretty=%B"]);
+    assert!(
+        !logged_revert_msg.contains("# Conflicts:")
+            && !logged_revert_msg
+                .lines()
+                .any(|line| line.trim_start().starts_with('#')),
+        "revert commit message must contain ZERO '#' lines: {logged_revert_msg}"
+    );
+
+    assert_git_fsck_clean(&main_repo);
+    assert_zero_stray_wa_diff_files(&main_repo);
+    assert_zero_stray_wa_diff_files(&linked_wt);
+}
+
+// =============================================================================
+// 8. Rework Round 1 Regression — SEC-002 Registered-Root Separation &
+//    Path / Symlink Containment Across WorkspaceRegistry, ReviewStore,
+//    File Reader, Inline Edit Save Guard, Trash Validator & External Launcher
+// =============================================================================
+
+#[tokio::test]
+async fn sec002_registered_root_isolation_and_path_containment_regression() {
+    let tmp = TempDir::new().expect("tempdir");
+    let app_support_dir = tmp.path().join("app-support");
+    let db_path = app_support_dir.join("wa-diff.db");
+    let ws_root = tmp.path().join("registered-workspace");
+    let registered_repo = ws_root.join("repo-registered");
+    let sibling_linked_wt = tmp.path().join("repo-registered-linked-wt");
+    let unregistered_secret_dir = tmp.path().join("fake-ssh");
+    let unregistered_repo = tmp.path().join("unregistered-repo");
+
+    fs::create_dir_all(&ws_root).unwrap();
+    fs::create_dir_all(&unregistered_secret_dir).unwrap();
+    let secret_file = unregistered_secret_dir.join("id_ed25519");
+    fs::write(&secret_file, "PRIVATE_KEY_DO_NOT_READ\n").unwrap();
+
+    init_repo(&registered_repo);
+    fs::write(registered_repo.join("README.md"), "# Registered\n").unwrap();
+    run_git(&registered_repo, &["add", "README.md"]);
+    commit_as(&registered_repo, "Outer", "outer@wa-diff.local", "init registered");
+
+    run_git(
+        &registered_repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "feat/linked",
+            sibling_linked_wt.to_str().unwrap(),
+        ],
+    );
+
+    init_repo(&unregistered_repo);
+    fs::write(unregistered_repo.join("secret_repo.txt"), "unregistered\n").unwrap();
+    run_git(&unregistered_repo, &["add", "secret_repo.txt"]);
+    commit_as(&unregistered_repo, "Outer", "outer@wa-diff.local", "init unregistered");
+
+    // Symlinks attempting to escape registered roots into unregistered host directories
+    let ws_escape_dir_link = ws_root.join("escape-ssh-dir");
+    symlink(&unregistered_secret_dir, &ws_escape_dir_link).unwrap();
+    let repo_escape_file_link = registered_repo.join("escape_key_link");
+    symlink(&secret_file, &repo_escape_file_link).unwrap();
+
+    // Register ONLY `ws_root` in WorkspaceRegistry -> verify strict separation from unregistered dirs
+    let executor = GitExecutor::new();
+    let registry = WorkspaceRegistry::new(db_path.clone(), None).with_executor(executor.clone());
+    let snap = registry
+        .add_workspace_root(ws_root.to_str().unwrap(), Some("SEC002 Root".into()))
+        .await
+        .expect("register workspace");
+    assert_eq!(snap.repos.len(), 1);
+    assert_eq!(snap.repos[0].name, "repo-registered");
+    assert_eq!(snap.repos[0].worktrees.len(), 2);
+
+    // Reconstruct the exact registered-repo roots stored in SQLite (excluding app_support/wa-diff.db)
+    let store = ReviewStore::open(&db_path).expect("open ReviewStore");
+    let mut registered_roots: Vec<PathBuf> = store
+        .list_workspaces()
+        .unwrap()
+        .into_iter()
+        .map(|w| PathBuf::from(w.path))
+        .collect();
+    for repo in store.list_repos().unwrap() {
+        registered_roots.push(PathBuf::from(&repo.root_path));
+        if let Some(ref json) = repo.snapshot_json {
+            let wts: Vec<wa_diff_lib::ipc::types::WorktreeSummary> =
+                serde_json::from_str(json).expect("parse cached worktrees");
+            for wt in wts {
+                registered_roots.push(PathBuf::from(wt.path));
+            }
+        }
+    }
+
+    // Allowed registered paths resolve cleanly
+    assert_eq!(
+        canonicalize_inside_roots(&registered_repo, &registered_roots).unwrap(),
+        fs::canonicalize(&registered_repo).unwrap()
+    );
+    assert_eq!(
+        canonicalize_inside_roots(&sibling_linked_wt, &registered_roots).unwrap(),
+        fs::canonicalize(&sibling_linked_wt).unwrap()
+    );
+
+    // Every unregistered host dir, unregistered repo, DB dir, and symlink escape is denied
+    for forbidden in [
+        unregistered_secret_dir.clone(),
+        secret_file.clone(),
+        unregistered_repo.clone(),
+        app_support_dir.clone(),
+        db_path.clone(),
+        ws_escape_dir_link.clone(),
+        ws_escape_dir_link.join("id_ed25519"),
+        repo_escape_file_link.clone(),
+        registered_repo.join("../../fake-ssh/id_ed25519"),
+    ] {
+        let err = canonicalize_inside_roots(&forbidden, &registered_roots)
+            .expect_err(&format!("must reject forbidden path {}", forbidden.display()));
+        assert_eq!(err.code, AppErrorCode::InvalidPath);
+    }
+
+    // Intra-worktree read_repo_file and open_inline_edit block traversal & symlink escapes
+    assert_eq!(
+        read_repo_file(&registered_repo, "../../fake-ssh/id_ed25519")
+            .unwrap_err()
+            .code,
+        AppErrorCode::InvalidPath
+    );
+    assert_eq!(
+        read_repo_file(&registered_repo, "escape_key_link")
+            .unwrap_err()
+            .code,
+        AppErrorCode::InvalidPath
+    );
+    assert_eq!(
+        open_inline_edit(&executor, &registered_repo, "../../fake-ssh/id_ed25519")
+            .await
+            .unwrap_err()
+            .code,
+        AppErrorCode::InvalidPath
+    );
+    assert_eq!(
+        open_inline_edit(&executor, &registered_repo, "escape_key_link")
+            .await
+            .unwrap_err()
+            .code,
+        AppErrorCode::SymlinkReadOnly
+    );
+
+    // validate_trash_target rejects unregistered paths, symlinked parent escapes, DB dir, and roots
+    for forbidden_trash in [
+        secret_file.clone(),
+        ws_escape_dir_link.join("id_ed25519"),
+        db_path.clone(),
+        ws_root.clone(),
+    ] {
+        let err = validate_trash_target(&forbidden_trash, &registered_roots)
+            .expect_err(&format!("must reject trash target {}", forbidden_trash.display()));
+        assert_eq!(err.code, AppErrorCode::InvalidPath);
+    }
+    // Scoped to the single worktree root (matching production `discard_untracked_path`),
+    // trashing the repository root itself is also strictly rejected.
+    let err_wt_root =
+        validate_trash_target(&registered_repo, std::slice::from_ref(&registered_repo))
+            .expect_err("must refuse trashing worktree root itself");
+    assert_eq!(err_wt_root.code, AppErrorCode::InvalidPath);
+    // In-root symlink itself passes lstat + parent realpath check WITHOUT dereferencing secret target
+    let valid_link = validate_trash_target(&repo_escape_file_link, &registered_roots)
+        .expect("in-root symlink itself is trashable");
+    assert_eq!(
+        valid_link,
+        fs::canonicalize(&registered_repo)
+            .unwrap()
+            .join("escape_key_link")
+    );
+
+    // External tool launcher scoped to registered roots blocks unregistered secret & symlink escapes
+    struct DenyLauncher;
+    impl ProcessLauncher for DenyLauncher {
+        fn spawn_detached(&self, inv: &LaunchInvocation) -> AppResult<()> {
+            panic!("launcher must not be invoked for forbidden target: {inv:?}");
+        }
+    }
+    let editors = detect_external_editors();
+    for forbidden_open in [secret_file.clone(), ws_escape_dir_link.join("id_ed25519")] {
+        let err = open_in_external_tool_with(
+            "finder",
+            &forbidden_open,
+            None,
+            &registered_roots,
+            &editors,
+            &DenyLauncher,
+        )
+        .expect_err("external open must deny out-of-root target");
+        assert_eq!(err.code, AppErrorCode::InvalidPath);
+    }
+
+    // Host secret file outside registered roots remains completely intact
+    assert_eq!(
+        fs::read_to_string(&secret_file).unwrap(),
+        "PRIVATE_KEY_DO_NOT_READ\n"
+    );
 }
