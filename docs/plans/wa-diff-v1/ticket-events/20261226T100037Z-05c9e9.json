@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T100037Z-05c9e9",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T10:00:37Z",
+  "seq": 1798279237434780000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-014-outer-loop-verify",
+    "into": "main",
+    "commit": "201c62581277a89ecbb74caff63e5d5687aa5867"
+  }
+}
