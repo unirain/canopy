@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T062454Z-f60a93",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T06:24:54Z",
+  "seq": 1798266294603759000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-003-git-fswatcher",
+    "into": "main",
+    "commit": "88746c37a0150ff3b55bba214ac1095349e3c17f"
+  }
+}
