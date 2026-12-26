@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261226T075317Z-af52a2",
+  "ticket": "wa-diff-v1",
+  "type": "branch",
+  "at": "2026-12-26T07:53:17Z",
+  "seq": 1798271597009679000,
+  "branch": "feat/task-008-staging-commit",
+  "data": {
+    "branch": "feat/task-008-staging-commit",
+    "base": "main@0cabd3cd",
+    "tasks": [
+      "TASK-008"
+    ],
+    "purpose": "Collapsible Staging/Commit Drawer, Amend warning, Hook guard & Diagnostics Drawer"
+  }
+}
