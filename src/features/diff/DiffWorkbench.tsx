@@ -1263,6 +1263,20 @@ function DiffWorkbenchInner({
                             wordWrap={wordWrap}
                             collapseUnchanged={collapseUnchanged}
                             hideFileHeader={true}
+                            onSelectLineRange={(side, startLine, endLine, snippet) => {
+                              window.dispatchEvent(
+                                new CustomEvent('wa-diff:select-line-range', {
+                                  detail: {
+                                    worktreePath: file.worktreePath,
+                                    filePath: file.path,
+                                    side,
+                                    startLine,
+                                    endLine,
+                                    snippetText: snippet,
+                                  },
+                                })
+                              );
+                            }}
                           />
                         )}
                       </article>

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261226T082149Z-856df7",
+  "ticket": "wa-diff-v1",
+  "type": "handoff",
+  "at": "2026-12-26T08:21:49Z",
+  "seq": 1798273309229206000,
+  "branch": "main",
+  "data": {
+    "summary": "PG-003 (TASK-007 Viewed/Annotations/Export & TASK-008 Staging/Commit/Diagnostics) integrated on main with direct @pierre/diffs line-selection annotation bridge. All Rust & frontend tests pass with 0 warnings.",
+    "next_steps": [
+      "Execute TASK-009 (Safe Destructive, Remote, Worktree, Conflict & External Handoff) + GATE-002 30-repo phys_footprint check"
+    ],
+    "blockers": []
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261226T082149Z-b800c2",
+  "ticket": "wa-diff-v1",
+  "type": "integrated",
+  "at": "2026-12-26T08:21:49Z",
+  "seq": 1798273309136978000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/task-008-staging-commit",
+    "into": "main",
+    "commit": "d8fb7d8712f1262e8f98115ee2fab132f0ab85a1"
+  }
+}
