@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261228T145307Z-83a113",
+  "ticket": "wa-diff-ux-v2",
+  "type": "handoff",
+  "at": "2026-12-28T14:53:07Z",
+  "seq": 1798469587347239000,
+  "branch": "main",
+  "data": {
+    "summary": "Intent approved by lim for wa-diff-ux-v2; ticket advanced to Spec phase with approved intent.md mandated.",
+    "next_steps": [
+      "Await user request to begin spec-readiness workshop for docs/plans/wa-diff-ux-v2/spec.md (carrying 4 IMPORTANT clarifications from Round 1 intent eval)"
+    ],
+    "blockers": []
+  }
+}

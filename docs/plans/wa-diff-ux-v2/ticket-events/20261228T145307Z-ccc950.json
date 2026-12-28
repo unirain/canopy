@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261228T145307Z-ccc950",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-28T14:53:07Z",
+  "seq": 1798469587089912000,
+  "branch": "main",
+  "data": {
+    "phase": "Spec",
+    "reason": "Intent approved by lim on 2026-12-28 (Round 1 readiness-eval 85/100)"
+  }
+}
