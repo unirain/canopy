@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "20261229T033201Z-f0569d",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T03:32:01Z",
+  "seq": 1798515121967383000,
+  "branch": "fix/ux-task-004-inline-threads",
+  "data": {
+    "branch": "fix/ux-task-004-inline-threads",
+    "base": "main@9d7a914d",
+    "tasks": [
+      "TASK-004",
+      "TASK-003",
+      "TASK-002"
+    ],
+    "purpose": "Rework 2: mount file threads in the matching card for Inbox and single Worktrees, preserving the Notes drawer hit targets"
+  }
+}

@@ -29,7 +29,7 @@ import {
   DiffWorkerPoolProvider,
   supportsPierreWorkerRuntime,
 } from '../../components/diff/DiffRendererAdapter';
-import { ReviewOverlaySlot } from '../review/ReviewOverlaySlot';
+import { ReviewCardHeader, ReviewOverlaySlot } from '../review/ReviewOverlaySlot';
 import { HunkStageControls } from '../commit-drawer/HunkStageControls';
 import { FilesBlameSlot } from '../files-blame/FilesBlameSlot';
 import { InlineEditSlot } from '../inline-edit/InlineEditSlot';
@@ -994,7 +994,7 @@ function DiffWorkbenchInner({
                           scrollMarginTop: 10,
                         }}
                       >
-                        <header className="wb-file-header">
+                        <ReviewCardHeader className="wb-file-header">
                           <div className="wb-filename">
                             <strong className="mono wb-truncate" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
                               {groupByWorktree && `${file.repoName}/${file.worktreeName} · `}
@@ -1034,7 +1034,7 @@ function DiffWorkbenchInner({
                             {menu?.key === fileKey && <FileMenu file={file} actions={fileActions}
                               anchor={menu.anchor} onClose={() => setMenu(null)} />}
                           </div>
-                        </header>
+                        </ReviewCardHeader>
                         {isFileEditing ? (
                           <div data-testid={`inline-edit-host-${file.path}`}>
                             <InlineEditSlot

@@ -1,5 +1,7 @@
 import { WA_DIFF_CREATE_ANNOTATION_EVENT } from '../../types/slots';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   MessageSquare,
@@ -16,6 +18,49 @@ import {
   useReviewStore,
   type LineRangeSelectionDetail,
 } from './reviewStore';
+
+// Each card owns its thread. Keep its controls in the compact header while the
+// full-width composer participates in the normal layout above the patch.
+const ThreadHost = createContext<HTMLDivElement | null>(null);
+
+export function ReviewCardHeader(props: ComponentProps<'header'>) {
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  return (
+    <ThreadHost.Provider value={host}>
+      <header {...props} />
+      <div ref={setHost} />
+    </ThreadHost.Provider>
+  );
+}
+
+function InlineThread({ children, path }: { children: ReactNode; path: string }) {
+  const host = useContext(ThreadHost);
+  useLayoutEffect(() => {
+    host?.scrollIntoView?.({ block: 'nearest' });
+  }, [host]);
+
+  const panel = (
+    <div
+      role="region"
+      className="review-inline-thread"
+      aria-label={`批注 · ${path}`}
+      data-testid={`review-overlay-panel-${path}`}
+      onClick={event => event.stopPropagation()}
+      style={{
+        minWidth: 0,
+        maxHeight: 'min(540px, 70vh)',
+        overflow: 'auto',
+        overflowWrap: 'anywhere',
+        padding: 12,
+        background: 'var(--bg-surface)',
+        borderBottom: '1px solid var(--border-subtle)',
+      }}
+    >
+      {children}
+    </div>
+  );
+  return host ? createPortal(panel, host) : panel;
+}
 
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -259,30 +304,8 @@ export function ReviewOverlaySlot({
         {totalCount === 0 && <span>批注</span>}
       </button>
 
-      {/* Collapsible Floating AnnotationThread Panel (escapes card overflow:hidden via position:fixed) */}
       {isOverlayOpen && (
-        <div
-          role="dialog"
-          aria-label={`批注 · ${file.path}`}
-          data-testid={`review-overlay-panel-${file.path}`}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            position: 'fixed',
-            top: 54,
-            right: 16,
-            width: 430,
-            maxWidth: 'calc(100vw - 32px)',
-            maxHeight: 'calc(100vh - 76px)',
-            overflowY: 'auto',
-            zIndex: 45,
-            padding: 14,
-            borderRadius: 10,
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-strong)',
-            boxShadow:
-              '0 12px 32px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.1)',
-          }}
-        >
+        <InlineThread path={file.path}>
           <AnnotationThread
             file={file}
             scopeKey={scopeKey}
@@ -297,7 +320,7 @@ export function ReviewOverlaySlot({
             onClosePanel={closeOverlay}
             errorMessage={annotationsError}
           />
-        </div>
+        </InlineThread>
       )}
     </div>
   );

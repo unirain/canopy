@@ -108,7 +108,7 @@ export function NotesDrawer({
   // Close drawer cleanly on Escape key.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"], .review-inline-thread')) {
         e.preventDefault();
         onClose();
       }

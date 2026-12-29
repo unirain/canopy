@@ -8,7 +8,7 @@ import {
 import { zhCN } from '../../i18n/zhCN';
 import { patchUiPrefs, readUiPrefs, type UiPrefs } from '../../utils/uiPrefs';
 import { useDiffStore } from '../diff/diffStore';
-import { ReviewOverlaySlot } from '../review/ReviewOverlaySlot';
+import { ReviewCardHeader, ReviewOverlaySlot } from '../review/ReviewOverlaySlot';
 import { useReviewStore } from '../review/reviewStore';
 import { OnboardingEmptyState } from './OnboardingEmptyState';
 import './inbox.css';
@@ -494,7 +494,7 @@ export function AllDirtyAggregator({
                       else cardRefs.current.delete(key);
                     }} data-active-card={file === activeFile} onPointerDownCapture={() => setSelectedFileKey(key)}
                       data-testid={`all-dirty-file-card-${file.worktreeId}-${file.path}`}>
-                      <header>
+                      <ReviewCardHeader>
                         <div className="inbox-path" title={`${identity}\n${file.path}`}>
                           <span className="radar-ellipsis">{identity}</span>
                           <div><span className="radar-ellipsis">{dir}</span><strong className="radar-ellipsis">{base}</strong></div>
@@ -514,7 +514,7 @@ export function AllDirtyAggregator({
                           onClick={() => onSelectWorktree(resolveWorktreeSummary(group))}>
                           <ArrowUpRight size={15} />
                         </button>
-                      </header>
+                      </ReviewCardHeader>
                       {file.kind === 'text' ? (
                         <DiffRendererAdapter file={file} layout={layout} wordWrap={wordWrap} showWhitespace={showWhitespace}
                           collapseUnchanged={collapseUnchanged} hideFileHeader
