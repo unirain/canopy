@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "20261229T044744Z-bec221",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:47:44Z",
+  "seq": 1798519664378824000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "check",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "7dd7e29c37406adf63b0953eb25da9e49845d07b",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-check-7dd7e29c.md",
+    "note": "Both earlier safety fixes and all suites passed. Additional production WebKit probes found stale active Diff on nonlocal manual refresh and watcher overflow. Hold release pending supervised rework.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ],
+    "round": 6,
+    "blockers": [
+      "FR-010 / AC-009. radarStore.ts:134–198 and RadarSidebar.tsx:35–43,67,94–96 reuse the active Worktree on manual/overflow refresh when summary counts match. DiffWorkbench.tsx:324–359 keeps stale content marked 已审阅. Reload the active Diff and Viewed fingerprint on accepted rescans, preserve drafts and add independent same-count regressions for both paths."
+    ],
+    "affected_tasks": [
+      "TASK-002",
+      "TASK-003",
+      "TASK-007"
+    ]
+  }
+}
