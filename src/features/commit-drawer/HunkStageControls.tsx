@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertCircle, Check, ChevronDown, ChevronUp, Minus, Plus, X } from 'lucide-react';
+import { formatAppErrorSummary } from '../../i18n/zhCN';
+import { requestGitOp } from '../git-ops/gitActions';
+import { useReviewStore } from '../review/reviewStore';
 import type { AppError } from '../../types/ipc';
 import type { HunkStageControlsProps } from '../../types/slots';
 import {
@@ -14,7 +17,8 @@ export function HunkStageControls({
   file,
   hunk,
   onMutated,
-}: HunkStageControlsProps) {
+  blocked = false,
+}: HunkStageControlsProps & { blocked?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [linePickerOpen, setLinePickerOpen] = useState(false);
   const [selectedLineIndices, setSelectedLineIndices] = useState<number[]>([]);
@@ -31,15 +35,15 @@ export function HunkStageControls({
   );
 
   const disabledReason =
-    file.status === 'conflicted'
-      ? 'Resolve merge conflicts before staging hunks'
+    blocked || file.status === 'conflicted'
+      ? '请先解决文件冲突'
       : file.kind === 'submodule'
-        ? 'Submodules are read-only (BR-006)'
+        ? 'Submodule 为只读'
         : null;
 
   const hunkLabel = useMemo(() => {
-    const start = hunk.staged ? hunk.newStart : hunk.oldStart || hunk.newStart;
-    const count = hunk.staged ? hunk.newLines : hunk.newLines || hunk.oldLines;
+    const start = hunk.newLines ? hunk.newStart : hunk.oldStart;
+    const count = hunk.newLines || hunk.oldLines;
     const end = count > 0 ? start + count - 1 : start;
     return `Hunk #${hunk.index + 1} · L${start}${end > start ? `–${end}` : ''}`;
   }, [hunk]);
@@ -48,6 +52,7 @@ export function HunkStageControls({
     if (busy || disabledReason) return;
     setBusy(true);
     setLocalError(null);
+    useCommitStore.getState().clearError(file.worktreePath);
     try {
       const patch = buildHunkPatch(file, hunk);
       const command = hunk.staged ? 'unstage_hunk' : 'stage_hunk';
@@ -61,7 +66,7 @@ export function HunkStageControls({
     } catch (err) {
       const appErr = normalizeAppError(err);
       setLocalError(appErr);
-      setLastError(appErr, file.worktreePath);
+      setLastError(appErr, file.worktreePath, handleToggleWholeHunk);
     } finally {
       setBusy(false);
     }
@@ -79,6 +84,7 @@ export function HunkStageControls({
     if (busy || disabledReason || selectedLineIndices.length === 0) return;
     setBusy(true);
     setLocalError(null);
+    useCommitStore.getState().clearError(file.worktreePath);
     try {
       const patch = buildLineSelectionPatch(
         file,
@@ -97,90 +103,48 @@ export function HunkStageControls({
     } catch (err) {
       const appErr = normalizeAppError(err);
       setLocalError(appErr);
-      setLastError(appErr, file.worktreePath);
+      setLastError(appErr, file.worktreePath, handleApplySelectedLines);
     } finally {
       setBusy(false);
     }
   };
 
+  const annotate = () => {
+    const side = hunk.newLines ? 'new' : 'old';
+    const lines = hunk.lines.filter((line) => side === 'new' ? line.kind !== 'del' : line.kind !== 'add');
+    const startLine = side === 'new' ? hunk.newStart : hunk.oldStart;
+    useReviewStore.getState().openComposerForFile(file, 'uncommitted', {
+      side, startLine, endLine: startLine + Math.max(0, lines.length - 1),
+      snippetText: lines.map((line) => line.content).join('\n'),
+    });
+  };
+
   return (
-    <div
-      data-testid={`hunk-stage-controls-${hunk.index}`}
-      style={{
-        display: 'inline-flex',
-        flexDirection: 'column',
-        gap: 4,
-        maxWidth: '100%',
-      }}
-    >
-      <div
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '2px 6px',
-          borderRadius: 6,
-          background: hunk.staged ? 'var(--add-bg)' : 'var(--bg-surface-elevated)',
-          border: hunk.staged
-            ? '1px solid var(--add-fg)'
-            : '1px solid var(--border-subtle)',
-          fontSize: 11,
-        }}
-      >
-        <span
-          className="mono"
-          style={{
-            color: hunk.staged ? 'var(--add-fg)' : 'var(--text-secondary)',
-            fontWeight: 600,
-          }}
-          title={hunk.header}
-        >
-          {hunkLabel}
-        </span>
-
-        <span
-          className={`badge ${hunk.staged ? 'badge-add' : ''}`}
-          style={{ fontSize: 10, padding: '0px 5px' }}
-        >
-          {hunk.staged ? 'Staged' : 'Unstaged'}
-        </span>
-
-        <button
-          type="button"
-          className="btn"
-          data-testid={
-            hunk.staged
-              ? `unstage-hunk-btn-${hunk.index}`
-              : `stage-hunk-btn-${hunk.index}`
-          }
-          disabled={busy || Boolean(disabledReason)}
-          title={
-            disabledReason ??
-            (hunk.staged
-              ? `Unstage hunk #${hunk.index + 1}`
-              : `Stage hunk #${hunk.index + 1}`)
-          }
-          onClick={() => void handleToggleWholeHunk()}
-          style={{ padding: '1px 7px', fontSize: 11 }}
-        >
+    <div className="wb-hunk" data-testid={`hunk-stage-controls-${hunk.index}`}>
+      <div className="wb-row">
+        <span className="mono" title={hunk.header}>{hunkLabel}</span>
+        <button type="button" className="wb-button"
+          data-testid={`${hunk.staged ? 'unstage' : 'stage'}-hunk-btn-${hunk.index}`}
+          disabled={busy || !!disabledReason} title={disabledReason ?? hunk.header}
+          onClick={() => void handleToggleWholeHunk()}>
           {hunk.staged ? <Minus size={11} /> : <Plus size={11} />}
           {hunk.staged ? 'Unstage Hunk' : 'Stage Hunk'}
         </button>
-
         {changedLines.length > 1 && !disabledReason && (
-          <button
-            type="button"
-            className="btn"
-            data-testid={`toggle-line-stage-btn-${hunk.index}`}
-            aria-expanded={linePickerOpen}
-            disabled={busy}
-            onClick={() => setLinePickerOpen((open) => !open)}
-            style={{ padding: '1px 6px', fontSize: 11 }}
-            title="Select individual lines within this hunk"
-          >
-            Lines
-            {linePickerOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+          <button type="button" className="wb-button" data-testid={`toggle-line-stage-btn-${hunk.index}`}
+            aria-expanded={linePickerOpen} disabled={busy} onClick={() => setLinePickerOpen(!linePickerOpen)}
+            title="选择要暂存的行">
+            选行 {linePickerOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
           </button>
+        )}
+        <button className="wb-button" data-testid={`annotate-hunk-${hunk.index}`} onClick={annotate}>+ 批注</button>
+        {!hunk.staged && file.status !== 'untracked' && !disabledReason && (
+          <button className="wb-button wb-discard" data-testid={`discard-hunk-${hunk.index}`} disabled={busy}
+            onClick={() => requestGitOp({
+              type: 'discard_tracked_hunk', worktreePath: file.worktreePath, repoName: file.repoName,
+              filePath: file.path, hunkHeader: hunk.header, patch: buildHunkPatch(file, hunk),
+              hasStagedHunks: file.staged,
+            })}>放弃此 Hunk…</button>
         )}
       </div>
 
@@ -196,7 +160,7 @@ export function HunkStageControls({
             background: 'var(--bg-surface)',
             border: '1px solid var(--border-strong)',
             boxShadow: '0 4px 14px rgba(0, 0, 0, 0.12)',
-            minWidth: 320,
+            minWidth: 0,
             maxWidth: 560,
           }}
         >
@@ -211,7 +175,7 @@ export function HunkStageControls({
             }}
           >
             <span>
-              Select lines to {hunk.staged ? 'unstage' : 'stage'} ({selectedLineIndices.length}/
+              选择要 {hunk.staged ? 'Unstage' : 'Stage'} 的行 ({selectedLineIndices.length}/
               {changedLines.length})
             </span>
             <div style={{ display: 'inline-flex', gap: 4 }}>
@@ -223,7 +187,7 @@ export function HunkStageControls({
                   setSelectedLineIndices(changedLines.map((item) => item.index))
                 }
               >
-                All
+                全选
               </button>
               <button
                 type="button"
@@ -231,7 +195,7 @@ export function HunkStageControls({
                 style={{ padding: '1px 6px', fontSize: 10.5 }}
                 onClick={() => setSelectedLineIndices([])}
               >
-                Clear
+                清空
               </button>
             </div>
           </div>
@@ -311,7 +275,7 @@ export function HunkStageControls({
               style={{ padding: '3px 8px', fontSize: 11 }}
               onClick={() => setLinePickerOpen(false)}
             >
-              Cancel
+              取消
             </button>
             <button
               type="button"
@@ -322,8 +286,7 @@ export function HunkStageControls({
               style={{ padding: '3px 9px', fontSize: 11 }}
             >
               <Check size={11} />
-              {hunk.staged ? 'Unstage' : 'Stage'} {selectedLineIndices.length} Line
-              {selectedLineIndices.length === 1 ? '' : 's'}
+              {hunk.staged ? 'Unstage' : 'Stage'} {selectedLineIndices.length} 行
             </button>
           </div>
         </div>
@@ -346,12 +309,12 @@ export function HunkStageControls({
         >
           <AlertCircle size={12} style={{ flexShrink: 0 }} />
           <span>
-            {localError.message}
+            {formatAppErrorSummary(localError)}
             {localError.lockPath ? ` (${localError.lockPath})` : ''}
           </span>
           <button
             type="button"
-            aria-label="Dismiss hunk staging error"
+            aria-label="关闭暂存错误提示"
             onClick={() => setLocalError(null)}
             style={{
               border: 'none',

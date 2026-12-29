@@ -19,6 +19,7 @@ Object.assign(globalThis, {
   window: activeWin,
   document: activeWin.document,
   navigator: activeWin.navigator,
+  localStorage: activeWin.localStorage,
   HTMLElement: activeWin.HTMLElement,
   HTMLInputElement: activeWin.HTMLInputElement,
   HTMLTextAreaElement: activeWin.HTMLTextAreaElement,
@@ -314,6 +315,10 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
       expect(view.getByTestId('diff-file-card-src/diff/alpha.ts')).toBeTruthy();
     });
 
+    const topbar = view.getByTestId('workbench-topbar');
+    expect(topbar.querySelectorAll('[data-anchor]')).toHaveLength(5);
+    expect(view.queryByTestId('scope-btn-branch-base')).toBeNull();
+    fireEvent.click(view.getByTestId('scope-dropdown'));
     // Switch to Branch vs Base
     fireEvent.click(view.getByTestId('scope-btn-branch-base'));
     expect(scopes.at(-1)).toEqual({ kind: 'branch_base', baseRef: 'main' });
@@ -334,6 +339,7 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     expect(scopes.at(-1)).toEqual({ kind: 'branch_base', baseRef: 'develop' });
 
     // Switch to Commits (single + range)
+    fireEvent.click(view.getByTestId('scope-dropdown'));
     fireEvent.click(view.getByTestId('scope-btn-commits'));
     expect(scopes.at(-1)).toEqual({ kind: 'commit', sha: 'a1b2c3d' });
 
@@ -356,6 +362,7 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     });
 
     // Switch to Compare Refs
+    fireEvent.click(view.getByTestId('scope-dropdown'));
     fireEvent.click(view.getByTestId('scope-btn-refs'));
     expect(scopes.at(-1)).toEqual({ kind: 'refs', refA: 'main', refB: 'HEAD' });
 
@@ -376,6 +383,7 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
 
     // Mode tabs (Graph & Files)
     fireEvent.click(view.getByTestId('mode-tab-graph'));
+    fireEvent.click(view.getByTestId('scope-dropdown'));
     fireEvent.click(view.getByTestId('mode-tab-files'));
     expect(modes).toEqual(['graph', 'files']);
   });
@@ -412,6 +420,7 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     expect(firstRenderer.getAttribute('data-collapse-unchanged')).toBe('true');
     expect(firstRenderer.getAttribute('data-show-whitespace')).toBe('false');
 
+    fireEvent.click(view.getByTestId('view-options-btn'));
     // Toggle Unified, Collapse Unchanged, Whitespace, Wrap
     fireEvent.click(view.getByTestId('layout-btn-unified'));
     fireEvent.click(view.getByTestId('toggle-collapse-unchanged'));
@@ -428,6 +437,13 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     fireEvent.click(view.getByTestId('viewmode-btn-single'));
     expect(view.queryByTestId('diff-file-card-src/a.ts')).toBeTruthy();
     expect(view.queryByTestId('diff-file-card-src/b.ts')).toBeNull();
+
+    const prefs = JSON.parse(localStorage.getItem('wa-diff:ui-prefs:v2') ?? '{}');
+    expect(prefs).toMatchObject({
+      layout: 'unified', viewMode: 'single', collapseUnchanged: false, showWhitespace: true, wordWrap: false,
+    });
+    fireEvent.keyDown(window, {key: 'Escape'});
+    expect(view.queryByTestId('toggle-word-wrap')).toBeNull();
 
     // Verify file tree search & viewed/stale markers
     expect(view.getByTestId('tree-file-src/a.ts').getAttribute('data-viewed-status')).toBe('viewed');
@@ -534,7 +550,7 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     fireEvent.click(view.getByTestId('file-edit-btn-src/slot_target.ts'));
     expect(view.getByTestId('inline-edit-host-src/slot_target.ts')).toBeTruthy();
     expect(view.getByTestId('inline-edit-stub')).toBeTruthy();
-    fireEvent.click(view.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(view.getByRole('button', { name: '取消' }));
     expect(view.queryByTestId('inline-edit-stub')).toBeNull();
   });
 
@@ -628,17 +644,17 @@ describe('FallbackCards variants (FR-007, BR-006)', () => {
       {
         kind: 'large',
         extra: { byteSize: 2_600_000, insertions: 11_000, lineCount: 11_000 },
-        expectedText: /Large diff withheld/i,
+        expectedText: /大文件 Diff 已折叠/i,
       },
       {
         kind: 'minified',
         extra: { byteSize: 64_000 },
-        expectedText: /Minified file detected/i,
+        expectedText: /检测到压缩文件/i,
       },
       {
         kind: 'binary',
         extra: { byteSize: 16_384 },
-        expectedText: /Binary file changed/i,
+        expectedText: /二进制文件已改动/i,
       },
       {
         kind: 'image',
@@ -647,7 +663,7 @@ describe('FallbackCards variants (FR-007, BR-006)', () => {
           byteSize: 8_192,
           newContent: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
         },
-        expectedText: /Image asset/i,
+        expectedText: /图片资源/i,
       },
       {
         kind: 'symlink',
@@ -661,7 +677,7 @@ describe('FallbackCards variants (FR-007, BR-006)', () => {
       {
         kind: 'lfs',
         extra: { path: 'models/weights.bin', byteSize: 132 },
-        expectedText: /Git LFS pointer object/i,
+        expectedText: /Git LFS 指针/i,
       },
       {
         kind: 'submodule',
@@ -707,7 +723,7 @@ describe('FallbackCards variants (FR-007, BR-006)', () => {
       }
       if (c.kind === 'submodule') {
         expect(view.getByTestId('fallback-submodule-status')).toBeTruthy();
-        expect(view.getByText(/BR-006 Read-only/i)).toBeTruthy();
+        expect(view.getByText(/Submodule 只读/i)).toBeTruthy();
         fireEvent.click(view.getByTestId('fallback-open-editor'));
       }
 
@@ -717,4 +733,57 @@ describe('FallbackCards variants (FR-007, BR-006)', () => {
     expect(onLoadAnyway).toHaveBeenCalledTimes(2);
     expect(onOpenExternal).toHaveBeenCalledTimes(2);
   });
+});
+
+it('exposes collapsed Commit in one click, auto-expands and strips comments for a ready Revert', async () => {
+  const worktree = makeWorktree();
+  const props = {
+    mode: 'diff' as const, worktree, scope: {kind:'uncommitted' as const},
+    onScopeChange: () => {}, onModeChange: () => {}, onRequestRefresh: () => {},
+  };
+  mockInvokeImpl = async (cmd) => cmd === 'get_worktree_diff'
+    ? makeBundle([makeTextFile('test.ts', { staged: true })]) : [];
+  const { useCommitStore } = await import('../commit-drawer/commitStore');
+  useCommitStore.getState().reset();
+  useDiffStore.getState().setFileTreeCollapsed(true);
+  const view = render(<DiffWorkbench {...props} />);
+  await view.findByTestId('diff-file-card-test.ts');
+  expect(view.getByTestId('expand-file-tree').textContent).toContain('已暂存 1');
+  expect(view.queryByTestId('embedded-commit-box')).toBeNull();
+  fireEvent.click(view.getByTestId('expand-file-tree'));
+  expect(view.getByTestId('diff-file-tree').contains(view.getByTestId('embedded-commit-box'))).toBe(true);
+  fireEvent.click(view.getByTestId('view-options-btn'));
+  fireEvent.click(view.getByTestId('toggle-file-tree'));
+  expect(view.queryByTestId('embedded-commit-box')).toBeNull();
+  view.rerender(<DiffWorkbench {...props} worktree={{ ...worktree, conflictState: {
+    kind: 'revert', readyToComplete: true, canAbort: true, conflictedFiles: [],
+    preparedMessage: '# Revert\n撤销提交\n\n保留正文\n# 冲突\n# src/main.ts',
+  }}} />);
+  expect((view.getByTestId('commit-summary-input') as HTMLInputElement).value).toBe('撤销提交');
+  expect((view.getByTestId('commit-description-input') as HTMLTextAreaElement).value).toBe('保留正文');
+  expect(view.getByTestId('commit-submit-btn').textContent).toContain('完成 Revert Commit');
+});
+
+it('refreshes staged counts after writes and honors invalidation while the Worktree is unchanged', async () => {
+  const worktree = makeWorktree({stagedCount:0});
+  const onRequestRefresh = mock(() => undefined);
+  let staged = false;
+  let fetches = 0;
+  mockInvokeImpl = async (cmd) => {
+    if (cmd === 'get_worktree_diff') {
+      fetches += 1;
+      return makeBundle([makeTextFile('change.ts', { staged, unstaged: !staged })]);
+    }
+    if (cmd === 'stage_files') staged = true;
+    return [];
+  };
+  const view = render(<DiffWorkbench mode="diff" worktree={worktree} scope={{kind:'uncommitted'}}
+    onScopeChange={() => {}} onModeChange={() => {}} onRequestRefresh={onRequestRefresh} />);
+  fireEvent.click(await view.findByTestId('stage-file-change.ts'));
+  await waitFor(() => expect(view.getByTestId('staged-file-count').textContent).toBe('已暂存 1 个文件'));
+  expect(view.getByTestId('unstage-file-change.ts')).toBeTruthy();
+  expect(onRequestRefresh).toHaveBeenCalledTimes(1);
+  const previous = fetches;
+  useDiffStore.getState().invalidateRepoCache();
+  await waitFor(() => expect(fetches).toBeGreaterThan(previous));
 });

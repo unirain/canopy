@@ -32,6 +32,7 @@ export function StashPanel({
 }: StashPanelProps) {
   const [stashes, setStashes] = useState<StashEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const blocked = worktree.conflictState.conflictedFiles.length > 0;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [includeUntracked, setIncludeUntracked] = useState(true);
@@ -68,7 +69,7 @@ export function StashPanel({
       setMessage('');
       await loadStashes();
       onMutated();
-      onNotice('Saved working-tree changes to Stash');
+      onNotice('已将改动保存到 Stash');
     };
     try {
       await run();
@@ -92,8 +93,8 @@ export function StashPanel({
       onMutated();
       onNotice(
         mode === 'apply'
-          ? `Applied ${entry.refName}`
-          : `Popped ${entry.refName}`
+          ? `已应用 ${entry.refName}`
+          : `已取出 ${entry.refName}`
       );
     };
     try {
@@ -120,7 +121,7 @@ export function StashPanel({
         });
         await loadStashes();
         onMutated();
-        onNotice(`Dropped ${entry.refName}`);
+        onNotice(`已删除 ${entry.refName}`);
       } finally {
         setBusy(false);
       }
@@ -154,7 +155,7 @@ export function StashPanel({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
           <Archive size={14} style={{ color: 'var(--accent)' }} />
-          <strong style={{ fontSize: 12.5 }}>Stashes</strong>
+          <strong style={{ fontSize: 12.5 }} >Stash 暂存管理</strong>
           <span className="badge mono" style={{ fontSize: 10.5 }}>
             {stashes.length}
           </span>
@@ -163,7 +164,7 @@ export function StashPanel({
           <button
             type="button"
             className="btn"
-            aria-label="Refresh stashes"
+            aria-label="刷新 Stash"
             disabled={loading || busy}
             onClick={() => void loadStashes()}
             style={{ padding: '2px 6px' }}
@@ -173,7 +174,7 @@ export function StashPanel({
           <button
             type="button"
             className="btn"
-            aria-label="Close Stash panel"
+            aria-label="关闭 Stash 管理"
             onClick={onClose}
             style={{ padding: '2px 6px' }}
           >
@@ -182,7 +183,7 @@ export function StashPanel({
         </div>
       </div>
 
-      {/* Save Stash Form */}
+      {/* 保存 Stash Form */}
       <form
         onSubmit={(e) => void handleSave(e)}
         style={{
@@ -198,7 +199,7 @@ export function StashPanel({
           <input
             type="text"
             data-testid="stash-message-input"
-            placeholder="Optional stash message…"
+            placeholder="Stash 说明（可选）"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             onInput={(e) => setMessage(e.currentTarget.value)}
@@ -216,11 +217,11 @@ export function StashPanel({
             type="submit"
             className="btn btn-primary"
             data-testid="stash-save-btn"
-            disabled={busy}
+            disabled={busy || blocked}
             style={{ padding: '5px 10px', fontSize: 11.5 }}
           >
             <Plus size={12} />
-            Save Stash
+            保存 Stash
           </button>
         </div>
         <label
@@ -240,7 +241,7 @@ export function StashPanel({
             onChange={(e) => setIncludeUntracked(e.target.checked)}
           />
           <span>
-            Include untracked files (<code className="mono">-u</code>)
+            包含未跟踪文件 (<code className="mono">-u</code>)
           </span>
         </label>
       </form>
@@ -249,14 +250,14 @@ export function StashPanel({
       <div style={{ overflowY: 'auto', flex: 1 }}>
         {loading && stashes.length === 0 ? (
           <div style={{ padding: 14, fontSize: 12, color: 'var(--text-muted)' }}>
-            Loading stash entries…
+            正在加载 Stash…
           </div>
         ) : stashes.length === 0 ? (
           <div
             data-testid="stash-empty-state"
             style={{ padding: 16, fontSize: 12, color: 'var(--text-muted)' }}
           >
-            No stashes saved for this repository.
+            此仓库没有 Stash
           </div>
         ) : (
           stashes.map((entry) => (
@@ -309,34 +310,34 @@ export function StashPanel({
                   type="button"
                   className="btn"
                   data-testid={`stash-apply-${entry.index}`}
-                  disabled={busy}
+                  disabled={busy || blocked}
                   onClick={() => void handleApplyOrPop(entry, 'apply')}
                   style={{ padding: '2px 8px', fontSize: 11 }}
                 >
                   <ArrowDownToLine size={11} />
-                  Apply
+                  应用
                 </button>
                 <button
                   type="button"
                   className="btn"
                   data-testid={`stash-pop-${entry.index}`}
-                  disabled={busy}
+                  disabled={busy || blocked}
                   onClick={() => void handleApplyOrPop(entry, 'pop')}
                   style={{ padding: '2px 8px', fontSize: 11 }}
                 >
                   <PackageOpen size={11} />
-                  Pop
+                  取出
                 </button>
                 <button
                   type="button"
                   className="btn"
                   data-testid={`stash-drop-${entry.index}`}
-                  disabled={busy}
+                  disabled={busy || blocked}
                   onClick={() => handleRequestDrop(entry)}
                   style={{ padding: '2px 8px', fontSize: 11, color: 'var(--danger-fg)' }}
                 >
                   <Trash2 size={11} />
-                  Drop
+                  删除
                 </button>
               </div>
             </div>

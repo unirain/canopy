@@ -54,6 +54,25 @@ const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
 let prevTauriInternals: unknown;
 
 const { GitOpsOverlays } = await import('./GitOpsOverlays');
+const { WorkbenchTopbar } = await import('../diff/ScopeBar');
+const { DiffWorkbench } = await import('../diff/DiffWorkbench');
+const { useDiffStore } = await import('../diff/diffStore');
+function GitWorkbench({worktree, onMutated, onOpenCommitDrawer, diff = false}: {
+  worktree: WorktreeSummary;
+  onMutated: () => void;
+  onOpenCommitDrawer: () => void;
+  diff?: boolean;
+}) {
+  const props = {
+    worktree, mode: 'diff' as const, scope: {kind: 'uncommitted' as const},
+    onScopeChange: () => {}, onModeChange: () => {}, onRequestRefresh: onMutated,
+  };
+  return <>
+    <WorkbenchTopbar {...props} onSelectWorktree={() => {}} onToggleNotes={() => {}} openNoteCount={0} />
+    {diff && <DiffWorkbench {...props} hideInternalTopbar />}
+    <GitOpsOverlays worktree={worktree} onMutated={onMutated} onOpenCommitDrawer={onOpenCommitDrawer} />
+  </>;
+}
 const { ExternalOpenMenu } = await import('./ExternalOpenMenu');
 const { CommitDrawer } = await import('../commit-drawer/CommitDrawer');
 const { useCommitStore } = await import('../commit-drawer/commitStore');
@@ -169,6 +188,7 @@ function makeBundle(files: DiffFileEntry[]): DiffBundle {
 
 beforeEach(() => {
   useCommitStore.getState().reset();
+  useDiffStore.getState().reset();
   useRadarStore.getState().reset();
   invokeSpy.mockClear();
 
@@ -222,7 +242,7 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
 
     const onMutated = mock(() => undefined);
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench diff
         worktree={makeWorktree()}
         onMutated={onMutated}
         onOpenCommitDrawer={() => undefined}
@@ -230,7 +250,7 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     );
 
     // Open Discard panel -> pick partially-staged tracked file -> verify staged-intact notice
-    fireEvent.click(view.getByTestId('git-op-discard-btn'));
+    fireEvent.click(await view.findByTestId('file-menu-src/ops.rs'));
     await waitFor(() =>
       expect(view.getByTestId('discard-item-btn-src/ops.rs')).toBeTruthy()
     );
@@ -239,7 +259,7 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     const modal = view.getByTestId('confirm-modal');
     expect(modal.getAttribute('data-confirm-tier')).toBe('normal');
     expect(view.getByTestId('confirm-partial-staged-notice').textContent).toContain(
-      'Already-staged index hunks remain intact'
+      '已暂存的 Hunk 会保留'
     );
 
     // Canceling does NOT invoke discard_tracked_file
@@ -248,7 +268,7 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     expect(calls.filter((c) => c.cmd === 'discard_tracked_file')).toHaveLength(0);
 
     // Confirming invokes discard_tracked_file
-    fireEvent.click(view.getByTestId('git-op-discard-btn'));
+    fireEvent.click(await view.findByTestId('file-menu-src/ops.rs'));
     await waitFor(() =>
       expect(view.getByTestId('discard-item-btn-src/ops.rs')).toBeTruthy()
     );
@@ -264,14 +284,14 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     });
 
     // Untracked file -> displays macOS Trash BR-003 notice -> confirms -> discard_untracked_path
-    fireEvent.click(view.getByTestId('git-op-discard-btn'));
+    fireEvent.click(await view.findByTestId('file-menu-scratch-note.txt'));
     await waitFor(() =>
       expect(view.getByTestId('discard-item-btn-scratch-note.txt')).toBeTruthy()
     );
     fireEvent.click(view.getByTestId('discard-item-btn-scratch-note.txt'));
 
     expect(view.getByTestId('confirm-macos-trash-notice').textContent).toContain(
-      'Move to macOS Trash (BR-003)'
+      'macOS 废纸篓中恢复'
     );
     fireEvent.click(view.getByTestId('confirm-modal-submit'));
 
@@ -299,13 +319,14 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     };
 
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={makeWorktree({ branch: 'feat/rewrite', ahead: 3, behind: 2 })}
         onMutated={() => undefined}
         onOpenCommitDrawer={() => undefined}
       />
     );
 
+    fireEvent.click(view.getByTestId('sync-dropdown'));
     fireEvent.click(view.getByTestId('git-op-force-push-lease'));
 
     const modal = view.getByTestId('confirm-modal');
@@ -314,9 +335,10 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
       'origin/feat/rewrite'
     );
     expect(view.getByTestId('strong-confirm-impact').textContent).toContain(
-      'Bare --force prohibited (BR-002)'
+      '--force-with-lease'
     );
 
+    expect(modal.textContent).not.toMatch(/--force(?!-with-lease)/);
     const submitBtn = view.getByTestId('confirm-modal-submit') as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
 
@@ -352,7 +374,7 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     };
 
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={makeWorktree()}
         onMutated={() => undefined}
         onOpenCommitDrawer={() => undefined}
@@ -360,9 +382,13 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     );
 
     // Revert Commit flow
-    fireEvent.click(view.getByTestId('git-op-revert-btn'));
-    typeIntoField(view.getByTestId('revert-sha-input'), 'deadbeef');
-    fireEvent.click(view.getByTestId('revert-sha-submit'));
+    expect(view.queryByTestId('revert-sha-input')).toBeNull();
+    fireEvent(window, new window.CustomEvent('wa-diff:git-op', {detail: {
+      type: 'revert_commit', worktreePath: '/tmp/repo-01', repoName: 'wa-diff', sha: 'deadbeef', subject: '撤销功能',
+    }}));
+    expect(view.getByTestId('confirm-modal').textContent).toContain('deadbeef');
+    expect(view.getByTestId('confirm-modal').textContent).toContain('撤销功能');
+    expect(invoked.some((c) => c.cmd === 'revert_commit')).toBe(false);
     expect(view.getByTestId('confirm-modal').getAttribute('data-confirm-kind')).toBe(
       'revert_commit'
     );
@@ -371,7 +397,11 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
       expect(invoked.some((c) => c.cmd === 'revert_commit')).toBe(true)
     );
 
+    expect(invoked.find((c) => c.cmd === 'revert_commit')?.args).toEqual({
+      sha: 'deadbeef', worktreePath: '/tmp/repo-01',
+    });
     // Stash panel flow: save, apply, pop, confirmed drop
+    fireEvent.click(view.getByTestId('sync-dropdown'));
     fireEvent.click(view.getByTestId('git-op-stashes-btn'));
     await waitFor(() => expect(view.getByTestId('stash-row-0')).toBeTruthy());
 
@@ -491,7 +521,7 @@ describe('BranchWorktreeControls & DIRTY_WORKTREE_BLOCKED escalation (FR-018, BR
     };
 
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={mainWt}
         onMutated={() => undefined}
         onOpenCommitDrawer={() => undefined}
@@ -533,10 +563,10 @@ describe('BranchWorktreeControls & DIRTY_WORKTREE_BLOCKED escalation (FR-018, BR
       )
     );
     const countsText = view.getByTestId('dirty-worktree-summary-counts').textContent ?? '';
-    expect(countsText).toContain('2 uncommitted files');
-    expect(countsText).toContain('1 untracked file');
-    expect(countsText).toContain('1 unpushed commit');
-    expect(countsText).toContain('2 unmerged commits');
+    expect(countsText).toContain('2 个未提交文件');
+    expect(countsText).toContain('1 个未跟踪文件');
+    expect(countsText).toContain('1 个未推送提交');
+    expect(countsText).toContain('2 个未合并提交');
 
     const strongSubmit = view.getByTestId('confirm-modal-submit') as HTMLButtonElement;
     expect(strongSubmit.disabled).toBe(true);
@@ -589,7 +619,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
 
     const onOpenCommitDrawer = mock(() => undefined);
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={mergeConflictedWt}
         onMutated={() => undefined}
         onOpenCommitDrawer={onOpenCommitDrawer}
@@ -597,6 +627,8 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
     );
 
     expect(view.getByTestId('conflict-banner')).toBeTruthy();
+    expect(view.getByTestId('conflict-banner').style.position).not.toBe('fixed');
+    expect(view.queryByTestId('git-ops-toolbar')).toBeNull();
     expect(view.getByTestId('conflict-file-chip-src/shared.rs')).toBeTruthy();
     const abortBtn = view.getByTestId('conflict-abort-btn') as HTMLButtonElement;
     expect(abortBtn.disabled).toBe(false);
@@ -620,7 +652,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
     });
 
     view.rerender(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={readyMergeWt}
         onMutated={() => undefined}
         onOpenCommitDrawer={onOpenCommitDrawer}
@@ -628,7 +660,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
     );
 
     expect(view.getByTestId('conflict-banner-title').textContent).toContain(
-      'Ready to Complete Merge'
+      '可以完成 Merge'
     );
     fireEvent.click(view.getByTestId('conflict-complete-btn'));
     expect(onOpenCommitDrawer).toHaveBeenCalledTimes(1);
@@ -654,7 +686,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
       (drawerView.getByTestId('commit-amend-checkbox') as HTMLInputElement).disabled
     ).toBe(true);
     expect(drawerView.getByTestId('commit-submit-btn').textContent).toContain(
-      'Complete Merge'
+      '完成 Merge'
     );
     expect(
       (drawerView.getByTestId('commit-submit-btn') as HTMLButtonElement).disabled
@@ -678,7 +710,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
     });
 
     view.rerender(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={stashConflictedWt}
         onMutated={() => undefined}
         onOpenCommitDrawer={onOpenCommitDrawer}
@@ -687,7 +719,7 @@ describe('ConflictBanner & CommitDrawer MERGE_MSG completion vs Stash conflict (
 
     expect(view.getByTestId('stash-abort-disabled-badge')).toBeTruthy();
     expect(view.getByTestId('stash-conflict-guidance').textContent).toContain(
-      'popped stash entry preserved'
+      'Stash 冲突无法中止'
     );
     const stashAbortBtn = view.getByTestId('conflict-abort-btn') as HTMLButtonElement;
     expect(stashAbortBtn.disabled).toBe(true);
@@ -805,7 +837,7 @@ describe('ExternalOpenMenu & FR-020/OBS-003 diagnostic hint banners', () => {
     };
 
     const view = render(
-      <GitOpsOverlays
+      <GitWorkbench
         worktree={makeWorktree()}
         onMutated={() => undefined}
         onOpenCommitDrawer={() => undefined}
@@ -813,6 +845,7 @@ describe('ExternalOpenMenu & FR-020/OBS-003 diagnostic hint banners', () => {
     );
 
     // 1. pre-push HOOK_REJECTED
+    fireEvent.click(view.getByTestId('sync-dropdown'));
     fireEvent.click(view.getByTestId('git-op-push'));
     await waitFor(() =>
       expect(view.getByTestId('git-op-hook-rejected-panel')).toBeTruthy()
@@ -822,14 +855,15 @@ describe('ExternalOpenMenu & FR-020/OBS-003 diagnostic hint banners', () => {
     );
 
     // 2. AUTH_REQUIRED with OBS-003 EnvResolver hints + Retry
+    fireEvent.click(view.getByTestId('sync-dropdown'));
     fireEvent.click(view.getByTestId('git-op-fetch'));
     await waitFor(() =>
       expect(view.getByTestId('git-op-auth-required-panel')).toBeTruthy()
     );
     expect(view.getByTestId('auth-env-hints').textContent).toContain(
-      'SSH_AUTH_SOCK: Missing'
+      'SSH_AUTH_SOCK 未设置'
     );
-    expect(view.getByTestId('auth-env-hints').textContent).toContain('PATH: OK');
+    expect(view.getByTestId('auth-env-hints').textContent).toContain('PATH 已设置');
 
     fireEvent.click(view.getByTestId('git-op-auth-retry-btn'));
     await waitFor(() => expect(fetchAttempt).toBe(2));
@@ -838,6 +872,7 @@ describe('ExternalOpenMenu & FR-020/OBS-003 diagnostic hint banners', () => {
     );
 
     // 3. INDEX_LOCKED with exact lockPath + Retry
+    fireEvent.click(view.getByTestId('sync-dropdown'));
     fireEvent.click(view.getByTestId('git-op-pull'));
     await waitFor(() =>
       expect(view.getByTestId('git-op-index-locked-panel')).toBeTruthy()
@@ -852,4 +887,80 @@ describe('ExternalOpenMenu & FR-020/OBS-003 diagnostic hint banners', () => {
       expect(view.queryByTestId('git-op-index-locked-panel')).toBeNull()
     );
   });
+});
+
+it('queries only the active Worktree lazily, shows sync priority and exits Files mode', async () => {
+  const selected: string[] = [];
+  const requests: string[] = [];
+  mockInvokeImpl = async (cmd, args) => {
+    if (cmd === 'list_stashes') { requests.push(String(args?.worktreePath)); return [{ index: 0 }, { index: 1 }]; }
+    return [];
+  };
+  const top = (worktree: WorktreeSummary, mode: 'diff' | 'graph' | 'files' = 'diff') =>
+    <WorkbenchTopbar {...{worktree, mode}} scope={{ kind: 'uncommitted' }} onScopeChange={() => {}}
+      onRequestRefresh={() => {}} onSelectWorktree={() => {}} onModeChange={(m) => selected.push(m)}
+      onToggleNotes={() => {}} openNoteCount={3} />;
+  const view = render(top(makeWorktree()));
+  expect(view.getByTestId('sync-primary').textContent).toBe('↑ Push 2');
+  expect(requests).toHaveLength(0);
+  view.rerender(top(makeWorktree({ ahead: 0, behind: 4 })));
+  expect(view.getByTestId('sync-primary').textContent).toBe('↓ Pull 4');
+  view.rerender(top(makeWorktree({ ahead: 0, behind: 0, path: '/tmp/linked' })));
+  expect(view.getByTestId('sync-primary').textContent).toBe('Fetch');
+  expect(requests).toHaveLength(0);
+  fireEvent.click(view.getByTestId('sync-dropdown'));
+  await waitFor(() => expect(view.getByTestId('git-op-stashes-btn').textContent).toContain('2'));
+  expect(requests).toEqual(['/tmp/linked']);
+  expect(view.getByTestId('git-op-force-push-lease').previousElementSibling?.tagName).toBe('HR');
+  const exposed = [...document.querySelectorAll('[title],[aria-label]')].map((node) =>
+    [node.getAttribute('title'), node.getAttribute('aria-label')].join(' ')).join(' ');
+  expect(exposed + document.body.textContent).not.toMatch(/\b(?:FR|BR|DR|IR|SEC|NFR|OBS|AC|DEC)-\d{3}|scope:\s*uncommitted|--force(?!-with-lease)/);
+  view.rerender(top(makeWorktree(), 'files'));
+  expect(view.queryByTestId('scope-dropdown')).toBeNull();
+  fireEvent.click(view.getByTestId('files-exit'));
+  fireEvent.click(view.getByTestId('mode-tab-graph'));
+  expect(selected).toEqual(['diff', 'graph']);
+  view.rerender(top(makeWorktree({ conflictState: {
+    kind: 'revert', conflictedFiles: ['a.ts'], canAbort: true, readyToComplete: false,
+  }}), 'graph'));
+  expect((view.getByTestId('sync-primary') as HTMLButtonElement).disabled).toBe(true);
+  expect(view.getByTestId('sync-primary').title).toContain('解决文件冲突');
+  expect(view.queryByTestId('view-options-btn')).toBeNull();
+  expect(view.queryByTestId('scope-dropdown')).toBeNull();
+});
+
+it('discards a single unstaged Hunk and only offers Trash for backend-proven untracked directories', async () => {
+  const tracked = makeDiffFile('src/partial.ts', {
+    staged: true, unstaged: true,
+    hunks: [{ index: 0, header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1,
+      staged: false, lines: [{kind:'del', oldLine:1, content:'before'}, {kind:'add', newLine:1, content:'after'}] }],
+  });
+  const files = [tracked, ...['mixed/new.ts', 'scratch/child/new.ts'].map((path) =>
+    makeDiffFile(path, { status: 'untracked', hunks: [] }))];
+  const calls: {cmd: string; args?: Record<string,unknown>}[] = [];
+  mockInvokeImpl = async (cmd, args) => {
+    if (cmd === 'get_worktree_diff') return {...makeBundle(files), untrackedDirs: ['scratch','scratch/child']};
+    if (cmd.startsWith('discard_')) calls.push({cmd,args});
+    return [];
+  };
+  const onMutated = mock(() => undefined);
+  const view = render(<GitWorkbench diff worktree={makeWorktree()} onMutated={onMutated} onOpenCommitDrawer={() => {}} />);
+  await view.findByTestId('tree-dir-mixed');
+  expect(view.queryByTestId('directory-menu-mixed')).toBeNull();
+  expect(view.getByTestId('directory-menu-scratch/child')).toBeTruthy();
+  fireEvent.click(view.getByTestId('directory-menu-scratch'));
+  fireEvent.click(view.getByTestId('discard-directory-scratch'));
+  expect(view.getByTestId('confirm-modal').textContent).toContain('目录及其全部内容');
+  expect(calls).toHaveLength(0);
+  fireEvent.click(view.getByTestId('confirm-modal-submit'));
+  await waitFor(() => expect(onMutated).toHaveBeenCalledTimes(1));
+  expect(calls[0]).toEqual({cmd:'discard_untracked_path', args:{worktreePath:'/tmp/repo-01', relPath:'scratch'}});
+  fireEvent.click(view.getByTestId('discard-hunk-0'));
+  expect(view.getByTestId('confirm-partial-staged-notice').textContent).toContain('已暂存的 Hunk 会保留');
+  expect(calls).toHaveLength(1);
+  fireEvent.click(view.getByTestId('confirm-modal-submit'));
+  await waitFor(() => expect(onMutated).toHaveBeenCalledTimes(2));
+  expect(calls[1].cmd).toBe('discard_tracked_hunk');
+  expect(calls[1].args?.worktreePath).toBe('/tmp/repo-01');
+  expect(calls[1].args?.patch).toContain('@@ -1,1 +1,1 @@\n-before\n+after\n');
 });

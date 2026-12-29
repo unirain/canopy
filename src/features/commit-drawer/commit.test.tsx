@@ -52,7 +52,9 @@ const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
 
 let prevTauriInternals: unknown;
 
-const { CommitDrawer } = await import('./CommitDrawer');
+const { EmbeddedCommitBox } = await import('./CommitDrawer');
+const { DiffWorkbench } = await import('../diff/DiffWorkbench');
+const { useDiffStore } = await import('../diff/diffStore');
 const { HunkStageControls } = await import('./HunkStageControls');
 const { DiagnosticsDrawer } = await import('../diagnostics/DiagnosticsDrawer');
 const {
@@ -250,6 +252,7 @@ function makeDiagnosticsSnapshot(
 
 beforeEach(() => {
   useCommitStore.getState().reset();
+  useDiffStore.getState().reset();
   invokeSpy.mockClear();
   const winRecord = window as unknown as Record<string, unknown>;
   prevTauriInternals = winRecord.__TAURI_INTERNALS__;
@@ -443,10 +446,9 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
 
     const onMutated = mock(() => undefined);
     const view = render(
-      <CommitDrawer
+      <DiffWorkbench mode="diff" scope={{ kind: 'uncommitted' }} onScopeChange={() => {}} onModeChange={() => {}}
         worktree={makeWorktree()}
-        onClose={() => undefined}
-        onMutated={onMutated}
+        onRequestRefresh={onMutated}
       />
     );
 
@@ -467,6 +469,7 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
 
     // Enter summary + description and commit
     typeIntoField(view.getByTestId('commit-summary-input'), 'feat: wire commit drawer');
+    fireEvent.click(view.getByTestId('commit-description-toggle'));
     typeIntoField(
       view.getByTestId('commit-description-input'),
       'Ensures staging and draft persistence.'
@@ -506,10 +509,9 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
     };
 
     const view = render(
-      <CommitDrawer
+      <DiffWorkbench mode="diff" scope={{ kind: 'uncommitted' }} onScopeChange={() => {}} onModeChange={() => {}}
         worktree={makeWorktree({ headShortSha: 'deadbee' })}
-        onClose={() => undefined}
-        onMutated={() => undefined}
+        onRequestRefresh={() => undefined}
       />
     );
 
@@ -557,10 +559,9 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
     };
 
     const view = render(
-      <CommitDrawer
+      <DiffWorkbench mode="diff" scope={{ kind: 'uncommitted' }} onScopeChange={() => {}} onModeChange={() => {}}
         worktree={makeWorktree()}
-        onClose={() => undefined}
-        onMutated={() => undefined}
+        onRequestRefresh={() => undefined}
       />
     );
 
@@ -569,6 +570,7 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
     );
 
     typeIntoField(view.getByTestId('commit-summary-input'), 'feat: keep my draft safe');
+    fireEvent.click(view.getByTestId('commit-description-toggle'));
     typeIntoField(
       view.getByTestId('commit-description-input'),
       'Do not wipe this body when pre-commit rejects!'
@@ -579,11 +581,18 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
       expect(view.getByTestId('hook-rejected-panel')).toBeTruthy()
     );
 
+    expect(view.queryByTestId('hook-rejected-output')).toBeNull();
+    fireEvent.click(view.getByTestId('show-hook-output'));
     const output = view.getByTestId('hook-rejected-output').textContent ?? '';
     expect(output).toContain('cargo clippy failed');
     expect(output).toContain('unused variable `foo` at src/lib.rs:42');
     expect(output).toContain('Running pre-commit checks...');
 
+    fireEvent.click(view.getByTestId('copy-hook-output'));
+    await waitFor(() => expect(invokeSpy.mock.calls.some(([cmd, args]) => cmd === 'copy_to_clipboard' &&
+      String(args?.text).includes('cargo clippy failed') && String(args?.text).includes('Running pre-commit checks...'))).toBe(true));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(view.queryByTestId('hook-rejected-output')).toBeNull();
     // Draft MUST stay 100% intact (`FR-020`)!
     expect(
       (view.getByTestId('commit-summary-input') as HTMLInputElement).value
@@ -615,10 +624,9 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
     };
 
     const view = render(
-      <CommitDrawer
+      <DiffWorkbench mode="diff" scope={{ kind: 'uncommitted' }} onScopeChange={() => {}} onModeChange={() => {}}
         worktree={makeWorktree()}
-        onClose={() => undefined}
-        onMutated={() => undefined}
+        onRequestRefresh={() => undefined}
       />
     );
 
@@ -634,7 +642,7 @@ describe('CommitDrawer (staging, commit, pushed-HEAD amend gate, hook rejection 
       '/tmp/repo-01/.git/worktrees/feat/index.lock'
     );
     expect(view.getByTestId('index-locked-panel').textContent).toContain(
-      'never auto-deletes'
+      '不会自动删除锁文件'
     );
 
     // Clicking manual Retry re-attempts stage_files cleanly and clears error
@@ -678,19 +686,15 @@ describe('DiagnosticsDrawer (OBS-002 phys_footprint & OBS-003 hints)', () => {
     );
 
     // Watched count + paths
-    expect(view.getByTestId('diagnostics-watched-count').textContent).toContain(
-      '12 watched repos'
-    );
+    expect(view.getByTestId('diagnostics-watched-count').textContent).toContain('正在监控 12 个仓库');
     expect(view.getByTestId('diagnostics-paths').textContent).toContain(
       '/Users/lim/Library/Logs/wa-diff'
     );
     expect(view.getByTestId('diagnostics-paths').textContent).toContain('wa-diff.db');
 
     // OBS-003: EnvResolver PATH / SSH_AUTH_SOCK status + resolved index.lock path + hook detail
-    expect(view.getByTestId('env-hint-path').textContent).toContain('PATH: OK');
-    expect(view.getByTestId('env-hint-ssh').textContent).toContain(
-      'SSH_AUTH_SOCK: Missing'
-    );
+    expect(view.getByTestId('env-hint-path').textContent).toContain('PATH 已设置');
+    expect(view.getByTestId('env-hint-ssh').textContent).toContain('SSH_AUTH_SOCK 未设置');
     expect(view.getByTestId('env-hint-ssh-warning')).toBeTruthy();
     expect(view.getByTestId('diagnostics-lock-path').textContent).toBe(
       '/tmp/repo-01/.git/worktrees/feat/index.lock'
@@ -712,4 +716,21 @@ describe('DiagnosticsDrawer (OBS-002 phys_footprint & OBS-003 hints)', () => {
     fireEvent.click(view.getByTestId('diagnostics-refresh-btn'));
     await waitFor(() => expect(fetchCount).toBe(2));
   });
+});
+
+it('opens clean-tree Amend in one click and submits with ⌘↵ only inside the box', async () => {
+  const worktree = makeWorktree({ dirtyFileCount: 0, stagedCount: 0, unstagedCount: 0 });
+  mockInvokeImpl = async (cmd) => cmd === 'check_head_pushed' ? false : '123456789';
+  const view = render(<EmbeddedCommitBox worktree={worktree} onMutated={() => {}} />);
+  expect(view.queryByTestId('commit-summary-input')).toBeNull();
+  fireEvent.click(view.getByTestId('commit-clean-strip'));
+  expect((view.getByTestId('commit-amend-checkbox') as HTMLInputElement).checked).toBe(true);
+  const input = view.getByTestId('commit-summary-input');
+  typeIntoField(input, '修正摘要');
+  await waitFor(() => expect((view.getByTestId('commit-submit-btn') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.keyDown(window, { key: 'Enter', metaKey: true });
+  expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'commit_changes')).toBe(false);
+  fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
+  await waitFor(() => expect(invokeSpy.mock.calls.filter(([cmd]) => cmd === 'commit_changes'))
+    .toEqual([['commit_changes', { worktreePath: worktree.path, message: '修正摘要', amend: true }]]));
 });

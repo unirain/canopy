@@ -1,17 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import {
-  AlertOctagon,
-  AlertTriangle,
-  Check,
-  Copy,
-  KeyRound,
-  Lock,
-  RotateCcw,
-  ShieldAlert,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, Copy, ShieldAlert, X } from 'lucide-react';
+import { formatAppErrorSummary, zhCN } from '../../i18n/zhCN';
 import type { AppError, DirtyWorktreeSummary } from '../../types/ipc';
 
 export type ConfirmModalRequest =
@@ -141,628 +131,143 @@ export function ConfirmModal({
   const canSubmit =
     !busy && !isMainWorktreeBlocked && (!isStrong || strongChecked);
 
-  const renderBody = () => {
+  const labels = {
+    discard_tracked_file: '放弃此文件改动',
+    discard_tracked_hunk: '放弃此 Hunk',
+    discard_untracked_path: '移到废纸篓',
+    revert_commit: '回滚此提交 (Revert)',
+    stash_drop: '删除 Stash',
+    delete_branch: forceBranchChecked ? '强制删除 Branch' : '删除 Branch',
+    remove_worktree_clean: '移除 Worktree',
+    abort_conflict: request.kind === 'abort_conflict' && request.conflictKind === 'merge' ? '中止 Merge' : '中止 Revert',
+    force_push_lease: '安全强推 (--force-with-lease)',
+    remove_worktree_dirty: isMainWorktreeBlocked ? '无法移除主 Worktree' : '强制移除 Worktree',
+  };
+  const label = labels[request.kind];
+  const body = () => {
     switch (request.kind) {
       case 'discard_tracked_file':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Discard unstaged working-tree edits for{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.filePath}
-              </code>{' '}
-              in <strong>{request.repoName}</strong>?
-            </p>
-            {(request.insertions !== undefined || request.deletions !== undefined) && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <span className="badge badge-add mono">+{request.insertions ?? 0}</span>
-                <span className="badge badge-del mono">-{request.deletions ?? 0}</span>
-              </div>
-            )}
-            {request.hasStagedHunks ? (
-              <div
-                data-testid="confirm-partial-staged-notice"
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 7,
-                  background: 'var(--warn-bg)',
-                  border: '1px solid var(--warn-fg)',
-                  fontSize: 12,
-                  color: 'var(--text-primary)',
-                }}
-              >
-                Only unstaged working-tree changes will be discarded via{' '}
-                <code className="mono">git restore --worktree</code>. Already-staged index
-                hunks remain intact.
-              </div>
-            ) : (
-              <div style={{ fontSize: 12, color: 'var(--danger-fg)' }}>
-                Unstaged working-tree edits cannot be undone once discarded.
-              </div>
-            )}
-          </>
-        );
-
+        return <>
+          <p>确定放弃 <code>{request.filePath}</code> 的未暂存改动？此操作无法撤销。</p>
+          <div className="wb-row">
+            <span className="badge badge-add mono">+{request.insertions ?? 0}</span>
+            <span className="badge badge-del mono">−{request.deletions ?? 0}</span>
+          </div>
+          {request.hasStagedHunks && <p className="wb-warning" data-testid="confirm-partial-staged-notice">
+            只还原工作区中的改动，已暂存的 Hunk 会保留。
+          </p>}
+        </>;
       case 'discard_tracked_hunk':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Discard unstaged hunk in{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.filePath}
-              </code>{' '}
-              ({request.repoName})?
-            </p>
-            <div
-              className="mono"
-              style={{
-                padding: '6px 9px',
-                borderRadius: 6,
-                background: 'var(--bg-app)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 11.5,
-              }}
-            >
-              {request.hunkHeader}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              Applies reverse patch only to the working tree; already-staged index hunks remain
-              intact.
-            </div>
-          </>
-        );
-
+        return <>
+          <p>确定放弃 <code>{request.filePath}</code> 中的这个 Hunk？此操作无法撤销。</p>
+          <code>{request.hunkHeader}</code>
+          <p className="wb-warning" data-testid="confirm-partial-staged-notice">
+            仅在工作区应用反向补丁，已暂存的 Hunk 会保留。
+          </p>
+        </>;
       case 'discard_untracked_path':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Move untracked {request.isDirectory ? 'directory' : 'file'}{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.relPath}
-              </code>{' '}
-              ({request.repoName}) to macOS Trash?
-            </p>
-            <div
-              data-testid="confirm-macos-trash-notice"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '8px 10px',
-                borderRadius: 7,
-                background: 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-strong)',
-                fontSize: 12,
-              }}
-            >
-              <Trash2 size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-              <span>
-                <strong>Move to macOS Trash (BR-003):</strong> Recoverable from Finder Trash.
-                If moving to Trash fails, wa-diff aborts without permanent deletion.
-              </span>
-            </div>
-          </>
-        );
-
+        return <>
+          <p>将未跟踪{request.isDirectory ? '目录及其全部内容' : '文件'} <code>{request.relPath}</code> 移到废纸篓？</p>
+          <p data-testid="confirm-macos-trash-notice">
+            可在 macOS 废纸篓中恢复。移动失败时会停止操作，不会永久删除。
+          </p>
+        </>;
       case 'revert_commit':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Create a new revert commit inverting{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.sha}
-              </code>{' '}
-              in <strong>{request.repoName}</strong>?
-            </p>
-            {request.subject && (
-              <div
-                style={{
-                  padding: '6px 9px',
-                  borderRadius: 6,
-                  background: 'var(--bg-app)',
-                  border: '1px solid var(--border-subtle)',
-                  fontSize: 12,
-                }}
-              >
-                {request.subject}
-              </div>
-            )}
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              If reverting produces conflicts, wa-diff will pause unsafe writes and offer
-              external IDE handoff or Abort Revert.
-            </div>
-          </>
-        );
-
+        return <>
+          <p>创建新的 Revert Commit，撤销以下提交的改动？</p>
+          <code>{request.sha}</code>
+          <strong>{request.subject}</strong>
+          <p>如果发生冲突，可以在外部工具中处理，或中止 Revert。</p>
+        </>;
       case 'stash_drop':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Permanently drop stash{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.refName}
-              </code>{' '}
-              in <strong>{request.repoName}</strong>?
-            </p>
-            <div
-              style={{
-                padding: '6px 9px',
-                borderRadius: 6,
-                background: 'var(--bg-app)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 12,
-              }}
-            >
-              {request.message}
-            </div>
-          </>
-        );
-
+        return <><p>确定永久删除 <code>{request.refName}</code>？</p><p>{request.message}</p></>;
       case 'delete_branch':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Delete local branch{' '}
-              <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                {request.branchName}
-              </code>{' '}
-              in <strong>{request.repoName}</strong>?
-            </p>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span className={`badge ${request.merged ? 'badge-add' : 'badge-warn'}`}>
-                {request.merged ? 'Merged into HEAD' : 'Unmerged commits present'}
-              </span>
-            </div>
-            {!request.merged && (
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 12,
-                  cursor: 'pointer',
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  background: 'var(--warn-bg)',
-                  border: '1px solid var(--warn-fg)',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  data-testid="branch-force-delete-checkbox"
-                  checked={forceBranchChecked}
-                  onChange={(e) => setForceBranchChecked(e.target.checked)}
-                />
-                <span>
-                  Force delete unmerged branch (<code className="mono">git branch -D</code>)
-                </span>
-              </label>
-            )}
-          </>
-        );
-
+        return <>
+          <p>确定删除本地 Branch <code>{request.branchName}</code>？</p>
+          {request.merged ? <p>已合并到 HEAD。</p> : <label className="wb-warning">
+            <input type="checkbox" data-testid="branch-force-delete-checkbox" checked={forceBranchChecked}
+              onChange={(e) => setForceBranchChecked(e.target.checked)} />
+            还有未合并的提交，强制删除此分支（git branch -D）
+          </label>}
+        </>;
       case 'remove_worktree_clean':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Remove linked worktree from <strong>{request.repoName}</strong>?
-            </p>
-            <div
-              className="mono"
-              style={{
-                padding: '6px 9px',
-                borderRadius: 6,
-                background: 'var(--bg-app)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 11.5,
-                overflowWrap: 'anywhere',
-              }}
-            >
-              {request.worktreePath}
-            </div>
-            {request.branchLabel && (
-              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Branch: <code className="mono">{request.branchLabel}</code>
-              </div>
-            )}
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              If uncommitted files, untracked files, or unpushed/unmerged commits exist,
-              wa-diff will intercept removal and require strong confirmation (BR-004).
-            </div>
-          </>
-        );
-
+        return <>
+          <p>确定移除关联的 Worktree {request.branchLabel}？</p>
+          <code>{request.worktreePath}</code>
+          <p>如果还有未提交或未跟踪的文件、未推送或未合并的提交，需要再次确认。</p>
+        </>;
       case 'abort_conflict':
-        return (
-          <>
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Abort in-progress{' '}
-              <strong>{request.conflictKind === 'merge' ? 'Merge' : 'Revert'}</strong> in{' '}
-              <strong>{request.repoName}</strong>?
-            </p>
-            <div
-              style={{
-                padding: '7px 10px',
-                borderRadius: 6,
-                background: 'var(--warn-bg)',
-                border: '1px solid var(--warn-fg)',
-                fontSize: 12,
-              }}
-            >
-              Runs{' '}
-              <code className="mono">
-                {request.conflictKind === 'merge'
-                  ? 'git merge --abort'
-                  : 'git revert --abort'}
-              </code>
-              . Any manual conflict edits in {request.conflictedCount || 'active'} file(s)
-              will be discarded.
-            </div>
-          </>
-        );
-
+        return <>
+          <p>确定{label}？</p>
+          <p>将执行 <code>git {request.conflictKind} --abort</code>。冲突文件中的手动修改会丢失
+            {request.conflictedCount > 0 ? `（${request.conflictedCount} 个文件）` : ''}。</p>
+        </>;
       case 'force_push_lease':
-        return (
-          <>
-            <div
-              data-testid="strong-confirm-impact"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: 'var(--danger-bg)',
-                border: '1px solid var(--danger-fg)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span className="badge badge-danger mono">--force-with-lease</span>
-                <span className="badge" style={{ fontSize: 10.5 }}>
-                  Bare --force prohibited (BR-002)
-                </span>
-              </div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
-                Rewrites remote branch tip{' '}
-                <code className="mono" style={{ fontWeight: 700 }}>
-                  {request.remoteBranch}
-                </code>{' '}
-                from local branch{' '}
-                <code className="mono" style={{ fontWeight: 700 }}>
-                  {request.branch}
-                </code>{' '}
-                in <strong>{request.repoName}</strong>.
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5 }}>
-                <span className="badge badge-add mono">+{request.ahead} local ahead</span>
-                <span className="badge badge-del mono">
-                  -{request.behind} remote overwritten
-                </span>
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                Git re-verifies the remote ref lease at push time and aborts automatically if
-                someone else pushed newer commits.
-              </div>
-            </div>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                data-testid="strong-confirm-checkbox"
-                checked={strongChecked}
-                onChange={(e) => setStrongChecked(e.target.checked)}
-              />
-              <span>
-                I understand this rewrites remote history using{' '}
-                <code className="mono">--force-with-lease</code>
-              </span>
-            </label>
-          </>
-        );
-
+        return <>
+          <div data-testid="strong-confirm-impact">
+            <strong>Force Push (with lease)</strong>
+            <p>将使用本地 <code>{request.branch}</code> 改写远端 <code>{request.remoteBranch}</code> 的历史。</p>
+            <p>本地领先 {request.ahead} 个提交，远端可能被覆盖 {request.behind} 个提交。</p>
+            <p>Git 会通过 <code>--force-with-lease</code> 检查远端 Ref。如果远端已更新，推送会停止。</p>
+          </div>
+          <label className="wb-warning">
+            <input type="checkbox" data-testid="strong-confirm-checkbox" checked={strongChecked}
+              onChange={(e) => setStrongChecked(e.target.checked)} />
+            我确认改写远端历史
+          </label>
+        </>;
       case 'remove_worktree_dirty': {
-        const s = request.dirtySummary;
-        if (s.isMain) {
-          return (
-            <div
-              data-testid="main-worktree-blocked-notice"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 6,
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: 'var(--danger-bg)',
-                border: '1px solid var(--danger-fg)',
-                fontSize: 12.5,
-              }}
-            >
-              <strong style={{ color: 'var(--danger-fg)' }}>
-                Main Worktree Deletion Prohibited (BR-004)
-              </strong>
-              <span>
-                The primary repository worktree at{' '}
-                <code className="mono">{s.worktreePath}</code> cannot be deleted from wa-diff.
-              </span>
+        const summary = request.dirtySummary;
+        if (summary.isMain) return <p data-testid="main-worktree-blocked-notice">
+          主 Worktree 受保护，无法删除 <code>{summary.worktreePath}</code>。
+        </p>;
+        return <>
+          <div data-testid="strong-confirm-impact">
+            <code>{summary.worktreePath}</code>
+            <div className="wb-row" data-testid="dirty-worktree-summary-counts">
+              <span>{summary.uncommittedCount} 个未提交文件</span>
+              <span>{summary.untrackedCount} 个未跟踪文件</span>
+              <span>{summary.unpushedCommits} 个未推送提交</span>
+              <span>{summary.unmergedCommits} 个未合并提交</span>
             </div>
-          );
-        }
-
-        return (
-          <>
-            <div
-              data-testid="strong-confirm-impact"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
-                padding: '10px 12px',
-                borderRadius: 8,
-                background: 'var(--danger-bg)',
-                border: '1px solid var(--danger-fg)',
-              }}
-            >
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--danger-fg)' }}>
-                Dirty / Unmerged Worktree Intercepted (BR-004)
-              </div>
-              <div
-                className="mono"
-                style={{
-                  fontSize: 11.5,
-                  padding: '4px 8px',
-                  borderRadius: 5,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-subtle)',
-                  overflowWrap: 'anywhere',
-                }}
-              >
-                {s.worktreePath}
-              </div>
-              <div
-                data-testid="dirty-worktree-summary-counts"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                  gap: 6,
-                  fontSize: 11.5,
-                }}
-              >
-                <span className="badge badge-danger mono">
-                  {s.uncommittedCount} uncommitted file{s.uncommittedCount === 1 ? '' : 's'}
-                </span>
-                <span className="badge badge-warn mono">
-                  {s.untrackedCount} untracked file{s.untrackedCount === 1 ? '' : 's'}
-                </span>
-                <span className="badge badge-warn mono">
-                  {s.unpushedCommits} unpushed commit{s.unpushedCommits === 1 ? '' : 's'}
-                </span>
-                <span className="badge badge-warn mono">
-                  {s.unmergedCommits} unmerged commit{s.unmergedCommits === 1 ? '' : 's'}
-                </span>
-              </div>
-              <div style={{ fontSize: 11.5, color: 'var(--text-primary)' }}>
-                Force-removing runs <code className="mono">git worktree remove --force</code>{' '}
-                and permanently destroys uncommitted working-tree files in this linked
-                worktree.
-              </div>
-            </div>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                data-testid="strong-confirm-checkbox"
-                checked={strongChecked}
-                onChange={(e) => setStrongChecked(e.target.checked)}
-              />
-              <span>
-                I understand force-removing permanently discards dirty worktree changes
-              </span>
-            </label>
-          </>
-        );
+            <p>强制移除会永久删除此 Worktree 中尚未提交的文件。</p>
+          </div>
+          <label className="wb-warning">
+            <input type="checkbox" data-testid="strong-confirm-checkbox" checked={strongChecked}
+              onChange={(e) => setStrongChecked(e.target.checked)} />
+            我确认永久放弃此 Worktree 的改动
+          </label>
+        </>;
       }
     }
   };
 
-  const title = (() => {
-    switch (request.kind) {
-      case 'discard_tracked_file':
-        return 'Discard Tracked File Changes';
-      case 'discard_tracked_hunk':
-        return 'Discard Tracked Hunk';
-      case 'discard_untracked_path':
-        return 'Move Untracked Item to macOS Trash';
-      case 'revert_commit':
-        return 'Revert Commit';
-      case 'stash_drop':
-        return 'Drop Stash Entry';
-      case 'delete_branch':
-        return 'Delete Branch';
-      case 'remove_worktree_clean':
-        return 'Remove Linked Worktree';
-      case 'abort_conflict':
-        return request.conflictKind === 'merge' ? 'Abort Merge' : 'Abort Revert';
-      case 'force_push_lease':
-        return 'Strong Confirmation: Push --force-with-lease';
-      case 'remove_worktree_dirty':
-        return request.dirtySummary.isMain
-          ? 'Main Worktree Protected'
-          : 'Strong Confirmation: Force Remove Worktree';
-    }
-  })();
-
-  const confirmLabel = (() => {
-    if (busy) return 'Working…';
-    switch (request.kind) {
-      case 'discard_tracked_file':
-        return 'Discard Changes';
-      case 'discard_tracked_hunk':
-        return 'Discard Hunk';
-      case 'discard_untracked_path':
-        return 'Move to Trash';
-      case 'revert_commit':
-        return 'Revert Commit';
-      case 'stash_drop':
-        return 'Drop Stash';
-      case 'delete_branch':
-        return forceBranchChecked ? 'Force Delete (-D)' : 'Delete Branch';
-      case 'remove_worktree_clean':
-        return 'Remove Worktree';
-      case 'abort_conflict':
-        return request.conflictKind === 'merge' ? 'Abort Merge' : 'Abort Revert';
-      case 'force_push_lease':
-        return 'Push --force-with-lease';
-      case 'remove_worktree_dirty':
-        return 'Force Remove Worktree';
-    }
-  })();
-
-  return (
-    <div
-      data-testid="confirm-modal-backdrop"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 85,
-        background: 'rgba(15, 23, 42, 0.56)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 16,
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) {
-          onCancel();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-modal-title"
-        data-testid="confirm-modal"
-        data-confirm-tier={isStrong ? 'strong' : 'normal'}
-        data-confirm-kind={request.kind}
-        style={{
-          width: 'min(520px, calc(100vw - 32px))',
-          borderRadius: 12,
-          background: 'var(--bg-surface)',
-          border: isStrong
-            ? '2px solid var(--danger-fg)'
-            : '1px solid var(--border-strong)',
-          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.28)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '12px 16px',
-            background: isStrong ? 'var(--danger-bg)' : 'var(--bg-surface-elevated)',
-            borderBottom: '1px solid var(--border-subtle)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {isStrong ? (
-              <ShieldAlert size={17} style={{ color: 'var(--danger-fg)', flexShrink: 0 }} />
-            ) : (
-              <AlertTriangle size={16} style={{ color: 'var(--warn-fg)', flexShrink: 0 }} />
-            )}
-            <strong
-              id="confirm-modal-title"
-              style={{
-                fontSize: 13.5,
-                color: isStrong ? 'var(--danger-fg)' : 'var(--text-primary)',
-              }}
-            >
-              {title}
-            </strong>
-          </div>
-          <button
-            type="button"
-            className="btn"
-            aria-label="Cancel confirmation"
-            disabled={busy}
-            onClick={onCancel}
-            style={{ padding: '3px 6px' }}
-          >
-            <X size={13} />
-          </button>
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-            padding: '14px 16px',
-          }}
-        >
-          {renderBody()}
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: 8,
-            padding: '10px 16px',
-            background: 'var(--bg-surface-elevated)',
-            borderTop: '1px solid var(--border-subtle)',
-          }}
-        >
-          <button
-            type="button"
-            className="btn"
-            data-testid="confirm-modal-cancel"
-            disabled={busy}
-            onClick={onCancel}
-          >
-            {isMainWorktreeBlocked ? 'Close' : 'Cancel'}
-          </button>
-          {!isMainWorktreeBlocked && (
-            <button
-              type="button"
-              className="btn btn-danger"
-              data-testid="confirm-modal-submit"
-              disabled={!canSubmit}
-              onClick={() =>
-                onConfirm({
-                  forceDeleteBranch:
-                    request.kind === 'delete_branch' ? forceBranchChecked : undefined,
-                })
-              }
-            >
-              {confirmLabel}
-            </button>
-          )}
-        </div>
+  return <div className="wb-backdrop" data-testid="confirm-modal-backdrop"
+    onClick={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
+    <section className="wb-output wb-confirm" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title"
+      data-testid="confirm-modal" data-confirm-tier={isStrong ? 'strong' : 'normal'} data-confirm-kind={request.kind}>
+      <div className="wb-row">
+        {isStrong ? <ShieldAlert color="var(--del-fg)" size={17} /> : <AlertTriangle size={16} color="var(--warn-fg)" />}
+        <strong id="confirm-modal-title">{label}</strong>
+        <button className="wb-button" style={{marginLeft: 'auto'}} aria-label="关闭确认框" disabled={busy} onClick={onCancel}>
+          <X size={14} />
+        </button>
       </div>
-    </div>
-  );
+      <small>{request.repoName}</small>
+      {body()}
+      <div className="wb-row" style={{justifyContent: 'flex-end'}}>
+        <button className="btn" data-testid="confirm-modal-cancel" disabled={busy} onClick={onCancel}>
+          {isMainWorktreeBlocked ? zhCN.close : zhCN.cancel}
+        </button>
+        {!isMainWorktreeBlocked && <button className="btn btn-danger" data-testid="confirm-modal-submit"
+          disabled={!canSubmit} onClick={() => onConfirm({
+            forceDeleteBranch: request.kind === 'delete_branch' ? forceBranchChecked : undefined,
+          })}>
+          {busy ? '正在处理…' : label}
+        </button>}
+      </div>
+    </section>
+  </div>;
 }
 
 export interface GitOpDiagnosticBannerProps {
@@ -772,375 +277,55 @@ export interface GitOpDiagnosticBannerProps {
   onDismiss: () => void;
 }
 
-/**
- * Renders structured diagnostic hint panels for `HOOK_REJECTED` (`FR-020`), `AUTH_REQUIRED`
- * (`OBS-003`), `INDEX_LOCKED` (`OBS-003`), `TRASH_FAILED` (`BR-003`), and `MERGE_CONFLICT`.
- */
-export function GitOpDiagnosticBanner({
-  error,
-  busy = false,
-  onRetry,
-  onDismiss,
-}: GitOpDiagnosticBannerProps) {
+export function GitOpDiagnosticBanner({ error, busy, onRetry, onDismiss }: GitOpDiagnosticBannerProps) {
   const [copied, setCopied] = useState(false);
-
-  const combinedHookText = [
-    error.stderr?.trimEnd(),
-    error.stdout?.trimEnd()
-      ? error.stderr?.trimEnd()
-        ? `--- stdout ---\n${error.stdout.trimEnd()}`
-        : error.stdout.trimEnd()
-      : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
-
-  const handleCopy = async () => {
-    const text = combinedHookText || error.message;
+  const hook = error.code === 'HOOK_REJECTED';
+  const auth = error.code === 'AUTH_REQUIRED';
+  const lock = error.code === 'INDEX_LOCKED';
+  const hints = error.envHints;
+  const output = [error.stderr, error.stdout].filter(Boolean).join('\n--- stdout ---\n');
+  const copy = async () => {
     try {
-      await invoke('copy_to_clipboard', { text });
+      await invoke('copy_to_clipboard', { text: output });
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
     } catch {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text).catch(() => undefined);
+      try {
+        await navigator.clipboard.writeText(output);
         setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-      }
+      } catch { setCopied(false); }
     }
   };
 
-  if (error.code === 'HOOK_REJECTED') {
-    return (
-      <div
-        role="alert"
-        data-testid="git-op-hook-rejected-panel"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 6,
-          padding: '10px 12px',
-          borderRadius: 9,
-          background: 'var(--bg-surface)',
-          border: '1.5px solid var(--danger-fg)',
-          boxShadow: '0 10px 28px rgba(0, 0, 0, 0.2)',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-            <AlertOctagon size={15} style={{ color: 'var(--danger-fg)', flexShrink: 0 }} />
-            <strong style={{ fontSize: 12.5, color: 'var(--danger-fg)' }}>
-              Git Hook Rejected Operation (FR-020)
-            </strong>
-            <span className="badge" style={{ fontSize: 10.5 }}>
-              Local commits remain untouched
-            </span>
-          </div>
-          <div style={{ display: 'inline-flex', gap: 4 }}>
-            <button
-              type="button"
-              className="btn"
-              data-testid="git-op-copy-hook-output"
-              onClick={() => void handleCopy()}
-              style={{ padding: '2px 7px', fontSize: 11 }}
-            >
-              {copied ? <Check size={11} /> : <Copy size={11} />}
-              {copied ? 'Copied' : 'Copy'}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              aria-label="Dismiss diagnostic error"
-              onClick={onDismiss}
-              style={{ padding: '2px 6px' }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        </div>
-        <pre
-          data-testid="git-op-hook-stderr"
-          className="mono"
-          style={{
-            margin: 0,
-            padding: 8,
-            borderRadius: 6,
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-subtle)',
-            fontSize: 11.5,
-            maxHeight: 150,
-            overflow: 'auto',
-            whiteSpace: 'pre-wrap',
-            wordBreak: 'break-word',
-          }}
-        >
-          {combinedHookText || error.message}
-        </pre>
-      </div>
-    );
-  }
-
-  if (error.code === 'AUTH_REQUIRED') {
-    const hints = error.envHints;
-    return (
-      <div
-        role="alert"
-        data-testid="git-op-auth-required-panel"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-          padding: '10px 12px',
-          borderRadius: 9,
-          background: 'var(--bg-surface)',
-          border: '1.5px solid var(--warn-fg)',
-          boxShadow: '0 10px 28px rgba(0, 0, 0, 0.2)',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-            <KeyRound size={15} style={{ color: 'var(--warn-fg)', flexShrink: 0 }} />
-            <strong style={{ fontSize: 12.5, color: 'var(--warn-fg)' }}>
-              Remote Authentication Required (OBS-003)
-            </strong>
-          </div>
-          <div style={{ display: 'inline-flex', gap: 4 }}>
-            {onRetry && (
-              <button
-                type="button"
-                className="btn"
-                data-testid="git-op-auth-retry-btn"
-                disabled={busy}
-                onClick={onRetry}
-                style={{ padding: '2px 8px', fontSize: 11 }}
-              >
-                <RotateCcw size={11} />
-                Retry
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn"
-              aria-label="Dismiss auth hint"
-              onClick={onDismiss}
-              style={{ padding: '2px 6px' }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        </div>
-
-        <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>{error.message}</div>
-
-        {hints && (
-          <div
-            data-testid="auth-env-hints"
-            style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: 11 }}
-          >
-            <span className="badge mono">shell: {hints.shell || '/bin/zsh'}</span>
-            <span className={`badge mono ${hints.pathPresent ? 'badge-add' : 'badge-warn'}`}>
-              PATH: {hints.pathPresent ? 'OK' : 'Fallback'}
-            </span>
-            <span
-              className={`badge mono ${
-                hints.sshAuthSockPresent ? 'badge-add' : 'badge-danger'
-              }`}
-            >
-              SSH_AUTH_SOCK: {hints.sshAuthSockPresent ? 'Detected' : 'Missing'}
-            </span>
-            <span className="badge mono">
-              GNUPGHOME: {hints.gnupgHomePresent ? 'Set' : 'Default'}
-            </span>
-            {hints.probeTimedOut && (
-              <span className="badge badge-warn">Login-shell probe timed out</span>
-            )}
-          </div>
-        )}
-
-        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-          {error.details ??
-            'Verify your SSH key is loaded (`ssh-add --apple-use-keychain`) or macOS Keychain HTTPS credentials are authorized.'}
-        </div>
-
-        {error.stderr && error.stderr.trim() && (
-          <pre
-            className="mono"
-            style={{
-              margin: 0,
-              padding: 7,
-              borderRadius: 6,
-              background: 'var(--bg-app)',
-              border: '1px solid var(--border-subtle)',
-              fontSize: 11,
-              maxHeight: 100,
-              overflow: 'auto',
-              whiteSpace: 'pre-wrap',
-            }}
-          >
-            {error.stderr.trim()}
-          </pre>
-        )}
-      </div>
-    );
-  }
-
-  if (error.code === 'INDEX_LOCKED') {
-    return (
-      <div
-        role="alert"
-        data-testid="git-op-index-locked-panel"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-          padding: '10px 12px',
-          borderRadius: 9,
-          background: 'var(--bg-surface)',
-          border: '1.5px solid var(--warn-fg)',
-          boxShadow: '0 10px 28px rgba(0, 0, 0, 0.2)',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Lock size={15} style={{ color: 'var(--warn-fg)', flexShrink: 0 }} />
-            <strong style={{ fontSize: 12.5, color: 'var(--warn-fg)' }}>
-              Git Index Locked (OBS-003)
-            </strong>
-          </div>
-          <div style={{ display: 'inline-flex', gap: 4 }}>
-            {onRetry && (
-              <button
-                type="button"
-                className="btn"
-                data-testid="git-op-lock-retry-btn"
-                disabled={busy}
-                onClick={onRetry}
-                style={{ padding: '2px 8px', fontSize: 11 }}
-              >
-                <RotateCcw size={11} />
-                Retry
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn"
-              aria-label="Dismiss lock hint"
-              onClick={onDismiss}
-              style={{ padding: '2px 6px' }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>
-          Another Git process (IDE, terminal, or AI agent) holds the lock. Wait for it to
-          finish and click Retry — wa-diff never auto-deletes lock files.
-        </div>
-        {error.lockPath && (
-          <div
-            data-testid="git-op-lock-path"
-            className="mono"
-            style={{
-              padding: '5px 8px',
-              borderRadius: 6,
-              background: 'var(--bg-app)',
-              border: '1px solid var(--border-subtle)',
-              fontSize: 11,
-              overflowWrap: 'anywhere',
-            }}
-          >
-            {error.lockPath}
-          </div>
-        )}
-      </div>
-    );
-  }
-
   return (
-    <div
-      role="alert"
-      data-testid="git-op-generic-error-panel"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-        padding: '10px 12px',
-        borderRadius: 9,
-        background: 'var(--bg-surface)',
-        border: '1.5px solid var(--danger-fg)',
-        boxShadow: '0 10px 28px rgba(0, 0, 0, 0.2)',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-          <span className="badge badge-danger mono">{error.code}</span>
-          <strong style={{ fontSize: 12, color: 'var(--danger-fg)' }}>{error.message}</strong>
-        </div>
-        <button
-          type="button"
-          className="btn"
-          aria-label="Dismiss error"
-          onClick={onDismiss}
-          style={{ padding: '2px 6px' }}
-        >
-          <X size={12} />
-        </button>
+    <section role="alert" data-testid={hook ? 'git-op-hook-rejected-panel' : auth ? 'git-op-auth-required-panel'
+      : lock ? 'git-op-index-locked-panel' : 'git-op-generic-error-panel'}>
+      <div className="wb-row">
+        <strong style={{flex: 1}}>{hook ? 'Git Hook 拒绝操作，本地提交已保留' : formatAppErrorSummary(error)}</strong>
+        {output && <button className="btn" data-testid="git-op-copy-hook-output" onClick={() => void copy()}>
+          <Copy size={12} />{copied ? '已复制' : zhCN.copy}
+        </button>}
+        {onRetry && <button className="btn" disabled={busy} onClick={onRetry}
+          data-testid={auth ? 'git-op-auth-retry-btn' : lock ? 'git-op-lock-retry-btn' : 'git-op-retry-btn'}>
+          {zhCN.retry}
+        </button>}
+        <button className="wb-button" aria-label="关闭错误提示" onClick={onDismiss}><X size={14} /></button>
       </div>
-      {error.conflictedFiles && error.conflictedFiles.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-          {error.conflictedFiles.map((file) => (
-            <span key={file} className="badge badge-danger mono">
-              {file}
-            </span>
-          ))}
-        </div>
-      )}
-      {error.stderr && error.stderr.trim() && (
-        <pre
-          className="mono"
-          style={{
-            margin: 0,
-            padding: 7,
-            borderRadius: 6,
-            background: 'var(--bg-app)',
-            border: '1px solid var(--border-subtle)',
-            fontSize: 11,
-            maxHeight: 110,
-            overflow: 'auto',
-            whiteSpace: 'pre-wrap',
-          }}
-        >
-          {error.stderr.trim()}
-        </pre>
-      )}
-    </div>
+      {auth && <>
+        {hints && <div className="wb-row" data-testid="auth-env-hints">
+          <span>{hints.shell || '/bin/zsh'}</span>
+          <span>PATH {hints.pathPresent ? '已设置' : '使用备用值'}</span>
+          <span>SSH_AUTH_SOCK {hints.sshAuthSockPresent ? '已设置' : '未设置'}</span>
+          <span>GNUPGHOME {hints.gnupgHomePresent ? '已设置' : '使用默认值'}</span>
+          {hints.probeTimedOut && <span>登录 Shell 检测超时</span>}
+        </div>}
+        <p>请确认已加载 SSH 密钥（ssh-add --apple-use-keychain），或检查 macOS 钥匙串的 HTTPS 凭据。</p>
+      </>}
+      {lock && <>
+        <p>请等待其他 Git 进程结束后重试。不会自动删除锁文件。</p>
+        <code data-testid="git-op-lock-path">{error.lockPath}</code>
+      </>}
+      {error.conflictedFiles?.map((file) => <code key={file}>{file}</code>)}
+      {output && <pre className="mono" data-testid="git-op-hook-stderr">{output}</pre>}
+    </section>
   );
 }

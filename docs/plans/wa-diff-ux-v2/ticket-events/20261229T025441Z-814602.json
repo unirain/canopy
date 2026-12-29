@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T025441Z-814602",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T02:54:41Z",
+  "seq": 1798512881866458000,
+  "branch": "feat/ux-task-003-topbar-commit-gitops",
+  "data": {
+    "task": "TASK-003",
+    "status": "Done",
+    "commit": "",
+    "note": "Five-anchor toolbar, in-place Git actions and embedded Commit. Lint/typecheck clean, 27 targeted and 68 integrated tests pass against 4c36280 + TASK-004 sources. Three WebKit rounds, 64 screenshots, 48px bar and 5+ visible file rows at 1024×680 even with Amend, description and Hook error. No production spec ID leaks."
+  }
+}

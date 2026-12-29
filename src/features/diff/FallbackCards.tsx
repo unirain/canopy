@@ -109,20 +109,20 @@ function ImagePreviewPanel({ file }: { file: DiffFileEntry }) {
           <ImageIcon size={15} />
           <span>
             {file.status === 'deleted'
-              ? 'Deleted image — preview unavailable on working tree.'
-              : 'Local raster preview is available when running inside macOS WKWebView.'}
+              ? '图片已删除，无法预览。'
+              : '无法预览此图像，请在外部编辑器中打开。'}
           </span>
         </div>
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span className="badge mono">Size: {formatByteSize(file.byteSize)}</span>
+        <span className="badge mono">大小 {formatByteSize(file.byteSize)}</span>
         {dimensions && (
           <span className="badge mono" data-testid="fallback-image-dimensions">
             {dimensions.w} × {dimensions.h} px
           </span>
         )}
-        <span className="badge mono">{file.status}</span>
+
       </div>
     </div>
   );
@@ -155,8 +155,8 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Large diff withheld for responsiveness</strong>
-                  <span className="badge badge-warn mono">Large File</span>
+                  <strong style={{ fontSize: 13 }}>大文件 Diff 已折叠</strong>
+                  <span className="badge badge-warn mono">大文件</span>
                   <span className="badge mono">{formatByteSize(file.byteSize)}</span>
                   {(file.insertions > 0 || file.deletions > 0) && (
                     <span className="badge mono">
@@ -164,12 +164,11 @@ export function FallbackCards({
                     </span>
                   )}
                   {file.lineCount > 0 && (
-                    <span className="badge mono">{file.lineCount.toLocaleString()} lines</span>
+                    <span className="badge mono">{file.lineCount.toLocaleString()} 行</span>
                   )}
                 </div>
                 <p style={{ margin: '5px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  This file exceeds 2 MB or 10,000 changed lines. Its diff payload was collapsed
-                  automatically to keep scrolling smooth.
+                  文件超过 2 MB 或改动超过 10,000 行，默认折叠 Diff 以保持滚动流畅。
                 </p>
               </div>
             </div>
@@ -200,7 +199,7 @@ export function FallbackCards({
                   onClick={() => onLoadAnyway(file)}
                 >
                   <Download size={13} />
-                  {loadingOversized ? 'Loading diff…' : 'Load Anyway'}
+                  {loadingOversized ? '正在加载 Diff…' : '仍然加载'}
                 </button>
               )}
               {onOpenExternal && (
@@ -211,7 +210,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'editor')}
                 >
                   <ExternalLink size={13} />
-                  Open in External Editor
+                  在外部编辑器打开
                 </button>
               )}
             </div>
@@ -236,14 +235,13 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Minified file detected</strong>
-                  <span className="badge badge-warn mono">Minified</span>
+                  <strong style={{ fontSize: 13 }}>检测到压缩文件</strong>
+                  <span className="badge badge-warn mono" >已压缩</span>
                   <span className="badge mono">{formatByteSize(file.byteSize)}</span>
-                  <span className="badge mono">&gt; 2,000 chars/line</span>
+                  <span className="badge mono">单行超过 2,000 个字符</span>
                 </div>
                 <p style={{ margin: '5px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  Contains single lines longer than 2,000 characters. Diff rendering is paused by
-                  default to avoid main-thread layout stalls.
+                  部分行超过 2,000 个字符，默认折叠 Diff 以避免卡顿。
                 </p>
               </div>
             </div>
@@ -274,7 +272,7 @@ export function FallbackCards({
                   onClick={() => onLoadAnyway(file)}
                 >
                   <Download size={13} />
-                  {loadingOversized ? 'Loading diff…' : 'Load Anyway'}
+                  {loadingOversized ? '正在加载 Diff…' : '仍然加载'}
                 </button>
               )}
               {onOpenExternal && (
@@ -285,7 +283,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'editor')}
                 >
                   <ExternalLink size={13} />
-                  Open in External Editor
+                  在外部编辑器打开
                 </button>
               )}
             </div>
@@ -310,15 +308,15 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Binary file changed</strong>
-                  <span className="badge mono">Binary</span>
+                  <strong style={{ fontSize: 13 }}>二进制文件已改动</strong>
+                  <span className="badge mono" >二进制</span>
                   <span className="badge mono">{formatByteSize(file.byteSize)}</span>
                   <span className="badge mono">
-                    <Lock size={10} /> Read-only
+                    <Lock size={10} /> 只读
                   </span>
                 </div>
                 <p style={{ margin: '5px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  Binary blobs cannot be displayed as a text diff or edited inline.
+                  二进制文件不支持文本 Diff 和内联编辑。
                 </p>
               </div>
             </div>
@@ -333,7 +331,7 @@ export function FallbackCards({
                     onClick={() => onOpenExternal(file, 'editor')}
                   >
                     <ExternalLink size={13} />
-                    Open in External Editor
+                    在外部编辑器打开
                   </button>
                   <button
                     type="button"
@@ -342,7 +340,7 @@ export function FallbackCards({
                     onClick={() => onOpenExternal(file, 'terminal')}
                   >
                     <Terminal size={13} />
-                    Open in Terminal
+                    在终端打开
                   </button>
                 </>
               )}
@@ -365,10 +363,10 @@ export function FallbackCards({
               >
                 <ImageIcon size={16} />
               </span>
-              <strong style={{ fontSize: 13 }}>Image asset</strong>
-              <span className="badge mono">Image</span>
+              <strong style={{ fontSize: 13 }}>图片资源</strong>
+              <span className="badge mono" >图片</span>
               <span className="badge mono">
-                <Lock size={10} /> Read-only
+                <Lock size={10} /> 只读
               </span>
             </div>
 
@@ -383,7 +381,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'editor')}
                 >
                   <ExternalLink size={13} />
-                  Open in External Editor
+                  在外部编辑器打开
                 </button>
               )}
             </div>
@@ -408,10 +406,10 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Symbolic link</strong>
+                  <strong style={{ fontSize: 13 }}>符号链接</strong>
                   <span className="badge mono">Symlink</span>
                   <span className="badge badge-warn mono">
-                    <Lock size={10} /> Read-only
+                    <Lock size={10} /> 只读
                   </span>
                 </div>
                 <div
@@ -427,11 +425,10 @@ export function FallbackCards({
                     wordBreak: 'break-all',
                   }}
                 >
-                  {file.path} → {file.symlinkTarget ?? '(unresolved target)'}
+                  {file.path} → {file.symlinkTarget ?? '(无法解析目标)'}
                 </div>
                 <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  {file.readOnlyReason ?? 'Symlink is read-only'}. Inline editing is disabled for
-                  symbolic links.
+                  Symlink 仅支持查看，无法在此处编辑。
                 </p>
               </div>
             </div>
@@ -445,7 +442,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'terminal')}
                 >
                   <Terminal size={13} />
-                  Open in Terminal
+                  在终端打开
                 </button>
               </div>
             )}
@@ -470,17 +467,15 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Git LFS pointer object</strong>
+                  <strong style={{ fontSize: 13 }}>Git LFS 指针</strong>
                   <span className="badge mono">Git LFS</span>
                   <span className="badge mono">{formatByteSize(file.byteSize)}</span>
                   <span className="badge mono">
-                    <Lock size={10} /> Read-only
+                    <Lock size={10} /> 只读
                   </span>
                 </div>
                 <p style={{ margin: '5px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  Managed by Git Large File Storage (<code className="mono">spec/v1</code> SHA-256
-                  pointer). Inline editing is disabled; inspect or fetch LFS objects via Terminal or
-                  an external editor.
+                  文件由 Git LFS 管理，可通过终端或外部编辑器查看或获取完整内容。
                 </p>
               </div>
             </div>
@@ -494,7 +489,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'terminal')}
                 >
                   <Terminal size={13} />
-                  Open in Terminal
+                  在终端打开
                 </button>
                 <button
                   type="button"
@@ -503,7 +498,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'editor')}
                 >
                   <ExternalLink size={13} />
-                  Open in External Editor
+                  在外部编辑器打开
                 </button>
               </div>
             )}
@@ -528,10 +523,10 @@ export function FallbackCards({
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <strong style={{ fontSize: 13 }}>Git Submodule (Read-Only)</strong>
+                  <strong style={{ fontSize: 13 }}>Git Submodule</strong>
                   <span className="badge badge-warn mono">Submodule</span>
                   <span className="badge mono">
-                    <Lock size={10} /> BR-006 Read-only
+                    <Lock size={10} /> Submodule 只读
                   </span>
                 </div>
                 {file.submoduleStatus && (
@@ -551,9 +546,7 @@ export function FallbackCards({
                   </div>
                 )}
                 <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)', fontSize: 12 }}>
-                  {file.readOnlyReason ?? 'Submodule pointer is read-only'}. Recursive submodule
-                  mutations are disabled in v1; open in Terminal or add the submodule directory as a
-                  tracked repository.
+                  无法在此处修改 Submodule，请在终端打开，或将其目录单独添加为仓库。
                 </p>
               </div>
             </div>
@@ -567,7 +560,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'terminal')}
                 >
                   <Terminal size={13} />
-                  Open in Terminal
+                  在终端打开
                 </button>
                 <button
                   type="button"
@@ -576,7 +569,7 @@ export function FallbackCards({
                   onClick={() => onOpenExternal(file, 'editor')}
                 >
                   <ExternalLink size={13} />
-                  Open in External Editor
+                  在外部编辑器打开
                 </button>
               </div>
             )}
