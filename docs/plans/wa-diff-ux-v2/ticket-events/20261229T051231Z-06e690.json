@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "20261229T051231Z-06e690",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T05:12:31Z",
+  "seq": 1798521151440112000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "check",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "848ffe0100d6df7b1e45944b8fae6bfcefdfb5a9",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-check-848ffe01.md",
+    "note": "FR-010 stale review and draft regressions cleared. All 142 Rust, 73 frontend, 62 functional, 43 WebKit and 14 production-preview safety checks passed. Signed 71919359 met smoke and all five-run limits. Fingerprint unchanged. GATE-003 and seven-day trial remain separate.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ]
+  }
+}
