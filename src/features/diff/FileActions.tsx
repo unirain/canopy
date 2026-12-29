@@ -11,7 +11,7 @@ export interface FileActions {
   canDiscard: boolean;
   onRefresh: () => void;
   onEdit: (file: DiffFileEntry) => void;
-  onInspect: (filePath: string, mode: 'blame_drawer' | 'history_drawer') => void;
+  onHistory: (filePath: string) => void;
 }
 
 export function FileMenu({ file, actions, anchor, onClose, tree }: {
@@ -44,14 +44,13 @@ export function FileMenu({ file, actions, anchor, onClose, tree }: {
         {file.editable && <button onClick={() => { onClose(); actions.onEdit(file); }}>
           <Pencil size={14} />编辑
         </button>}
-        {inspectable && <button onClick={() => { onClose(); actions.onInspect(path, 'blame_drawer'); }}>Blame</button>}
         <button onClick={() => { onClose(); void openExternal(`${worktreePath}/${path}`, 'editor'); }}>
           <ExternalLink size={14} />{zhCN.externalEditor}
         </button>
         <hr />
       </>}
       {inspectable && <button data-testid={`file-history-btn-${path}`}
-        onClick={() => { onClose(); actions.onInspect(path, 'history_drawer'); }}><History size={14} />查看文件历史</button>}
+        onClick={() => { onClose(); actions.onHistory(path); }}><History size={14} />查看文件历史</button>}
       <button data-testid={`file-copy-path-${path}`} onClick={() => void copy()}><Copy size={14} />复制相对路径</button>
       {actions.canDiscard && (file.unstaged || untracked) && file.status !== 'conflicted' && file.kind !== 'submodule' &&
         <><hr /><button className="wb-caution" data-testid={`discard-item-btn-${path}`} onClick={discard}>

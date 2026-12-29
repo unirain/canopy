@@ -20,12 +20,21 @@ import type {
   WorkerPoolOptions,
 } from '@pierre/diffs/react';
 import { DiffVirtualizer } from './DiffVirtualizer';
-import type { DiffFileEntry, DiffScope } from '../../types/ipc';
+import { BlameDiffRenderer } from './BlameDiffRenderer';
+import type { BlameLine, DiffFileEntry, DiffHunk, DiffScope } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
 
 export interface DiffRendererAdapterProps {
   file: DiffFileEntry;
   scope?: DiffScope;
+  blameEnabled?: boolean;
+  oldRef?: string | null;
+  newRef?: string | null;
+  prefetchedBlame?: { old: BlameLine[]; new: BlameLine[] };
+  onInspectCommit?: (sha: string) => void;
+  renderHunkControls?: (hunk: DiffHunk) => ReactNode;
+  compactBlame?: boolean;
+  continuous?: boolean;
   layout: DiffViewLayout;
   showWhitespace?: boolean;
   wordWrap?: boolean;
@@ -706,6 +715,7 @@ function PierreDiffRendererInner({
 
 function ExpandedFile(props: DiffRendererAdapterProps & { scope: DiffScope }) {
   const { file, scope } = props;
+  const blame = props.blameEnabled || props.prefetchedBlame;
   const host = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState<DiffFileEntry | null>();
   useEffect(() => {
@@ -724,7 +734,11 @@ function ExpandedFile(props: DiffRendererAdapterProps & { scope: DiffScope }) {
         if (active) setFull(null);
       }
     };
-    // Avoid eagerly materializing both sides of every file in a multi-repo Inbox.
+    // Only the active file can be in Blame mode. Other cards defer full context.
+    if (blame || typeof IntersectionObserver === 'undefined') {
+      void load();
+      return () => { active = false; };
+    }
     const observer = new IntersectionObserver(entries => {
       if (active && entries.some(entry => entry.isIntersecting)) {
         observer.disconnect();
@@ -733,14 +747,17 @@ function ExpandedFile(props: DiffRendererAdapterProps & { scope: DiffScope }) {
     }, { rootMargin: '280px' });
     if (host.current) observer.observe(host.current);
     return () => { active = false; observer.disconnect(); };
-  }, [file.diffSha256, file.path, file.worktreePath, scope]);
+  }, [file.diffSha256, file.path, file.worktreePath, scope, blame]);
 
   return (
-    <div ref={host}>
+    <div ref={host} style={blame && !props.continuous
+      ? { display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' } : undefined}>
       {full === null && <div role="status" style={{ padding: 8, color: 'var(--text-muted)' }}>
         无法载入完整上下文，仍可查看改动。请刷新后重试。
       </div>}
-      <PierreDiffRendererInner {...props} file={full ?? file} />
+      {blame
+        ? <BlameDiffRenderer {...props} file={full ? { ...file, oldContent: full.oldContent, newContent: full.newContent } : file} />
+        : <PierreDiffRendererInner {...props} file={full ?? file} />}
     </div>
   );
 }
@@ -749,14 +766,21 @@ export function DiffRendererAdapter(props: DiffRendererAdapterProps) {
   const existingPool = useWorkerPool();
   const existingVirtualizer = useVirtualizer();
 
-  if (!supportsPierreWorkerRuntime()) {
-    return <FallbackDiffRenderer {...props} />;
-  }
-
   const { file, scope } = props;
   const expand = props.collapseUnchanged === false && scope && file.kind === 'text' &&
     (file.status === 'modified' || file.status === 'renamed') &&
     file.oldContent === undefined && file.newContent === undefined;
+  if (props.blameEnabled || props.prefetchedBlame) {
+    const key = JSON.stringify([file.worktreePath, file.path, file.diffSha256, props.oldRef, props.newRef]);
+    return expand && scope
+      ? <ExpandedFile key={key} {...props} scope={scope} />
+      : <BlameDiffRenderer key={key} {...props} />;
+  }
+
+  if (!supportsPierreWorkerRuntime()) {
+    return <FallbackDiffRenderer {...props} />;
+  }
+
   let content: ReactNode = expand && scope
     ? <ExpandedFile key={file.diffSha256} {...props} scope={scope} />
     : <PierreDiffRendererInner {...props} />;

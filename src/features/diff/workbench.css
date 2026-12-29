@@ -150,6 +150,17 @@
 .wb-warning input { flex: none; }
 .wb-canvas { container-type: inline-size; }
 .wb-canvas[hidden] { display: none !important; }
+.wb-single-blame { height: 100%; }
+.wb-single-blame > article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+}
+.wb-single-blame .wb-blame-patch { min-height: 0; }
+.wb-blame-patch .blame-header > div { flex: 1 1 100%; min-width: 0; }
+.wb-blame-patch .wb-hunk { font-family: var(--font-ui); }
+.wb-button.wb-focus-blame { color: var(--accent); background: var(--bg-selected); border-radius: 12px; }
 .wb-expand { padding: 4px 10px; border-bottom: 1px solid var(--border-subtle); }
 .wb-file-header { flex-wrap: wrap; padding: 7px 10px; border-bottom: 1px solid var(--border-subtle); }
 .wb-filename { flex: 1 1 230px; font-size: 11px; }

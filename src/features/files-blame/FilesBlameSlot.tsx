@@ -151,7 +151,8 @@ export function FilesBlameSlot({
   }, [isFilesTab, worktree.path, initialFilePath, filesRefreshTick]);
 
   // Load file contents when viewing the file (either `files_tab` or `blame_drawer` in blame view).
-  const needsFileContent = Boolean(selectedFilePath) && (isFilesTab || drawerView === 'blame');
+  const showBlameDrawer = mode === 'blame_drawer' && drawerView === 'blame';
+  const needsFileContent = Boolean(selectedFilePath) && (isFilesTab || showBlameDrawer);
 
   useEffect(() => {
     if (!needsFileContent || !selectedFilePath) {
@@ -191,8 +192,7 @@ export function FilesBlameSlot({
   }, [needsFileContent, worktree.path, selectedFilePath]);
 
   // Load Git Blame on demand when Blame is enabled and viewer is active.
-  const shouldFetchBlame =
-    Boolean(selectedFilePath) && blameEnabled && (isFilesTab || drawerView === 'blame');
+  const shouldFetchBlame = needsFileContent && blameEnabled;
 
   useEffect(() => {
     if (!shouldFetchBlame || !selectedFilePath) {
@@ -288,8 +288,7 @@ export function FilesBlameSlot({
             background: 'var(--bg-surface)',
           }}
         >
-        {/* Quick Blame / History Drawer Switcher */}
-        <div
+        {mode === 'blame_drawer' && <div
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -379,11 +378,11 @@ export function FilesBlameSlot({
           >
             {worktree.branch || worktree.headShortSha || 'HEAD'}
           </span>
-        </div>
+        </div>}
 
         {/* Drawer Body */}
         <div style={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-          {drawerView === 'blame' ? (
+          {showBlameDrawer ? (
             <FileViewerWithBlame
               filePath={selectedFilePath}
               content={fileContent}

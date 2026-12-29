@@ -237,6 +237,10 @@ describe('FilesBlameSlot in files_tab mode', () => {
       expect(view.getByTestId('file-line-3').textContent).toContain('Number.isNaN');
     });
 
+    expect(view.getByText('export').style.color).toBe('var(--accent)');
+    expect(view.getByText('// Guard against NaN').style.color).toBe('var(--text-muted)');
+    expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'get_file_blame')).toBe(false);
+
     // Toggle on-demand Git Blame and verify gutter attribution + uncommitted badge + clickable SHA.
     fireEvent.click(view.getByTestId('toggle-blame-btn'));
     await waitFor(() => {
@@ -244,6 +248,11 @@ describe('FilesBlameSlot in files_tab mode', () => {
       expect(view.getByTestId('blame-commit-btn-3').textContent).toBe('2222222');
       expect(view.getByTestId('blame-uncommitted-label-4').textContent).toBe('未提交');
     });
+
+    expect(invokeSpy.mock.calls.find(([cmd]) => cmd === 'get_file_blame')?.[1]).toEqual({
+      worktreePath: '/tmp/wa-diff', filePath: 'src/core/delta.ts', rev: null,
+    });
+    expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'get_diff_file_blame')).toBe(false);
 
     // Clicking blame commit SHA invokes `onInspectCommit(fullSha)`.
     fireEvent.click(view.getByTestId('blame-commit-btn-3'));
@@ -421,6 +430,11 @@ describe('FilesBlameSlot in blame_drawer and history_drawer modes', () => {
       expect(badge.textContent).toContain('src/modern/new.ts');
       expect(view.getByTestId('history-load-more-btn')).toBeTruthy();
     });
+
+    expect(view.queryByTestId('drawer-switch-blame')).toBeNull();
+    expect(view.queryByTestId('toggle-blame-btn')).toBeNull();
+    expect(view.queryByTestId('file-viewer-with-blame')).toBeNull();
+    expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'get_file_blame' || cmd === 'read_repo_file')).toBe(false);
 
     // Trigger bounded Load More -> requests limit 100.
     fireEvent.click(view.getByTestId('history-load-more-btn'));

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useBlameStore } from '../../components/diff/blameStore';
 import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
 import type { DiffBundle, DiffFileEntry, WorktreeSummary } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
@@ -24,6 +25,7 @@ export interface DiffStoreState {
   collapseUnchanged: boolean;
   showWhitespace: boolean;
   wordWrap: boolean;
+  diffBlameEnabled: boolean;
   fileTreeCollapsed: boolean;
   fileSearchQuery: string;
   activeFileKey: string | null;
@@ -45,6 +47,8 @@ export interface DiffStoreState {
   toggleShowWhitespace: () => void;
   setWordWrap: (value: boolean) => void;
   toggleWordWrap: () => void;
+  setDiffBlameEnabled: (value: boolean) => void;
+  toggleDiffBlame: () => void;
   setFileTreeCollapsed: (value: boolean) => void;
   toggleFileTreeCollapsed: () => void;
   setFileSearchQuery: (query: string) => void;
@@ -69,6 +73,7 @@ const INITIAL_DATA = {
   collapseUnchanged: true,
   showWhitespace: false,
   wordWrap: true,
+  diffBlameEnabled: false,
   fileTreeCollapsed: false,
   fileSearchQuery: '',
   activeFileKey: null as string | null,
@@ -80,8 +85,8 @@ const INITIAL_DATA = {
 };
 
 function readViewPrefs() {
-  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap } = readUiPrefs();
-  return { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap };
+  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap, diffBlameEnabled } = readUiPrefs();
+  return { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap, diffBlameEnabled };
 }
 
 export const useDiffStore = create<DiffStoreState>((set, get) => ({
@@ -108,6 +113,9 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
 
   setWordWrap: (wordWrap) => set({ wordWrap }),
   toggleWordWrap: () => set((state) => ({ wordWrap: !state.wordWrap })),
+
+  setDiffBlameEnabled: (diffBlameEnabled) => set({ diffBlameEnabled }),
+  toggleDiffBlame: () => set((state) => ({ diffBlameEnabled: !state.diffBlameEnabled })),
 
   setFileTreeCollapsed: (fileTreeCollapsed) => set({ fileTreeCollapsed }),
   toggleFileTreeCollapsed: () =>
@@ -221,7 +229,8 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
       };
     }),
 
-  invalidateRepoCache: (repoKey) =>
+  invalidateRepoCache: (repoKey) => {
+    useBlameStore.getState().evictAll();
     set((state) => {
       if (!repoKey) {
         return {
@@ -241,18 +250,20 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
         cachedBundlesByRepo: nextBundles,
         oversizedOverridesByRepo: nextOverrides,
       };
-    }),
+    });
+  },
 
   reset: () => set({ ...INITIAL_DATA }),
 }));
 
 useDiffStore.subscribe((state, previous) => {
-  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap } = state;
+  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap, diffBlameEnabled } = state;
   if (
     layout !== previous.layout || viewMode !== previous.viewMode ||
     collapseUnchanged !== previous.collapseUnchanged ||
-    showWhitespace !== previous.showWhitespace || wordWrap !== previous.wordWrap
+    showWhitespace !== previous.showWhitespace || wordWrap !== previous.wordWrap ||
+    diffBlameEnabled !== previous.diffBlameEnabled
   ) {
-    patchUiPrefs({ layout, viewMode, collapseUnchanged, showWhitespace, wordWrap });
+    patchUiPrefs({ layout, viewMode, collapseUnchanged, showWhitespace, wordWrap, diffBlameEnabled });
   }
 });

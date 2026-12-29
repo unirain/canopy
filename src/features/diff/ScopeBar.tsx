@@ -45,6 +45,7 @@ export function ViewOptions() {
           ['collapse-unchanged', '折叠未改动上下文', store.collapseUnchanged, store.toggleCollapseUnchanged],
           ['word-wrap', '自动换行', store.wordWrap, store.toggleWordWrap],
           ['whitespace', '显示空白符', store.showWhitespace, store.toggleShowWhitespace],
+          ['diff-blame', '行提交者 (Blame)', store.diffBlameEnabled, store.toggleDiffBlame],
           ['file-tree', '折叠文件列表', store.fileTreeCollapsed, store.toggleFileTreeCollapsed],
         ] as const).map(([id, title, value, change]) => (
           <button key={id} data-testid={`toggle-${id}`} aria-pressed={value} onClick={change}>

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T091719Z-ae3bba",
+  "ticket": "wa-diff-ux-v3",
+  "type": "task",
+  "at": "2026-12-29T09:17:19Z",
+  "seq": 1798535839808224000,
+  "branch": "feat/ux-v3-task-003-blame-diff-and-workbench",
+  "data": {
+    "task": "TASK-003",
+    "status": "Done",
+    "commit": "",
+    "note": "91 tests passed, 70 functional. Two WebKit rounds checked single, continuous and 4000-line wrap after resolving a header overlap."
+  }
+}

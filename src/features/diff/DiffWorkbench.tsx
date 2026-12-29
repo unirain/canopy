@@ -17,6 +17,7 @@ import type {
   Annotation,
   DiffBundle,
   DiffFileEntry,
+  DiffHunk,
   DiffScope,
 } from '../../types/ipc';
 import { canonicalScopeKey } from '../../types/ipc';
@@ -42,11 +43,6 @@ import { DiffFileTree } from './DiffFileTree';
 import { FallbackCards } from './FallbackCards';
 import type { ExternalToolKind } from './FallbackCards';
 import { makeFileKey, useDiffStore } from './diffStore';
-
-interface BlameDrawerState {
-  filePath: string;
-  mode: 'blame_drawer' | 'history_drawer';
-}
 
 function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -74,27 +70,6 @@ export function guardDiffNavigation(action: () => void) {
   else action();
 }
 
-function buildBundleFromFiles(scopeKey: string, files: DiffFileEntry[]): DiffBundle {
-  let totalInsertions = 0;
-  let totalDeletions = 0;
-  let viewedCount = 0;
-  for (const f of files) {
-    totalInsertions += f.insertions;
-    totalDeletions += f.deletions;
-    if (f.viewedStatus === 'viewed') {
-      viewedCount += 1;
-    }
-  }
-  return {
-    scopeKey,
-    files,
-    totalInsertions,
-    totalDeletions,
-    viewedCount,
-    totalFiles: files.length,
-  };
-}
-
 function shouldRenderFallbackCard(file: DiffFileEntry): boolean {
   if (file.kind === 'text') {
     return false;
@@ -109,15 +84,17 @@ function shouldRenderFallbackCard(file: DiffFileEntry): boolean {
 }
 
 function DiffScrollSurface({
+  singleBlame,
   className,
   style,
   children,
 }: {
+  singleBlame: boolean;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  if (!supportsPierreWorkerRuntime()) {
+  if (singleBlame || !supportsPierreWorkerRuntime()) {
     return (
       <div className={className} style={style}>
         {children}
@@ -143,7 +120,7 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
   // Git delivers staged and unstaged patches separately. Show the exact patch
   // targeted by each button, but retain the original file as the review identity.
   const parts = useMemo(() => {
-    if (!controls || file.hunks.length < 2) return [file];
+    if (!controls || options.blameEnabled || file.hunks.length < 2) return [file];
     return file.hunks.map((hunk) => ({
       ...file,
       diffSha256: `${file.diffSha256}:${hunk.index}:${hunk.staged}`,
@@ -152,22 +129,32 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
       newContent: undefined,
       hunks: [hunk],
     }));
-  }, [file, controls]);
+  }, [file, controls, options.blameEnabled]);
   if (!controls || !file.hunks.length) return <DiffRendererAdapter file={file} {...options} />;
+  const renderHunkControls = (hunk: DiffHunk, children?: ReactNode) => (
+    <div key={`${file.diffSha256}:${hunk.index}:${hunk.staged}`}
+      data-testid={`hunk-stage-slot-${file.path}-${hunk.index}`}
+      data-hunk-index={hunk.index} data-hunk-staged={hunk.staged}>
+      <HunkStageControls file={file} hunk={hunk} onMutated={onMutated} blocked={blocked} />
+      {children}
+    </div>
+  );
+  // Blame needs the original combined patch, including for partially staged files.
+  if (options.blameEnabled) {
+    return (
+      <div className="wb-blame-patch" data-testid={`hunk-controls-bar-${file.path}`}>
+        <DiffRendererAdapter file={file} {...options} renderHunkControls={renderHunkControls} />
+      </div>
+    );
+  }
   // Expanded context is one whole file. Keep the exact staging patches for
   // every Hunk while displaying the complete before and after sides only once.
   const expanded = options.collapseUnchanged === false && file.kind === 'text';
   return (
     <div data-testid={`hunk-controls-bar-${file.path}`}>
-      {parts.map((part) => {
-        const hunk = part.hunks[0];
-        return <div key={`${part.diffSha256}:${hunk.staged}`}
-          data-testid={`hunk-stage-slot-${file.path}-${hunk.index}`}
-          data-hunk-index={hunk.index} data-hunk-staged={hunk.staged}>
-          <HunkStageControls file={file} hunk={hunk} onMutated={onMutated} blocked={blocked} />
-          {!expanded && <DiffRendererAdapter file={part} {...options} />}
-        </div>;
-      })}
+      {parts.map((part) => renderHunkControls(part.hunks[0],
+        !expanded && <DiffRendererAdapter file={part} {...options} />
+      ))}
       {expanded && <DiffRendererAdapter file={file} {...options} />}
     </div>
   );
@@ -180,7 +167,6 @@ function DiffWorkbenchInner({
   mode,
   hideInternalTopbar,
   worktree,
-  allDirtyFiles,
   scope,
   onScopeChange,
   onModeChange,
@@ -191,6 +177,7 @@ function DiffWorkbenchInner({
   const collapseUnchanged = useDiffStore((s) => s.collapseUnchanged);
   const showWhitespace = useDiffStore((s) => s.showWhitespace);
   const wordWrap = useDiffStore((s) => s.wordWrap);
+  const diffBlameEnabled = useDiffStore((s) => s.diffBlameEnabled);
   const fileTreeCollapsed = useDiffStore((s) => s.fileTreeCollapsed);
   const fileSearchQuery = useDiffStore((s) => s.fileSearchQuery);
   const activeFileKey = useDiffStore((s) => s.activeFileKey);
@@ -210,19 +197,9 @@ function DiffWorkbenchInner({
   const setOversizedOverride = useDiffStore((s) => s.setOversizedOverride);
   const invalidateRepoCache = useDiffStore((s) => s.invalidateRepoCache);
 
-  const effectiveScope: DiffScope = useMemo(
-    () => (mode === 'all_dirty' ? { kind: 'uncommitted' } : scope),
-    [mode, scope]
-  );
-  const scopeKey = useMemo(() => canonicalScopeKey(effectiveScope), [effectiveScope]);
-  const repoKey = useMemo(() => {
-    if (mode === 'all_dirty') return '__all_dirty__';
-    return worktree?.repoCommonGitDir || worktree?.repoId || '__none__';
-  }, [mode, worktree?.repoCommonGitDir, worktree?.repoId]);
-  const bundleKey = useMemo(() => {
-    if (mode === 'all_dirty') return `all_dirty::${scopeKey}`;
-    return `${worktree?.path ?? ''}::${scopeKey}`;
-  }, [mode, scopeKey, worktree?.path]);
+  const scopeKey = canonicalScopeKey(scope);
+  const repoKey = worktree?.repoCommonGitDir || worktree?.repoId || '__none__';
+  const bundleKey = `${worktree?.path ?? ''}::${scopeKey}`;
 
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -240,7 +217,7 @@ function DiffWorkbenchInner({
   }, [editingFileKey, inlineEditDirty, worktree]);
   useLayoutEffect(() => () => useDiffStore.setState({ draftOwner: null }), []);
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
-  const [blameDrawer, setBlameDrawer] = useState<BlameDrawerState | null>(null);
+  const [historyPath, setHistoryPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
   const [editingSnapshot, setEditingSnapshot] = useState<DiffFileEntry | null>(null);
   useEffect(() => {
@@ -256,7 +233,7 @@ function DiffWorkbenchInner({
 
   useEffect(() => {
     setMenu(null);
-    setBlameDrawer(null);
+    setHistoryPath(null);
     setEditingFileKey(null);
     setInlineEditDirty(false);
     setFileSearchQuery('');
@@ -292,26 +269,20 @@ function DiffWorkbenchInner({
   }, []);
 
   useEffect(() => {
-    if (!pendingNavAction && !blameDrawer) return;
+    if (!pendingNavAction && !historyPath) return;
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       if (pendingNavAction) handleCancelDiscardDraft();
-      else setBlameDrawer(null);
+      else setHistoryPath(null);
     };
     window.addEventListener('keydown', close);
     return () => window.removeEventListener('keydown', close);
-  }, [pendingNavAction, blameDrawer, handleCancelDiscardDraft]);
+  }, [pendingNavAction, historyPath, handleCancelDiscardDraft]);
 
-  // Load diff bundle from IPC (or use `allDirtyFiles` prop when provided).
   useEffect(() => {
     if (unavailable) return;
-    if (mode === 'all_dirty' && allDirtyFiles !== undefined) {
-      setLoadError(null);
-      setIsLoading(false);
-      return;
-    }
-    if (mode !== 'all_dirty' && !worktree) {
+    if (!worktree) {
       setLoadError(null);
       setIsLoading(false);
       return;
@@ -323,13 +294,10 @@ function DiffWorkbenchInner({
 
     const fetchDiff = async () => {
       try {
-        const bundle =
-          mode === 'all_dirty'
-            ? await invoke<DiffBundle>('get_all_dirty_diff', { worktreeIds: null })
-            : await invoke<DiffBundle>('get_worktree_diff', {
-                worktreePath: worktree!.path,
-                scope: effectiveScope,
-              });
+        const bundle = await invoke<DiffBundle>('get_worktree_diff', {
+          worktreePath: worktree.path,
+          scope,
+        });
         if (cancelled) return;
         putCachedBundle(repoKey, bundleKey, bundle);
         setLastBundle({ key: bundleKey, value: bundle });
@@ -347,12 +315,10 @@ function DiffWorkbenchInner({
       cancelled = true;
     };
   }, [
-    allDirtyFiles,
     unavailable,
     bundleKey,
-    effectiveScope,
+    scope,
     refreshVersion,
-    mode,
     putCachedBundle,
     repoKey,
     worktree,
@@ -367,13 +333,13 @@ function DiffWorkbenchInner({
 
   // Fetch annotations independently so review metadata never blocks rendering.
   useEffect(() => {
-    if (mode !== 'all_dirty' && !worktree) {
+    if (!worktree) {
       setAnnotations([]);
       return;
     }
     let cancelled = false;
     void invoke<Annotation[]>('list_annotations', {
-      worktreePath: mode === 'all_dirty' ? null : worktree?.path ?? null,
+      worktreePath: worktree.path,
       scopeKey,
     })
       .then((list) => {
@@ -390,20 +356,17 @@ function DiffWorkbenchInner({
     return () => {
       cancelled = true;
     };
-  }, [refreshVersion, mode, scopeKey, worktree]);
+  }, [refreshVersion, scopeKey, worktree]);
 
   const rawBundle: DiffBundle = useMemo(() => {
-    if (mode === 'all_dirty' && allDirtyFiles !== undefined) {
-      return buildBundleFromFiles('uncommitted', allDirtyFiles);
-    }
     const cached = cachedBundlesByRepo[repoKey]?.[bundleKey];
     if (cached) {
       return cached;
     }
     // Keep the editor and scroll surface mounted during cache invalidation.
     if (lastBundle?.key === bundleKey) return lastBundle.value;
-    return buildBundleFromFiles(scopeKey, []);
-  }, [allDirtyFiles, bundleKey, cachedBundlesByRepo, mode, repoKey, scopeKey, lastBundle]);
+    return { scopeKey, files: [], totalInsertions: 0, totalDeletions: 0, viewedCount: 0, totalFiles: 0 };
+  }, [bundleKey, cachedBundlesByRepo, repoKey, scopeKey, lastBundle]);
 
   // Overlay any `Load Anyway` oversized file entries onto the active bundle.
   const effectiveFiles: DiffFileEntry[] = useMemo(() => {
@@ -481,13 +444,15 @@ function DiffWorkbenchInner({
     const escaped = fileKey.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const card = container.querySelector(`[data-file-card-key="${escaped}"]`);
     if (!card) return;
-    const hunkEl =
-      card.querySelector(`[data-hunk-index="${hunkIndex}"]`) ??
-      card.querySelectorAll('[data-line-kind="hunk"]')[hunkIndex] ??
-      card;
-    if (hunkEl && typeof hunkEl.scrollIntoView === 'function') {
-      hunkEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const slot = card.querySelector(`[data-hunk-index="${hunkIndex}"]`);
+    const viewport = card.querySelector('.blame-viewport');
+    // A virtualized DOM contains only a window of the file's hunk headers.
+    if (!slot && viewport && viewport.getAttribute('data-scroll') !== 'flow') {
+      viewport.dispatchEvent(new CustomEvent('wa-diff:scroll-hunk', { detail: hunkIndex }));
+      return;
     }
+    const target = slot ?? card.querySelectorAll('[data-line-kind="hunk"]')[hunkIndex] ?? card;
+    target.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, []);
 
   const handleSelectFile = useCallback(
@@ -589,7 +554,7 @@ function DiffWorkbenchInner({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isEditableKeyboardTarget(event.target) ||
-        document.querySelector('[aria-modal="true"], .wb-popover')) {
+        historyPath || document.querySelector('[aria-modal="true"], .wb-popover, .blame-popover')) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -613,7 +578,7 @@ function DiffWorkbenchInner({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleNextFile, handleNextHunk, handlePrevFile, handlePrevHunk]);
+  }, [historyPath, handleNextFile, handleNextHunk, handlePrevFile, handlePrevHunk]);
 
   const handleLoadOversized = useCallback(
     async (file: DiffFileEntry) => {
@@ -628,7 +593,7 @@ function DiffWorkbenchInner({
       try {
         const loaded = await invoke<DiffFileEntry>('load_oversized_file_diff', {
           worktreePath: file.worktreePath,
-          scope: effectiveScope,
+          scope,
           filePath: file.path,
         });
         setOversizedOverride(repoKey, key, loaded);
@@ -641,7 +606,7 @@ function DiffWorkbenchInner({
         setLoadingOversizedKeys((prev) => ({ ...prev, [key]: false }));
       }
     },
-    [effectiveScope, repoKey, setOversizedOverride]
+    [scope, repoKey, setOversizedOverride]
   );
 
   const handleOpenExternal = (file: DiffFileEntry, kind: ExternalToolKind) => {
@@ -657,20 +622,25 @@ function DiffWorkbenchInner({
 
   const handleScopeChangeGuarded = useCallback(
     (nextScope: DiffScope) => {
-      guardedAction(() => {
-        setBlameDrawer(null);
+      guardDiffNavigation(() => {
+        setHistoryPath(null);
         setEditingFileKey(null);
         setInlineEditDirty(false);
         onScopeChange(nextScope);
       });
     },
-    [guardedAction, onScopeChange]
+    [onScopeChange]
+  );
+
+  const handleInspectCommit = useCallback(
+    (sha: string) => handleScopeChangeGuarded({ kind: 'commit', sha }),
+    [handleScopeChangeGuarded]
   );
 
   const handleModeChangeGuarded = useCallback(
     (nextMode: DiffWorkbenchProps['mode']) => {
       guardedAction(() => {
-        setBlameDrawer(null);
+        setHistoryPath(null);
         setEditingFileKey(null);
         setInlineEditDirty(false);
         onModeChange(nextMode);
@@ -708,11 +678,9 @@ function DiffWorkbenchInner({
     return filteredFiles;
   }, [activeFile, filteredFiles, viewMode, unavailable, editingSnapshot]);
 
-  const groupByWorktree = useMemo(() => {
-    if (mode === 'all_dirty') return true;
-    const distinctWorktrees = new Set(effectiveFiles.map((f) => f.worktreePath));
-    return distinctWorktrees.size > 1;
-  }, [effectiveFiles, mode]);
+  const showBlame = diffBlameEnabled && !unavailable && !historyPath;
+  const singleBlame = showBlame && viewMode === 'single' && !!activeFile &&
+    !editingFileKey && !shouldRenderFallbackCard(activeFile);
 
   const isUncommittedContext = !unavailable && mode === 'diff' && scope.kind === 'uncommitted' && !!worktree;
   const currentFiles = isUncommittedContext && (cachedBundlesByRepo[repoKey]?.[bundleKey] || lastBundle?.key === bundleKey)
@@ -723,11 +691,11 @@ function DiffWorkbenchInner({
     canDiscard: isUncommittedContext && !worktree.conflictState.conflictedFiles.length,
     onRefresh: handleRequestRefresh,
     onEdit: (file) => {
-      setBlameDrawer(null);
+      setHistoryPath(null);
       handleToggleEditForFile(file);
       scrollToFileKey(makeFileKey(file));
     },
-    onInspect: (filePath, mode) => setBlameDrawer({ filePath, mode }),
+    onHistory: setHistoryPath,
   };
 
   return (
@@ -748,8 +716,8 @@ function DiffWorkbenchInner({
         background: 'var(--bg-app)',
       }}
     >
-      {!hideInternalTopbar && mode !== 'all_dirty' && <WorkbenchTopbar
-        mode={mode} worktree={worktree} scope={effectiveScope}
+      {!hideInternalTopbar && <WorkbenchTopbar
+        mode={mode} worktree={worktree} scope={scope}
         onModeChange={handleModeChangeGuarded} onScopeChange={handleScopeChangeGuarded}
         onRequestRefresh={handleRequestRefresh} openNoteCount={worktree?.openNoteCount ?? 0}
         onToggleNotes={() => window.dispatchEvent(new window.Event('wa-diff:toggle-notes'))}
@@ -850,7 +818,7 @@ function DiffWorkbenchInner({
       )}
 
       {/* Empty No-Worktree Selection Guard */}
-      {mode !== 'all_dirty' && !worktree ? (
+      {!worktree ? (
         <div
           data-testid="diff-no-worktree"
           style={{
@@ -870,18 +838,11 @@ function DiffWorkbenchInner({
             请选择仓库或 Worktree
           </strong>
           <p style={{ margin: 0, maxWidth: 400, fontSize: 12.5, color: 'var(--text-muted)' }}>
-            从侧栏选择 Worktree，或返回收件箱查看所有改动。
+            从侧栏的项目树中选择一个可用的 Worktree 查看改动。
           </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onModeChange('all_dirty')}
-          >
-            返回收件箱
-          </button>
         </div>
       ) : (
-        /* Main Workbench Split: Collapsible File Tree + Diff Stream + Optional Blame/History Drawer */
+        /* Main Workbench Split: Collapsible File Tree + Diff Stream + Optional History Drawer */
         <div
           style={{
             display: 'flex',
@@ -897,20 +858,20 @@ function DiffWorkbenchInner({
               activeFileKey={resolvedActiveFileKey}
               searchQuery={fileSearchQuery}
               collapsedDirs={collapsedDirs}
-              groupByWorktree={groupByWorktree}
+              groupByWorktree={false}
               viewedCount={rawBundle.viewedCount}
               totalFiles={rawBundle.totalFiles}
               onSearchChange={(text) => guardedAction(() => {
                 setEditingFileKey(null);
                 setFileSearchQuery(text);
               })}
-              actions={worktree ? fileActions : undefined}
+              actions={fileActions}
               stage={isUncommittedContext && !worktree.conflictState.conflictedFiles.length}
               untrackedDirs={rawBundle.untrackedDirs}
-              onSelectFile={(key) => { setBlameDrawer(null); handleSelectFile(key); }}
+              onSelectFile={(key) => { setHistoryPath(null); handleSelectFile(key); }}
               onToggleDir={toggleDirCollapsed}
             >
-              {worktree && (isUncommittedContext || ready) && <EmbeddedCommitBox
+              {(isUncommittedContext || ready) && <EmbeddedCommitBox
                 worktree={{ ...worktree, stagedCount, dirtyFileCount: currentFiles?.length ?? worktree.dirtyFileCount }}
                 onMutated={handleRequestRefresh} />}
             </DiffFileTree>
@@ -919,7 +880,7 @@ function DiffWorkbenchInner({
           {/* Center Virtualized Diff Stream */}
           <section
             ref={scrollAreaRef}
-            className="wb-canvas" aria-label="Diff 正文" hidden={!!blameDrawer}
+            className="wb-canvas" aria-label="Diff 正文" hidden={!!historyPath}
             style={{
               flex: 1,
               display: 'flex',
@@ -970,7 +931,7 @@ function DiffWorkbenchInner({
                 <strong style={{ color: 'var(--text-primary)', fontSize: 13.5 }}>
                   {fileSearchQuery
                     ? '没有匹配的文件'
-                    : effectiveScope.kind === 'uncommitted'
+                    : scope.kind === 'uncommitted'
                       ? '工作区干净'
                       : '当前范围内没有差异'}
                 </strong>
@@ -978,16 +939,18 @@ function DiffWorkbenchInner({
               </div>
             ) : (
               <DiffScrollSurface
+                singleBlame={singleBlame}
                 className="diff-workbench-scroll"
                 style={{
                   flex: 1,
                   minHeight: 0,
-                  overflowY: 'auto',
+                  overflowY: singleBlame ? 'hidden' : 'auto',
                   overflowX: 'hidden',
                   padding: '10px',
                 }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className={singleBlame ? 'wb-single-blame' : undefined}
+                  style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   {renderedFiles.map((file) => {
                     const fileKey = makeFileKey(file);
                     const isActive = fileKey === resolvedActiveFileKey;
@@ -1018,7 +981,6 @@ function DiffWorkbenchInner({
                         <ReviewCardHeader className="wb-file-header">
                           <div className="wb-filename">
                             <strong className="mono wb-truncate" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
-                              {groupByWorktree && `${file.repoName}/${file.worktreeName} · `}
                               {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
                             </strong>
                             <span className="mono" style={{color: 'var(--add-fg)'}}>+{file.insertions}</span>
@@ -1040,18 +1002,22 @@ function DiffWorkbenchInner({
                               aria-pressed={isFileEditing} onClick={() => handleToggleEditForFile(file)}>
                               <Pencil size={12} />{isFileEditing ? '完成' : '编辑'}
                             </button>}
-                            {worktree && file.status !== 'untracked' && file.kind === 'text' &&
-                              <button className="wb-button" data-testid={`file-blame-btn-${file.path}`}
-                                onClick={() => fileActions.onInspect(file.path, 'blame_drawer')}>Blame</button>}
+                            {showBlame && !isActive && !showFallback && !isFileEditing &&
+                              <button type="button" className="wb-button wb-focus-blame"
+                                data-testid={`focus-blame-${file.path}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelectFile(fileKey);
+                                }}>聚焦并加载 Blame</button>}
                             <button className="wb-button" title={zhCN.externalEditor} aria-label={zhCN.externalEditor}
                               data-testid={`file-external-btn-${file.path}`} onClick={() => void handleOpenExternal(file, 'editor')}>
                               <ExternalLink size={13} />
                             </button>
-                            {worktree && <button className="wb-button" title="文件操作" aria-label="文件操作"
+                            <button className="wb-button" title="文件操作" aria-label="文件操作"
                               data-testid={`file-menu-${file.path}`} aria-expanded={menu?.key === fileKey}
                               onClick={(e) => setMenu(menu?.key === fileKey ? null : { key: fileKey, anchor: e.currentTarget })}>
                               <Ellipsis size={16} />
-                            </button>}
+                            </button>
                             {menu?.key === fileKey && <FileMenu file={file} actions={fileActions}
                               anchor={menu.anchor} onClose={() => setMenu(null)} />}
                           </div>
@@ -1095,7 +1061,12 @@ function DiffWorkbenchInner({
                         ) : (
                           <FilePatch
                             file={file}
-                            scope={effectiveScope}
+                            scope={scope}
+                            blameEnabled={showBlame && isActive}
+                            oldRef={rawBundle.oldRef}
+                            newRef={rawBundle.newRef}
+                            onInspectCommit={handleInspectCommit}
+                            continuous={viewMode === 'continuous'}
                             controls={isUncommittedContext}
                             blocked={!!worktree?.conflictState.conflictedFiles.length}
                             onMutated={handleRequestRefresh}
@@ -1128,10 +1099,10 @@ function DiffWorkbenchInner({
             )}
           </section>
 
-          {/* Blame and history temporarily occupy the canvas column. */}
-          {blameDrawer && worktree && (
+          {/* File history temporarily occupies the canvas column. */}
+          {historyPath && (
             <aside
-              aria-label="Blame 与文件历史"
+              aria-label="文件历史"
               data-testid="diff-blame-drawer"
               style={{
                 flex: 1,
@@ -1158,8 +1129,7 @@ function DiffWorkbenchInner({
                 }}
               >
                 <strong className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {blameDrawer.mode === 'blame_drawer' ? 'Git Blame' : '文件历史'} ·{' '}
-                  {blameDrawer.filePath}
+                  文件历史 · {historyPath}
                 </strong>
                 <button
                   type="button"
@@ -1167,7 +1137,7 @@ function DiffWorkbenchInner({
                   data-testid="close-blame-drawer"
                   className="btn"
                   style={{ padding: '2px 6px' }}
-                  onClick={() => setBlameDrawer(null)}
+                  onClick={() => setHistoryPath(null)}
                 >
                   <X size={13} />
                 </button>
@@ -1175,13 +1145,10 @@ function DiffWorkbenchInner({
               <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
                 <FilesBlameSlot
                   worktree={worktree}
-                  initialFilePath={blameDrawer.filePath}
-                  mode={blameDrawer.mode}
-                  onInspectCommit={(sha) => {
-                    handleScopeChangeGuarded({ kind: 'commit', sha });
-                    handleModeChangeGuarded('diff');
-                  }}
-                  onClose={() => setBlameDrawer(null)}
+                  initialFilePath={historyPath}
+                  mode="history_drawer"
+                  onInspectCommit={handleInspectCommit}
+                  onClose={() => setHistoryPath(null)}
                 />
               </div>
             </aside>

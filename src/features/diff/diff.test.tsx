@@ -28,6 +28,7 @@ Object.assign(globalThis, {
   Element: activeWin.Element,
   Node: activeWin.Node,
   Event: activeWin.Event,
+  CustomEvent: activeWin.CustomEvent,
   InputEvent: activeWin.InputEvent,
   MouseEvent: activeWin.MouseEvent,
   KeyboardEvent: activeWin.KeyboardEvent,
@@ -60,6 +61,10 @@ let prevTauriInternals: unknown;
 const { DiffWorkbench } = await import('./DiffWorkbench');
 const { FallbackCards } = await import('./FallbackCards');
 const { MAX_CACHED_REPOS, useDiffStore } = await import('./diffStore');
+const { useBlameStore } = await import('../../components/diff/blameStore');
+const { useReviewStore } = await import('../review/reviewStore');
+const { patchUiPrefs, readUiPrefs } = await import('../../utils/uiPrefs');
+const { canonicalScopeKey } = await import('../../types/ipc');
 
 function makeWorktree(overrides: Partial<WorktreeSummary> = {}): WorktreeSummary {
   return {
@@ -185,6 +190,7 @@ function makeBundle(files: DiffFileEntry[], scopeKey = 'uncommitted'): DiffBundl
 
 beforeEach(() => {
   useDiffStore.getState().reset();
+  useBlameStore.getState().evictAll();
   invokeSpy.mockClear();
   const winRecord = window as unknown as Record<string, unknown>;
   prevTauriInternals = winRecord.__TAURI_INTERNALS__;
@@ -539,10 +545,22 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
     expect(hunk0.getAttribute('data-hunk-staged')).toBe('true');
     expect(hunk1.getAttribute('data-hunk-staged')).toBe('false');
 
-    // Blame drawer mounts FilesBlameSlot
-    fireEvent.click(view.getByTestId('file-blame-btn-src/slot_target.ts'));
+    // Both file action menus still open history, with no working-tree Blame shortcut.
+    expect(view.queryByTestId('file-blame-btn-src/slot_target.ts')).toBeNull();
+    fireEvent.contextMenu(view.getByTestId('tree-file-src/slot_target.ts'));
+    expect(view.queryByRole('button', { name: 'Blame' })).toBeNull();
+    fireEvent.click(view.getByRole('button', { name: '查看文件历史' }));
+    expect(view.queryByTestId('drawer-switch-blame')).toBeNull();
+    expect(view.getByTestId('files-blame-slot-history_drawer')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(view.getByTestId('file-menu-src/slot_target.ts'));
+    expect(view.queryByRole('button', { name: 'Blame' })).toBeNull();
+    fireEvent.click(view.getByTestId('file-history-btn-src/slot_target.ts'));
     expect(view.getByTestId('diff-blame-drawer')).toBeTruthy();
     expect(view.getByTestId('files-blame-stub')).toBeTruthy();
+    expect(view.queryByTestId('drawer-switch-blame')).toBeNull();
+    expect(invokeSpy.mock.calls.filter(([cmd]) => cmd === 'get_file_history')).toHaveLength(2);
+    expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'get_file_blame')).toBe(false);
     fireEvent.click(view.getByTestId('close-blame-drawer'));
     expect(view.queryByTestId('diff-blame-drawer')).toBeNull();
 
@@ -788,4 +806,187 @@ it('refreshes staged counts after writes and honors invalidation while the Workt
   const previous = fetches;
   useDiffStore.getState().invalidateRepoCache();
   await waitFor(() => expect(fetches).toBeGreaterThan(previous));
+});
+
+describe('Main Diff Blame', () => {
+  const oldRef = 'a'.repeat(40);
+  const newRef = 'b'.repeat(40);
+  const authorSha = 'c'.repeat(40);
+  const blameCalls = () => invokeSpy.mock.calls
+    .filter(([cmd]) => cmd === 'get_diff_file_blame').map(([, args]) => args);
+
+  function renderDiff(files: DiffFileEntry[], scope: DiffScope = { kind: 'uncommitted' }) {
+    const onScopeChange = mock((_scope: DiffScope) => {});
+    const worktree = makeWorktree();
+    mockInvokeImpl = async (cmd, args) => {
+      if (cmd === 'get_worktree_diff') {
+        return {
+          ...makeBundle(files, canonicalScopeKey(scope)),
+          oldRef, newRef: scope.kind === 'uncommitted' ? null : newRef,
+        };
+      }
+      if (cmd === 'get_diff_file_blame') {
+        return {
+          kind: 'loaded', isShallow: false, hasShallowBoundary: false,
+          lines: [1, 2, 3, 4].map(lineNumber => ({
+            lineNumber, author: args?.rev === oldRef ? '原作者' : '新作者',
+            sha: authorSha, shortSha: authorSha.slice(0, 7),
+            timestamp: 1700000000, summary: '添加计算方法', isUncommitted: false, content: '',
+          })),
+        };
+      }
+      if (cmd === 'open_inline_edit') {
+        return {
+          worktreePath: worktree.path, filePath: args?.filePath,
+          content: 'let n = 1;\n', contentSha256: 'opening-sha', lineEnding: 'lf',
+          baseContent: 'let n = 0;\n', hasStagedHunks: false,
+        };
+      }
+      return [];
+    };
+    const view = render(<DiffWorkbench mode="diff" worktree={worktree} scope={scope}
+      onScopeChange={onScopeChange} onModeChange={() => {}} onRequestRefresh={() => {}} />);
+    return { ...view, onScopeChange };
+  }
+
+  it('guides a missing selection back to the project tree without loading a Diff', () => {
+    const view = render(<DiffWorkbench mode="diff" worktree={null} scope={{ kind: 'uncommitted' }}
+      onScopeChange={() => {}} onModeChange={() => {}} onRequestRefresh={() => {}} />);
+    const guidance = view.getByTestId('diff-no-worktree');
+    expect(guidance.textContent).toContain('项目树');
+    expect(guidance.textContent).not.toContain('收件箱');
+    expect(guidance.querySelector('button')).toBeNull();
+    expect(invokeSpy).not.toHaveBeenCalled();
+  });
+
+  it('starts off, saves its own preference and loads only the file activated by click or keyboard', async () => {
+    patchUiPrefs({ commitDetailBlameEnabled: false });
+    const view = renderDiff(['a.ts', 'b.ts', 'c.ts'].map(path => makeTextFile(path)));
+    await view.findByTestId('diff-file-card-a.ts');
+    expect(useDiffStore.getState().diffBlameEnabled).toBe(false);
+    expect(view.queryByTestId('blame-diff-renderer')).toBeNull();
+    expect(view.queryByText('聚焦并加载 Blame')).toBeNull();
+    expect(blameCalls()).toHaveLength(0);
+
+    fireEvent.click(view.getByTestId('view-options-btn'));
+    const toggle = view.getByTestId('toggle-diff-blame');
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.textContent).toContain('行提交者 (Blame)');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(readUiPrefs()).toMatchObject({ diffBlameEnabled: true, commitDetailBlameEnabled: false });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(blameCalls()).toHaveLength(2));
+    expect(blameCalls()).toEqual([
+      { worktreePath: '/tmp/repo-01', filePath: 'a.ts', rev: oldRef, allowLarge: false },
+      { worktreePath: '/tmp/repo-01', filePath: 'a.ts', rev: null, allowLarge: false },
+    ]);
+    expect(view.getByTestId('blame-diff-renderer').getAttribute('data-scroll')).toBe('flow');
+    expect(view.getByTestId('diff-file-card-b.ts').querySelector('[data-testid="diff-renderer-fallback"]')).toBeTruthy();
+    expect(view.getAllByText('聚焦并加载 Blame')).toHaveLength(2);
+
+    fireEvent.click(view.getByTestId('focus-blame-b.ts'));
+    await waitFor(() => expect(blameCalls().map(c => c?.filePath)).toEqual(['a.ts', 'a.ts', 'b.ts', 'b.ts']));
+    expect(view.getByTestId('diff-file-card-b.ts').contains(view.getByTestId('blame-diff-renderer'))).toBe(true);
+    expect(view.getByTestId('focus-blame-a.ts')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'j' });
+    await waitFor(() => expect(blameCalls().slice(4).map(c => c?.filePath)).toEqual(['c.ts', 'c.ts']));
+    fireEvent.keyDown(window, { key: 'k' });
+    expect(view.getByTestId('diff-file-card-b.ts').contains(view.getByTestId('blame-diff-renderer'))).toBe(true);
+    expect(blameCalls()).toHaveLength(6);
+
+    fireEvent.click(view.getByTestId('view-options-btn'));
+    fireEvent.click(view.getByTestId('viewmode-btn-single'));
+    expect(view.getByTestId('blame-diff-renderer').getAttribute('data-scroll')).toBe('single');
+    expect(view.queryByText('聚焦并加载 Blame')).toBeNull();
+    patchUiPrefs({ commitDetailBlameEnabled: true });
+    fireEvent.click(view.getByTestId('toggle-diff-blame'));
+    expect(readUiPrefs()).toMatchObject({ diffBlameEnabled: false, commitDetailBlameEnabled: true });
+    expect(view.queryByTestId('blame-diff-renderer')).toBeNull();
+    expect(useBlameStore.getState().cache.size).toBe(6);
+    await act(async () => useDiffStore.getState().invalidateRepoCache('/tmp/repo-01/.git'));
+    expect(useBlameStore.getState().cache.size).toBe(0);
+    expect(blameCalls()).toHaveLength(6);
+  });
+
+  const scopes: DiffScope[] = [
+    { kind: 'branch_base', baseRef: 'main' },
+    { kind: 'commit', sha: '123abcd' },
+    { kind: 'range', fromSha: '1'.repeat(7), toSha: '2'.repeat(7) },
+    { kind: 'refs', refA: 'main', refB: 'HEAD' },
+  ];
+  for (const scope of scopes) {
+    it(`uses the resolved bundle revisions in ${scope.kind} and inspects a commit via the popover`, async () => {
+      useDiffStore.getState().setDiffBlameEnabled(true);
+      const view = renderDiff([makeTextFile('renamed.ts', { oldPath: 'old.ts', status: 'renamed' })], scope);
+      const renderer = await view.findByTestId('blame-diff-renderer');
+      await waitFor(() => expect(renderer.querySelector('button.blame-cell')).toBeTruthy());
+      expect(blameCalls()).toEqual([
+        { worktreePath: '/tmp/repo-01', filePath: 'old.ts', rev: oldRef, allowLarge: false },
+        { worktreePath: '/tmp/repo-01', filePath: 'renamed.ts', rev: newRef, allowLarge: false },
+      ]);
+      expect(view.queryByTestId('hunk-stage-controls-0')).toBeNull();
+      fireEvent.click(renderer.querySelector('button.blame-cell')!);
+      expect(view.getByTestId('commit-blame-popover').textContent).toContain(authorSha);
+      expect(view.onScopeChange).not.toHaveBeenCalled();
+      fireEvent.click(view.getByText('查看此提交'));
+      expect(view.onScopeChange).toHaveBeenCalledWith({ kind: 'commit', sha: authorSha });
+      expect(view.queryByTestId('commit-blame-popover')).toBeNull();
+    });
+  }
+
+  it('shows the combined patch once and stages the original index-relative hunk', async () => {
+    useDiffStore.getState().setDiffBlameEnabled(true);
+    const file = makeTextFile('mixed.ts', { staged: true, unstaged: true,
+      patchText: '@@ -1,2 +1,2 @@\n export function alpha() {\n-  return 1;\n+  return 42;\n',
+    });
+    const view = renderDiff([file]);
+    const renderer = await view.findByTestId('blame-diff-renderer');
+    await waitFor(() => expect(renderer.textContent).toContain('新作者'));
+    expect(renderer.textContent).toContain('return 42;');
+    expect(renderer.textContent).not.toContain('const next');
+    expect(renderer.textContent).not.toContain('return true;');
+    expect(renderer.querySelector('[data-side="new"][data-line-number="2"] .blame-cell')?.textContent).toBe('未提交');
+    expect(view.getByTestId('unstage-hunk-btn-0')).toBeTruthy();
+    expect(view.getByTestId('discard-hunk-1')).toBeTruthy();
+    expect(renderer.querySelector('.blame-rows .wb-hunk')).toBeNull();
+    fireEvent.click(view.getByTestId('stage-hunk-btn-1'));
+    await waitFor(() => expect(blameCalls()).toHaveLength(4));
+    const stage = invokeSpy.mock.calls.find(([cmd]) => cmd === 'stage_hunk');
+    expect(stage?.[1]?.patch).toContain('+  return true;');
+    expect(stage?.[1]?.patch).not.toContain('return 42;');
+  });
+
+  it('preserves inline controls, Viewed state, range annotations and unsaved editing while Blame is enabled', async () => {
+    useDiffStore.getState().setDiffBlameEnabled(true);
+    const view = renderDiff([makeTextFile('edit.ts', { viewedStatus: 'stale' }), makeTextFile('other.ts')]);
+    const renderer = await view.findByTestId('blame-diff-renderer');
+    expect(renderer.querySelectorAll('.blame-header .wb-hunk')).toHaveLength(2);
+    expect(view.getByTestId('viewed-badge-edit.ts').getAttribute('data-viewed-status')).toBe('stale');
+    fireEvent.click(renderer.querySelector('[data-side="new"][data-line-number="2"] code')!);
+    fireEvent.click(renderer.querySelector('[data-side="new"][data-line-number="3"] code')!, { shiftKey: true });
+    expect(useReviewStore.getState().composerDraft).toMatchObject({
+      side: 'new', startLine: 2, endLine: 3, snippetText: '  const next = 2;\n  return next;',
+    });
+    expect(view.getByTestId('review-overlay-panel-edit.ts')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(view.getByTestId('file-edit-btn-edit.ts'));
+    const editor = await view.findByTestId('inline-editor-textarea') as HTMLTextAreaElement;
+    expect(view.queryByTestId('blame-diff-renderer')).toBeNull();
+    fireEvent.focus(editor);
+    fireEvent.change(editor, { target: { value: 'unsaved' } });
+    fireEvent.input(editor, { target: { value: 'unsaved' } });
+    fireEvent.keyUp(editor, { key: 'd' });
+    await view.findByTestId('inline-edit-dirty-badge');
+    fireEvent.click(view.getByTestId('focus-blame-other.ts'));
+    expect(view.getByTestId('unsaved-draft-guard')).toBeTruthy();
+    fireEvent.click(view.getByTestId('unsaved-draft-keep'));
+    expect(editor.value).toBe('unsaved');
+    expect(blameCalls().some(call => call?.filePath === 'other.ts')).toBe(false);
+    fireEvent.click(view.getByTestId('focus-blame-other.ts'));
+    fireEvent.click(view.getByTestId('unsaved-draft-discard'));
+    await waitFor(() => expect(blameCalls().filter(c => c?.filePath === 'other.ts')).toHaveLength(2));
+    expect(view.queryByTestId('inline-editor-textarea')).toBeNull();
+    expect(view.getByTestId('diff-file-card-other.ts').contains(view.getByTestId('blame-diff-renderer'))).toBe(true);
+  });
 });
