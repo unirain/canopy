@@ -194,14 +194,14 @@ def create_repo(idx: int, tracked_count: int):
     # Create subdirectories so APFS directory entries stay realistic (<= 100 files per dir)
     special_files = 0
     if idx == 1:
-        # Realistic 500-line diff target (~500 changed lines: ~250 del + ~250 add)
-        (src_dir / "bench_diff_500.ts").write_text(
-            build_ts_module("diff500", 1000, mutated=False), encoding="utf-8"
-        )
-        # Realistic 2,000-line diff target (~2,000 changed lines: ~1,000 del + ~1,000 add)
-        (src_dir / "bench_diff_2000.ts").write_text(
-            build_ts_module("diff2000", 4000, mutated=False), encoding="utf-8"
-        )
+        # Commit ten slices of each file so the final baseline has mixed authors.
+        history = {
+            src_dir / f"bench_diff_{changes}.ts":
+                build_ts_module(f"diff{changes}", changes * 2, mutated=False).splitlines(keepends=True)
+            for changes in (500, 2000)
+        }
+        for target, lines in history.items():
+            target.write_text("".join(lines[:len(lines) // 10]), encoding="utf-8")
         # Clean live external-edit target file for NFR-002
         (src_dir / "bench_live_target.ts").write_text(
             "// Live external edit target for NFR-002 incremental refresh benchmark\n"
@@ -235,6 +235,12 @@ def create_repo(idx: int, tracked_count: int):
     # Make repos 01..10 dirty (10 dirty repos totaling ~100 modified/staged/untracked files)
     if idx <= 10:
         if idx == 1:
+            for part in range(2, 11):
+                for target, lines in history.items():
+                    target.write_text("".join(lines[:len(lines) * part // 10]), encoding="utf-8")
+                author = part % 4
+                run_git(repo_dir, "commit", "-qam", f"Extend review metrics {part}",
+                        f"--author=Bench Author {author} <author{author}@wa-diff.local>")
             # 2 primary diff fixtures (modified unstaged)
             (src_dir / "bench_diff_500.ts").write_text(
                 build_ts_module("diff500", 1000, mutated=True), encoding="utf-8"

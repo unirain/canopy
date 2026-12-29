@@ -1046,3 +1046,62 @@ fn clipboard_bridge_passes_utf8_markdown_intact() {
     copy_to_clipboard_with(sample, &mock).expect("copy");
     assert_eq!(mock.captured.borrow().as_deref(), Some(sample));
 }
+
+#[test]
+fn ux_v2_five_table_database_preserves_existing_data_and_accepts_updates() {
+    // v2 of the app used SQLite user_version 1. Pin its migrations before seeding
+    // via raw SQL so changes to ReviewStore's write methods cannot mask drift.
+    let migrations = include_bytes!("../src/store/migrations.rs");
+    assert_eq!(
+        wa_diff_lib::store::compute_sha256_hex(migrations),
+        "412629765179eb98102a07b04b349941e97fce0f9108789b042767030cb23080"
+    );
+    let tmp = tempdir().unwrap();
+    let db_path = tmp.path().join("wa-diff.db");
+    {
+        let db = rusqlite::Connection::open(&db_path).unwrap();
+        db.execute_batch(MIGRATIONS[0].sql).unwrap();
+        db.execute_batch(
+            "PRAGMA user_version = 1;
+             INSERT INTO workspaces VALUES ('w', '/src', 'Workspace', '2026-11-01');
+             INSERT INTO repos VALUES ('r', '/src/r/.git', 'Repo', '/src/r', 'w', 0, '2026-11-01', '[]');
+             INSERT INTO viewed_states VALUES ('/src/r/.git', '/src/r', 'uncommitted', 'app.rs', 'digest', 'viewed', '2026-11-01');
+             INSERT INTO annotations VALUES ('a', '/src/r/.git', 'Repo', '/src/r', 'main', 'main', 'uncommitted',
+                 'app.rs', 'new', 1, 1, 'snippet', 'snippet-hash', 'Review note', 'open', '2026-11-01', '2026-11-01');
+             INSERT INTO preferences VALUES ('legacy-key', 'preserved', '2026-11-01');",
+        ).unwrap();
+    }
+    {
+        let store = ReviewStore::open(&db_path).unwrap();
+        assert_eq!(store.schema_version().unwrap(), 1);
+        assert_eq!(store.journal_mode().unwrap().to_lowercase(), "wal");
+        let mut workspace = store.list_workspaces().unwrap().remove(0);
+        assert_eq!(workspace.label, "Workspace");
+        workspace.label = "Updated".into();
+        store.upsert_workspace(&workspace).unwrap();
+        let mut repo = store.get_repo("r").unwrap().unwrap();
+        assert_eq!(repo.root_id.as_deref(), Some("w"));
+        repo.name = "Renamed".into();
+        store.upsert_repo(&repo).unwrap();
+        let viewed = store.get_viewed_state("/src/r/.git", "/src/r", "uncommitted", "app.rs").unwrap().unwrap();
+        assert_eq!(viewed.diff_sha256, "digest");
+        assert!(store.mark_viewed_stale("/src/r/.git", "/src/r", "uncommitted", "app.rs").unwrap());
+        assert_eq!(store.get_annotation("a").unwrap().unwrap().body_markdown, "Review note");
+        store.update_annotation("a", None, Some("resolved")).unwrap();
+        assert_eq!(store.get_preference("legacy-key").unwrap().as_deref(), Some("preserved"));
+        store.set_preference("new-key", "new").unwrap();
+    }
+    let store = ReviewStore::open(&db_path).unwrap();
+    assert_eq!(store.list_workspaces().unwrap()[0].label, "Updated");
+    assert_eq!(store.get_repo("r").unwrap().unwrap().name, "Renamed");
+    let viewed = store.get_viewed_state("/src/r/.git", "/src/r", "uncommitted", "app.rs").unwrap().unwrap();
+    assert_eq!(viewed.status, "stale");
+    assert_eq!(viewed.diff_sha256, "digest");
+    let note = store.get_annotation("a").unwrap().unwrap();
+    assert_eq!(note.status, "resolved");
+    assert_eq!(note.body_markdown, "Review note");
+    assert_eq!(note.snippet_text, "snippet");
+    assert_eq!(store.get_preference("legacy-key").unwrap().as_deref(), Some("preserved"));
+    assert_eq!(store.get_preference("new-key").unwrap().as_deref(), Some("new"));
+    assert!(list_migration_backups(&db_path).unwrap().is_empty());
+}

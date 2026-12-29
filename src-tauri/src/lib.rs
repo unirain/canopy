@@ -155,7 +155,7 @@ pub fn run() {
                     | "open_preferences"
                     | "open_diagnostics"
                     | "refresh_workspace"
-                    | "focus_inbox"
+                    | "toggle_dirty_filter"
                     | "browse_repo_files"
                     | "toggle_notes"
                     | "create_annotation"
@@ -218,7 +218,6 @@ pub fn run() {
             commands::workspace::remove_repo,
             commands::workspace::refresh_workspace,
             commands::workspace::set_default_editor,
-            commands::diff::get_all_dirty_diff,
             commands::diff::get_worktree_diff,
             commands::diff::load_oversized_file_diff,
             commands::review::set_file_viewed,
@@ -257,6 +256,7 @@ pub fn run() {
             commands::blame_history::list_repo_files,
             commands::blame_history::read_repo_file,
             commands::blame_history::get_file_blame,
+            commands::blame_history::get_diff_file_blame,
             commands::blame_history::get_file_history,
             commands::blame_history::get_line_history,
             commands::edit::open_inline_edit,
@@ -328,7 +328,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::
         .item(&item("create_annotation", "添加批注", "Cmd+Shift+A")?)
         .build()?;
     let view = SubmenuBuilder::new(app, "视图")
-        .item(&item("focus_inbox", "待审改动", "Cmd+1")?)
+        .item(&item("toggle_dirty_filter", "仅看有改动", "Cmd+1")?)
         .item(&item("refresh_workspace", "刷新", "Cmd+R")?)
         .item(&item("toggle_notes", "显示或隐藏批注", "Cmd+Shift+N")?)
         .separator()

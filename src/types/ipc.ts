@@ -218,7 +218,27 @@ export interface DiffFileEntry {
   readOnlyReason?: string;
 }
 
+export interface CommitDetailMeta {
+  sha: string;
+  shortSha: string;
+  parents: string[];
+  authorName: string;
+  authorEmail: string;
+  timestamp: number;
+  subject: string;
+  body: string;
+}
+
+export type DiffBlameOutcome =
+  | { kind: 'loaded'; lines: BlameLine[]; isShallow: boolean; hasShallowBoundary: boolean }
+  | { kind: 'needs_manual_load'; lineCount: number; byteSize: number }
+  | { kind: 'blocked_too_large'; lineCount?: number | null; byteSize: number }
+  | { kind: 'empty'; reason: 'untracked' | 'missing' | 'empty_file' | 'unborn_head' };
+
 export interface DiffBundle {
+  oldRef?: string | null;
+  newRef?: string | null;
+  commitMeta?: CommitDetailMeta | null;
   untrackedDirs?: string[];
   scopeKey: string;
   files: DiffFileEntry[];
@@ -447,4 +467,4 @@ export type IntakeOutcome =
   | { kind: 'empty'; skippedItems: SkippedItem[] };
 
 export type AppMenuAction = 'open_intake' | 'open_preferences' | 'open_diagnostics'
-  | 'refresh_workspace' | 'focus_inbox' | 'browse_repo_files' | 'toggle_notes' | 'create_annotation';
+  | 'refresh_workspace' | 'toggle_dirty_filter' | 'focus_inbox' | 'browse_repo_files' | 'toggle_notes' | 'create_annotation';

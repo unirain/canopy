@@ -67,6 +67,14 @@ async fn uncommitted_handles_unborn_head_and_special_filenames() {
 
     assert_eq!(bundle.scope_key, "uncommitted");
     assert_eq!(bundle.total_files, 3);
+    let json = serde_json::to_value(&bundle).unwrap();
+    for key in ["oldRef", "newRef", "commitMeta"] {
+        assert!(json.get(key).is_none());
+    }
+    let unborn_base = get_worktree_diff(
+        &executor, None, &repo, &DiffScope::BranchBase { base_ref: "main".into() },
+    ).await.unwrap();
+    assert!(unborn_base.old_ref.is_none() && unborn_base.new_ref.is_none());
 
     let staged = bundle.files.iter().find(|f| f.path == "staged.rs").unwrap();
     assert_eq!(staged.status, DiffChangeStatus::Added);
@@ -118,6 +126,9 @@ async fn diff_sha256_is_stable_across_staging_and_viewed_transitions_to_stale_on
     let unstaged_bundle = get_worktree_diff(&executor, Some(&store), &repo, &DiffScope::Uncommitted)
         .await
         .expect("unstaged diff");
+    let head = run_git(&repo, &["rev-parse", "HEAD"]);
+    assert_eq!(unstaged_bundle.old_ref.as_ref(), Some(&head));
+    assert!(unstaged_bundle.new_ref.is_none() && unstaged_bundle.commit_meta.is_none());
     let f_before = unstaged_bundle
         .files
         .iter()
@@ -216,7 +227,7 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     run_git(&repo, &["add", "."]);
     run_git(&repo, &["commit", "-m", "root commit"]);
     let c1 = run_git(&repo, &["rev-parse", "HEAD"]);
-    run_git(&repo, &["tag", "v1.0"]);
+    run_git(&repo, &["tag", "-a", "v1.0", "-m", "Annotated base"]);
 
     // Create feature branch at C1
     run_git(&repo, &["checkout", "-b", "feat/review"]);
@@ -227,7 +238,8 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
 
     fs::write(repo.join("feat2.rs"), "pub fn two() -> i32 { 2 }\n").unwrap();
     run_git(&repo, &["add", "."]);
-    run_git(&repo, &["commit", "-m", "feat 2"]);
+    run_git(&repo, &["commit", "-m", "feat 2", "-m", "First line\nSecond line\n\nLast paragraph"]);
+    run_git(&repo, &["tag", "-a", "feature", "-m", "Annotated tip"]);
     let f2 = run_git(&repo, &["rev-parse", "HEAD"]);
 
     // Advance main independently with main_only.txt (must NOT show up in merge-base BranchBase diff!)
@@ -235,11 +247,17 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     fs::write(repo.join("main_only.txt"), "diverged main commit\n").unwrap();
     run_git(&repo, &["add", "."]);
     run_git(&repo, &["commit", "-m", "main advance"]);
+    let main_tip = run_git(&repo, &["rev-parse", "HEAD"]);
 
     // Switch back to feat/review
     run_git(&repo, &["checkout", "feat/review"]);
 
     let executor = GitExecutor::new();
+
+    let clean = get_worktree_diff(&executor, None, &repo, &DiffScope::Uncommitted).await.unwrap();
+    assert_eq!(clean.total_files, 0);
+    assert_eq!(clean.old_ref.as_ref(), Some(&f2));
+    assert!(clean.new_ref.is_none());
 
     // 1. BranchBase (`git merge-base main HEAD..HEAD`)
     let bb = get_worktree_diff(
@@ -253,6 +271,9 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     .await
     .expect("branch base diff");
     assert_eq!(bb.scope_key, "branch_base:main");
+    assert_eq!(bb.old_ref.as_ref(), Some(&c1));
+    assert_eq!(bb.new_ref.as_ref(), Some(&f2));
+    assert!(bb.commit_meta.is_none());
     let bb_paths: Vec<&str> = bb.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(bb_paths, vec!["feat1.rs", "feat2.rs"]);
     assert!(bb.files.iter().all(|f| !f.editable));
@@ -280,6 +301,10 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     .await
     .expect("root commit diff");
     assert_eq!(root_diff.files.len(), 1);
+    assert!(root_diff.old_ref.is_none());
+    assert_eq!(root_diff.new_ref.as_ref(), Some(&c1));
+    let meta = root_diff.commit_meta.as_ref().unwrap();
+    assert!(meta.parents.is_empty() && meta.body.is_empty());
     assert_eq!(root_diff.files[0].path, "base.txt");
     assert_eq!(root_diff.files[0].status, DiffChangeStatus::Added);
     assert!(root_diff.files[0]
@@ -298,6 +323,18 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     .await
     .expect("single commit diff");
     assert_eq!(f2_diff.files.len(), 1);
+    let json = serde_json::to_value(&f2_diff).unwrap();
+    assert_eq!(json["oldRef"], f1);
+    assert_eq!(json["newRef"], f2);
+    let meta = &json["commitMeta"];
+    assert_eq!(meta["sha"], f2);
+    assert_eq!(meta["shortSha"], run_git(&repo, &["rev-parse", "--short", "HEAD"]));
+    assert_eq!(meta["parents"], serde_json::json!([f1]));
+    assert_eq!(meta["authorName"], "wa-diff test");
+    assert_eq!(meta["authorEmail"], "test@wa-diff.local");
+    assert!(meta["timestamp"].as_i64().unwrap() > 0);
+    assert_eq!(meta["subject"], "feat 2");
+    assert_eq!(meta["body"], "First line\nSecond line\n\nLast paragraph");
     assert_eq!(f2_diff.files[0].path, "feat2.rs");
 
     // 4. Range (`c1..f2`)
@@ -306,12 +343,15 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
         None,
         &repo,
         &DiffScope::Range {
-            from_sha: c1.clone(),
-            to_sha: f2.clone(),
+            from_sha: "v1.0".into(),
+            to_sha: "feature".into(),
         },
     )
     .await
     .expect("range diff");
+    assert_eq!(range_diff.old_ref.as_ref(), Some(&c1));
+    assert_eq!(range_diff.new_ref.as_ref(), Some(&f2));
+    assert!(range_diff.commit_meta.is_none());
     let range_paths: Vec<&str> = range_diff.files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(range_paths, vec!["feat1.rs", "feat2.rs"]);
 
@@ -328,6 +368,9 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
     .await
     .expect("refs diff");
     assert_eq!(refs_diff.scope_key, "refs:v1.0..main");
+    assert_eq!(refs_diff.old_ref.as_ref(), Some(&c1));
+    assert_eq!(refs_diff.new_ref.as_ref(), Some(&main_tip));
+    assert!(refs_diff.commit_meta.is_none());
     assert_eq!(refs_diff.files.len(), 1);
     assert_eq!(refs_diff.files[0].path, "main_only.txt");
 
@@ -338,13 +381,38 @@ async fn supports_branch_base_commit_root_range_and_refs_scopes() {
         &repo,
         &DiffScope::Range {
             from_sha: f1,
-            to_sha: f2,
+            to_sha: f2.clone(),
         },
     )
     .await
     .expect("f1..f2 range");
     assert_eq!(f1_to_f2.files.len(), 1);
     assert_eq!(f1_to_f2.files[0].path, "feat2.rs");
+
+    run_git(&repo, &["merge", "--no-ff", "main", "-m", "Merge main"]);
+    let merged = get_worktree_diff(
+        &executor, None, &repo, &DiffScope::Commit { sha: "HEAD".into() },
+    ).await.unwrap();
+    assert_eq!(merged.old_ref.as_ref(), Some(&f2));
+    assert_eq!(merged.new_ref.unwrap(), run_git(&repo, &["rev-parse", "HEAD"]));
+    assert_eq!(merged.commit_meta.unwrap().parents, [f2, main_tip]);
+    assert_eq!(merged.files.len(), 1);
+    assert_eq!(merged.files[0].path, "main_only.txt");
+}
+
+#[tokio::test]
+async fn empty_root_commit_in_sha256_repo_still_has_metadata_and_no_left_ref() {
+    let repo = TempDir::new().unwrap();
+    run_git(repo.path(), &["init", "--object-format=sha256", "-b", "main"]);
+    run_git(repo.path(), &["commit", "--allow-empty", "-m", "Empty root"]);
+    let head = run_git(repo.path(), &["rev-parse", "HEAD"]);
+    assert_eq!(head.len(), 64);
+    let bundle = get_worktree_diff(
+        &GitExecutor::new(), None, repo.path(), &DiffScope::Commit { sha: "HEAD".into() },
+    ).await.unwrap();
+    assert!(bundle.files.is_empty() && bundle.old_ref.is_none());
+    assert_eq!(bundle.new_ref.as_ref(), Some(&head));
+    assert_eq!(bundle.commit_meta.unwrap().sha, head);
 }
 
 #[tokio::test]

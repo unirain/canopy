@@ -11,11 +11,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::diagnostics::footprint;
+use crate::git::blame::get_diff_file_blame;
 use crate::git::executor::{GitExecutor, EMPTY_TREE_SHA};
 use crate::git::parser::{parse_diff_numstat_z, parse_status_porcelain_v2_z};
 use crate::git::worktree::{discover_repos_under_root, list_worktrees};
 use crate::ipc::types::{
-    AppError, AppErrorCode, AppResult, BenchResult, ConflictState, DiffChangeStatus, DiffFileEntry,
+    AppError, AppErrorCode, AppResult, BenchResult, BlameLine, ConflictState, DiffBlameOutcome,
+    DiffChangeStatus, DiffFileEntry,
     DiffFileKind, RepoGroup, ViewedStatus, WorktreeSummary,
 };
 use crate::watcher::{default_is_local_volume, FsWatcher, WorktreeWatchEvent};
@@ -510,6 +512,77 @@ fn replace_active_watcher(next: Option<ActiveBenchWatcher>) {
     *guard = next;
 }
 
+// Only the OS-provided disposable fixture can run this phase. No WebView
+// argument chooses a repository, ref, file or synchronization path.
+fn blame_fixture(state: &AppState) -> AppResult<PathBuf> {
+    let invalid = || AppError::new(AppErrorCode::InvalidPath, "缺少有效的基准测试目录");
+    let fixture = std::env::var_os("WA_DIFF_BENCH_ROOT")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(invalid)?;
+    let root = validate_bench_root(state, &fixture, Some(&fixture))?;
+    let repo = root.join("repo-01");
+    if repo.is_dir() && fs::canonicalize(&repo).ok().as_ref() == Some(&repo) {
+        Ok(repo)
+    } else {
+        Err(invalid())
+    }
+}
+
+async fn bench_lines(
+    executor: &GitExecutor,
+    repo: &Path,
+    path: &str,
+    rev: Option<&str>,
+) -> AppResult<Vec<BlameLine>> {
+    match get_diff_file_blame(executor, repo, path, rev, false).await? {
+        DiffBlameOutcome::Loaded { lines, .. } if !lines.is_empty() => Ok(lines),
+        _ => Err(AppError::new(AppErrorCode::GitError, "基准文件缺少 Blame 数据")),
+    }
+}
+
+async fn emit_blame_payload(app: &AppHandle, state: &AppState) -> AppResult<()> {
+    let repo = blame_fixture(state)?;
+    let executor = state.git_executor();
+    let sha = crate::diff::service::resolve_commit_sha(&executor, &repo, "HEAD").await?;
+    let mut runs = Vec::with_capacity(5);
+    for _ in 0..5 {
+        let start = Instant::now();
+        bench_lines(&executor, &repo, BENCH_DIFF_500_REL, None).await?;
+        runs.push(start.elapsed().as_secs_f64() * 1_000.0);
+    }
+    let payload = serde_json::json!({
+        "blameFetch500RunsMs": runs,
+        "blameFetch500P95Ms": runs.iter().copied().fold(0.0, f64::max),
+        "oldRef": sha,
+        "diff500OldBlame": bench_lines(&executor, &repo, BENCH_DIFF_500_REL, Some(&sha)).await?,
+        "diff500NewBlame": bench_lines(&executor, &repo, BENCH_DIFF_500_REL, None).await?,
+        "diff2000OldBlame": bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, Some(&sha)).await?,
+        "diff2000NewBlame": bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, None).await?,
+    });
+    app.emit("bench:blame-payload", &payload)
+        .map_err(|e| AppError::new(AppErrorCode::IoError, e.to_string()))
+}
+
+async fn wait_for_blame_sample(state: &AppState) -> AppResult<()> {
+    blame_fixture(state)?;
+    let env_path = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let (Some(ready), Some(ack)) = (
+        env_path("WA_DIFF_BENCH_BLAME_READY"),
+        env_path("WA_DIFF_BENCH_BLAME_ACK"),
+    ) {
+        write_file_atomic(&ready, &std::process::id().to_string())?;
+        let start = Instant::now();
+        while !ack.is_file() {
+            if start.elapsed().as_secs() >= 15 {
+                return Err(AppError::new(AppErrorCode::Timeout, "等待 Blame 内存采样超时"));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+    Ok(())
+}
+
 async fn handle_bench_signal(
     app: &AppHandle,
     state: &AppState,
@@ -517,6 +590,8 @@ async fn handle_bench_signal(
     report_json: Option<String>,
 ) -> AppResult<BenchResult> {
     match signal {
+        "blame_bench" => emit_blame_payload(app, state).await?,
+        "blame_ready" => wait_for_blame_sample(state).await?,
         "log" => {
             if let Some(msg) = report_json {
                 state.diagnostics.log_info("bench_ui", &msg);

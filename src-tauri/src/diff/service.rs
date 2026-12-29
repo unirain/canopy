@@ -16,12 +16,14 @@ use crate::git::parser::{
 };
 use crate::git::worktree::list_worktrees;
 use crate::ipc::types::{
-    AppError, AppErrorCode, AppResult, DiffBundle, DiffChangeStatus, DiffFileEntry, DiffFileKind,
-    DiffHunk, DiffLine, DiffScope, ViewedRecord, ViewedStatus, WorktreeSummary,
+    AppError, AppErrorCode, AppResult, CommitDetailMeta, DiffBundle, DiffChangeStatus, DiffFileEntry,
+    DiffFileKind, DiffHunk, DiffLine, DiffScope, ViewedRecord, ViewedStatus, WorktreeSummary,
 };
 use crate::store::{compute_sha256_hex, ReviewStore};
 
-const ZERO_OID: &str = "0000000000000000000000000000000000000000";
+fn is_zero_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b == b'0')
+}
 
 #[derive(Debug, Clone)]
 struct WorktreeContext {
@@ -61,7 +63,7 @@ pub fn validate_git_ref(git_ref: &str) -> AppResult<()> {
             format!("Git reference must not start with '-': '{trimmed}'"),
         ));
     }
-    if trimmed
+    if git_ref
         .bytes()
         .any(|b| b == 0 || b.is_ascii_control() || b.is_ascii_whitespace())
     {
@@ -718,6 +720,9 @@ fn build_bundle(scope_key: String, files: Vec<DiffFileEntry>) -> DiffBundle {
     let total_files = files.len();
 
     DiffBundle {
+        old_ref: None,
+        new_ref: None,
+        commit_meta: None,
         untracked_dirs: Vec::new(),
         scope_key,
         files,
@@ -899,6 +904,83 @@ pub async fn get_all_dirty_diff(
     Ok(build_bundle("uncommitted".to_string(), all_files))
 }
 
+/// Peel tags once, then use the immutable commit for both the diff and the blame cache key.
+pub(crate) async fn resolve_commit_sha(
+    executor: &GitExecutor,
+    root: &Path,
+    rev: &str,
+) -> AppResult<String> {
+    validate_git_ref(rev)?;
+    // A rev:path expression would interpret the peel suffix as part of a filename.
+    if rev.contains(':') {
+        return Err(AppError::new(AppErrorCode::GitError, "Expected a commit reference"));
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let out = executor
+        .run_read(root, &["rev-parse", "--verify", "--end-of-options", &spec])
+        .await?;
+    let sha = out.stdout_lossy().trim().to_string();
+    if !is_full_oid(&sha) {
+        return Err(AppError::new(AppErrorCode::GitError, "Invalid commit ID"));
+    }
+    Ok(sha)
+}
+
+fn is_full_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+// The SHA-1 EMPTY_TREE_SHA constant doesn't apply to SHA-256 repositories. GitExecutor
+// supplies empty stdin and hash-object without -w leaves the object store untouched.
+async fn empty_tree_oid(executor: &GitExecutor, root: &Path) -> AppResult<String> {
+    let out = executor
+        .run_read(root, &["hash-object", "-t", "tree", "--stdin"])
+        .await?;
+    Ok(out.stdout_lossy().trim().to_string())
+}
+
+async fn commit_detail(
+    executor: &GitExecutor,
+    root: &Path,
+    resolved_sha: &str,
+) -> AppResult<CommitDetailMeta> {
+    let out = executor
+        .run_read(
+            root,
+            &[
+                "show",
+                "-s",
+                "--no-show-signature",
+                "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%b",
+                resolved_sha,
+                "--",
+            ],
+        )
+        .await?;
+    let invalid = || AppError::new(AppErrorCode::GitError, "Invalid commit metadata");
+    let raw = out.stdout_lossy();
+    let record = raw.strip_prefix('\x1e').ok_or_else(invalid)?;
+    let fields: Vec<_> = record.splitn(8, '\x1f').collect();
+    let [sha, short_sha, parents, author_name, author_email, timestamp, subject, body] =
+        fields.as_slice()
+    else {
+        return Err(invalid());
+    };
+    if *sha != resolved_sha || !parents.split_whitespace().all(is_full_oid) {
+        return Err(invalid());
+    }
+    Ok(CommitDetailMeta {
+        sha: sha.to_string(),
+        short_sha: short_sha.to_string(),
+        parents: parents.split_whitespace().map(str::to_owned).collect(),
+        author_name: author_name.to_string(),
+        author_email: author_email.to_string(),
+        timestamp: timestamp.parse().map_err(|_| invalid())?,
+        subject: subject.to_string(),
+        body: body.trim_end_matches(['\r', '\n']).to_owned(),
+    })
+}
+
 async fn compute_worktree_diff_internal(
     executor: &GitExecutor,
     store: Option<&ReviewStore>,
@@ -908,141 +990,80 @@ async fn compute_worktree_diff_internal(
     include_oversized: bool,
 ) -> AppResult<DiffBundle> {
     let scope_key = scope.canonical_key();
-    match scope {
-        DiffScope::Uncommitted => {
-            compute_uncommitted_diff(
-                executor,
-                store,
-                worktree_path,
-                &scope_key,
-                target_file,
-                include_oversized,
-            )
-            .await
-        }
+    if matches!(scope, DiffScope::Uncommitted) {
+        return compute_uncommitted_diff(
+            executor,
+            store,
+            worktree_path,
+            &scope_key,
+            target_file,
+            include_oversized,
+        )
+        .await;
+    }
+
+    let ctx = resolve_worktree_context(executor, store, worktree_path, None).await?;
+    let root = &ctx.worktree_path;
+    let (old_ref, new_ref, commit_meta) = match scope {
+        DiffScope::Uncommitted => unreachable!(),
         DiffScope::BranchBase { base_ref } => {
             validate_git_ref(base_ref)?;
-            let ctx = resolve_worktree_context(executor, store, worktree_path, None).await?;
-            if executor.is_unborn_head(&ctx.worktree_path).await? {
+            if executor.is_unborn_head(root).await? {
                 return Ok(build_bundle(scope_key, Vec::new()));
             }
-            let Some(merge_base) = resolve_branch_merge_base(executor, &ctx.worktree_path, base_ref).await? else {
-                return Ok(build_bundle(scope_key, Vec::new()));
+            let head = resolve_commit_sha(executor, root, "HEAD").await?;
+            let Some(base) = resolve_branch_merge_base(executor, root, base_ref, &head).await? else {
+                let mut bundle = build_bundle(scope_key, Vec::new());
+                bundle.new_ref = Some(head);
+                return Ok(bundle);
             };
-            compute_tree_diff(
-                executor,
-                store,
-                &ctx,
-                &scope_key,
-                &merge_base,
-                "HEAD",
-                target_file,
-                include_oversized,
-            )
-            .await
+            (Some(base), head, None)
         }
         DiffScope::Commit { sha } => {
-            validate_git_ref(sha)?;
-            let ctx = resolve_worktree_context(executor, store, worktree_path, None).await?;
-            let commit_spec = format!("{sha}^{{commit}}");
-            let verified = executor
-                .run_read(&ctx.worktree_path, &["rev-parse", "--verify", &commit_spec])
-                .await?;
-            let resolved_sha = verified.stdout_lossy().trim().to_string();
-
-            let parent_spec = format!("{resolved_sha}^");
-            let parent_probe = executor
-                .run_read_raw(&ctx.worktree_path, &["rev-parse", "--verify", "--quiet", &parent_spec])
-                .await?;
-            let left_ref = if parent_probe.exit_code == 0 {
-                let p = parent_probe.stdout_lossy().trim().to_string();
-                if p.is_empty() {
-                    EMPTY_TREE_SHA.to_string()
-                } else {
-                    p
-                }
-            } else {
-                // Root commit: compare cleanly against EMPTY_TREE_SHA.
-                EMPTY_TREE_SHA.to_string()
-            };
-
-            compute_tree_diff(
-                executor,
-                store,
-                &ctx,
-                &scope_key,
-                &left_ref,
-                &resolved_sha,
-                target_file,
-                include_oversized,
-            )
-            .await
+            let resolved_sha = resolve_commit_sha(executor, root, sha).await?;
+            let meta = commit_detail(executor, root, &resolved_sha).await?;
+            (meta.parents.first().cloned(), resolved_sha, Some(meta))
         }
-        DiffScope::Range { from_sha, to_sha } => {
-            validate_git_ref(from_sha)?;
-            validate_git_ref(to_sha)?;
-            let ctx = resolve_worktree_context(executor, store, worktree_path, None).await?;
-            let from_resolved = executor
-                .run_read(&ctx.worktree_path, &["rev-parse", "--verify", from_sha])
-                .await?
-                .stdout_lossy()
-                .trim()
-                .to_string();
-            let to_resolved = executor
-                .run_read(&ctx.worktree_path, &["rev-parse", "--verify", to_sha])
-                .await?
-                .stdout_lossy()
-                .trim()
-                .to_string();
+        DiffScope::Range { from_sha, to_sha }
+        | DiffScope::Refs {
+            ref_a: from_sha,
+            ref_b: to_sha,
+        } => (
+            Some(resolve_commit_sha(executor, root, from_sha).await?),
+            resolve_commit_sha(executor, root, to_sha).await?,
+            None,
+        ),
+    };
 
-            compute_tree_diff(
-                executor,
-                store,
-                &ctx,
-                &scope_key,
-                &from_resolved,
-                &to_resolved,
-                target_file,
-                include_oversized,
-            )
-            .await
-        }
-        DiffScope::Refs { ref_a, ref_b } => {
-            validate_git_ref(ref_a)?;
-            validate_git_ref(ref_b)?;
-            let ctx = resolve_worktree_context(executor, store, worktree_path, None).await?;
-            let a_resolved = executor
-                .run_read(&ctx.worktree_path, &["rev-parse", "--verify", ref_a])
-                .await?
-                .stdout_lossy()
-                .trim()
-                .to_string();
-            let b_resolved = executor
-                .run_read(&ctx.worktree_path, &["rev-parse", "--verify", ref_b])
-                .await?
-                .stdout_lossy()
-                .trim()
-                .to_string();
-
-            compute_tree_diff(
-                executor,
-                store,
-                &ctx,
-                &scope_key,
-                &a_resolved,
-                &b_resolved,
-                target_file,
-                include_oversized,
-            )
-            .await
-        }
-    }
+    let empty_tree;
+    let left = if let Some(base) = &old_ref {
+        base
+    } else {
+        empty_tree = empty_tree_oid(executor, root).await?;
+        &empty_tree
+    };
+    let mut bundle = compute_tree_diff(
+        executor,
+        store,
+        &ctx,
+        &scope_key,
+        left,
+        &new_ref,
+        target_file,
+        include_oversized,
+    )
+    .await?;
+    bundle.old_ref = old_ref;
+    bundle.new_ref = Some(new_ref);
+    bundle.commit_meta = commit_meta;
+    Ok(bundle)
 }
 
 async fn resolve_branch_merge_base(
     executor: &GitExecutor,
     worktree_path: &Path,
     base_ref: &str,
+    head: &str,
 ) -> AppResult<Option<String>> {
     let mut candidates: Vec<String> = vec![base_ref.to_string()];
     if !base_ref.starts_with("origin/") {
@@ -1055,27 +1076,28 @@ async fn resolve_branch_merge_base(
     }
 
     for candidate in candidates {
+        let spec = format!("{candidate}^{{commit}}");
         let verify = executor
-            .run_read_raw(worktree_path, &["rev-parse", "--verify", "--quiet", &candidate])
+            .run_read_raw(
+                worktree_path,
+                &["rev-parse", "--verify", "--quiet", "--end-of-options", &spec],
+            )
             .await?;
         if verify.exit_code != 0 {
             continue;
         }
+        let base = verify.stdout_lossy().trim().to_string();
         let mb = executor
-            .run_read_raw(worktree_path, &["merge-base", &candidate, "HEAD"])
+            .run_read_raw(worktree_path, &["merge-base", &base, head])
             .await?;
         if mb.exit_code == 0 {
-            let sha = mb.stdout_lossy().trim().to_string();
-            if !sha.is_empty() {
-                return Ok(Some(sha));
-            }
-        } else {
-            // Unrelated history fallback: diff directly against the resolved candidate ref.
-            let sha = verify.stdout_lossy().trim().to_string();
-            if !sha.is_empty() {
-                return Ok(Some(sha));
-            }
+            return Ok(Some(mb.stdout_lossy().trim().to_owned()));
         }
+        if mb.exit_code == 1 {
+            // Unrelated history: diff directly against the peeled candidate.
+            return Ok(Some(base));
+        }
+        return Err(AppError::new(AppErrorCode::GitError, mb.stderr_lossy()));
     }
 
     Ok(None)
@@ -1119,14 +1141,20 @@ async fn compute_uncommitted_diff(
         .filter(|e| target_file.map(|tf| e.path == tf).unwrap_or(true))
         .collect();
 
+    // Pin the same HEAD that produced the status entries, even for a clean worktree.
+    let old_ref = parsed_status.head_oid;
     if entries.is_empty() {
-        return Ok(build_bundle(scope_key.to_string(), Vec::new()));
+        let mut bundle = build_bundle(scope_key.to_string(), Vec::new());
+        bundle.old_ref = old_ref;
+        return Ok(bundle);
     }
 
-    let base_ref = if parsed_status.unborn {
-        EMPTY_TREE_SHA
+    let empty_tree;
+    let base_ref = if let Some(head) = &old_ref {
+        head.as_str()
     } else {
-        "HEAD"
+        empty_tree = empty_tree_oid(executor, &canon_wt).await?;
+        &empty_tree
     };
 
     // Single numstat call against HEAD (or EMPTY_TREE_SHA on unborn HEAD) for combined working-tree stats.
@@ -1162,6 +1190,7 @@ async fn compute_uncommitted_diff(
     files.sort_by(|a, b| a.path.cmp(&b.path));
     hydrate_viewed_statuses(store, &ctx, scope_key, &mut files);
     let mut bundle = build_bundle(scope_key.to_string(), files);
+    bundle.old_ref = old_ref;
     if target_file.is_none() && bundle.files.iter().any(|f| f.status == DiffChangeStatus::Untracked && f.path.contains('/')) {
         // Work on the index as well as status: unchanged tracked files never appear in status.
         let tracked = executor.run_read(&canon_wt, &["ls-files", "-z"]).await?;
@@ -1976,13 +2005,13 @@ async fn compute_tree_diff(
     let mut any_oversized = false;
 
     for rec in &records {
-        let target_oid = if rec.new_oid != ZERO_OID {
+        let target_oid = if !is_zero_oid(&rec.new_oid) {
             &rec.new_oid
         } else {
             &rec.old_oid
         };
         let is_gitlink = rec.old_mode == "160000" || rec.new_mode == "160000";
-        let sz = if is_gitlink || target_oid == ZERO_OID {
+        let sz = if is_gitlink || is_zero_oid(target_oid) {
             0
         } else if let Some(&cached) = oid_sizes.get(target_oid) {
             cached
@@ -2118,12 +2147,12 @@ async fn compute_tree_diff(
 
         // 2. Symlink (`120000`)
         if rec.old_mode == "120000" || rec.new_mode == "120000" {
-            let link_oid = if rec.new_mode == "120000" && rec.new_oid != ZERO_OID {
+            let link_oid = if rec.new_mode == "120000" && !is_zero_oid(&rec.new_oid) {
                 &rec.new_oid
             } else {
                 &rec.old_oid
             };
-            let symlink_target = if link_oid != ZERO_OID {
+            let symlink_target = if !is_zero_oid(link_oid) {
                 executor
                     .run_read_raw(&ctx.worktree_path, &["cat-file", "-p", link_oid])
                     .await
@@ -2259,12 +2288,12 @@ async fn compute_tree_diff(
 
         // For small blobs (<= 1024 bytes), also peek blob bytes to detect LFS pointers on images/binary paths.
         let small_blob_bytes = if byte_size <= 1024 {
-            let oid = if rec.new_oid != ZERO_OID {
+            let oid = if !is_zero_oid(&rec.new_oid) {
                 &rec.new_oid
             } else {
                 &rec.old_oid
             };
-            if oid != ZERO_OID {
+            if !is_zero_oid(oid) {
                 executor
                     .run_read_raw(&ctx.worktree_path, &["cat-file", "-p", oid])
                     .await

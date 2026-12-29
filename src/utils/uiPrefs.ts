@@ -6,13 +6,29 @@ export interface UiPrefs {
   collapseUnchanged: boolean;
   showWhitespace: boolean;
   wordWrap: boolean;
+  dirtyOnly: boolean;
+  lastSelectedWorktreeId: string | null;
+  collapsedRepoIds: string[];
+  graphSplitRatio: number;
+  commitDetailBlameEnabled: boolean;
+  diffBlameEnabled: boolean;
   sidebarFilter: 'pending' | 'all';
 }
 
 export const UI_PREFS_KEY = 'wa-diff:ui-prefs:v2';
 
 function normalize(value: Partial<UiPrefs> | null): UiPrefs {
+  const ratio = value?.graphSplitRatio;
+  const validId = (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0;
   return {
+    dirtyOnly: value?.dirtyOnly === true,
+    lastSelectedWorktreeId: validId(value?.lastSelectedWorktreeId) ? value.lastSelectedWorktreeId : null,
+    collapsedRepoIds: Array.isArray(value?.collapsedRepoIds)
+      ? [...new Set(value.collapsedRepoIds.filter(validId))].slice(-200) : [],
+    graphSplitRatio: typeof ratio === 'number' && Number.isFinite(ratio)
+      ? Math.max(0.28, Math.min(0.68, ratio)) : 0.45,
+    commitDetailBlameEnabled: value?.commitDetailBlameEnabled !== false,
+    diffBlameEnabled: value?.diffBlameEnabled === true,
     layout: value?.layout === 'unified' ? 'unified' : 'split',
     viewMode: value?.viewMode === 'single' ? 'single' : 'continuous',
     collapseUnchanged: value?.collapseUnchanged !== false,

@@ -379,7 +379,26 @@ pub struct DiffFileEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CommitDetailMeta {
+    pub sha: String,
+    pub short_sha: String,
+    pub parents: Vec<String>,
+    pub author_name: String,
+    pub author_email: String,
+    pub timestamp: i64,
+    pub subject: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DiffBundle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub old_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub new_ref: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit_meta: Option<CommitDetailMeta>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untracked_dirs: Vec<String>,
     pub scope_key: String,
@@ -540,6 +559,36 @@ pub struct BlameLine {
     pub summary: String,
     pub is_uncommitted: bool,
     pub content: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BlameEmptyReason {
+    Untracked,
+    Missing,
+    EmptyFile,
+    UnbornHead,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum DiffBlameOutcome {
+    Loaded {
+        lines: Vec<BlameLine>,
+        is_shallow: bool,
+        has_shallow_boundary: bool,
+    },
+    NeedsManualLoad {
+        line_count: usize,
+        byte_size: u64,
+    },
+    BlockedTooLarge {
+        line_count: Option<usize>,
+        byte_size: u64,
+    },
+    Empty {
+        reason: BlameEmptyReason,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

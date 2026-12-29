@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T090210Z-644adc",
+  "ticket": "wa-diff-ux-v3",
+  "type": "branch",
+  "at": "2026-12-29T09:02:10Z",
+  "seq": 1798534930143572000,
+  "branch": "feat/ux-v3-task-001-rust-blame-contracts",
+  "data": {
+    "branch": "feat/ux-v3-task-001-rust-blame-contracts",
+    "base": "main@7b363ced",
+    "tasks": [
+      "TASK-001"
+    ],
+    "purpose": "Implement approved TASK-001"
+  }
+}

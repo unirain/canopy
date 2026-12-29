@@ -26,3 +26,26 @@ test('application summaries hide internal references and retain approved Git ter
   }
   expect(formatAppErrorSummary({ code: 'INVALID_PATH', message: 'Denied (SEC-002)' })).toContain('路径');
 });
+
+test('v2 storage migrates without turning on the dirty filter or main Blame', () => {
+  let data = JSON.stringify({ sidebarFilter: 'pending', layout: 'unified', wordWrap: false });
+  const storage = { getItem: () => data, setItem: (_: string, v: string) => { data = v; } };
+  expect(readUiPrefs(storage)).toMatchObject({
+    layout: 'unified', wordWrap: false, dirtyOnly: false, graphSplitRatio: 0.45,
+    lastSelectedWorktreeId: null, collapsedRepoIds: [], diffBlameEnabled: false,
+    commitDetailBlameEnabled: true,
+  });
+  patchUiPrefs({ dirtyOnly: true, commitDetailBlameEnabled: false, lastSelectedWorktreeId: 'w' }, storage);
+  patchUiPrefs({ diffBlameEnabled: true, graphSplitRatio: 2 }, storage);
+  expect(readUiPrefs(storage)).toMatchObject({
+    dirtyOnly: true, graphSplitRatio: 0.68, lastSelectedWorktreeId: 'w',
+    commitDetailBlameEnabled: false, diffBlameEnabled: true,
+  });
+  const ids = Array.from({ length: 202 }, (_, i) => String(i));
+  expect(patchUiPrefs({ collapsedRepoIds: [...ids, '201'], graphSplitRatio: 0 }, storage))
+    .toMatchObject({ collapsedRepoIds: ids.slice(2), graphSplitRatio: 0.28 });
+  data = '{"collapsedRepoIds":[null,1,"","x","x"],"graphSplitRatio":"1","lastSelectedWorktreeId":false}';
+  expect(readUiPrefs(storage)).toMatchObject({
+    graphSplitRatio: 0.45, collapsedRepoIds: ['x'], lastSelectedWorktreeId: null,
+  });
+});

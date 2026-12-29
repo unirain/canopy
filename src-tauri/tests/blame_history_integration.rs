@@ -5,14 +5,15 @@ use std::process::Command;
 
 use tempfile::tempdir;
 use wa_diff_lib::git::blame::{
-    get_file_blame, get_file_blame_report, is_shallow_repository, UNCOMMITTED_SHA,
+    get_diff_file_blame, get_file_blame, get_file_blame_report, is_shallow_repository, UNCOMMITTED_SHA,
 };
 use wa_diff_lib::git::executor::GitExecutor;
 use wa_diff_lib::git::files::{list_repo_files, read_repo_file, MAX_READABLE_FILE_BYTES};
 use wa_diff_lib::git::history::{
     get_file_history, get_file_history_report, get_line_history, get_line_history_report,
 };
-use wa_diff_lib::ipc::types::AppErrorCode;
+use wa_diff_lib::ipc::types::{AppErrorCode, DiffBlameOutcome};
+use serde_json::json;
 
 fn run_git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -431,4 +432,178 @@ async fn shallow_clone_blame_and_history_succeed_with_boundary_markers() {
     assert!(line_hist_report.entries[0].short_sha.starts_with('^'));
 
     assert_git_fsck_clean(&shallow);
+}
+
+#[tokio::test]
+async fn diff_blame_checks_bytes_and_lines_before_spawning_git_blame() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("guardrails");
+    init_repo(&repo);
+    let diag = std::sync::Arc::new(wa_diff_lib::diagnostics::DiagnosticsService::new(
+        tmp.path().join("logs"), tmp.path().join("db"),
+    ));
+    let executor = GitExecutor::new().with_diagnostics(diag.clone());
+
+    let max = MAX_READABLE_FILE_BYTES as usize;
+    fs::write(repo.join("large"), vec![b'x'; max + 1]).unwrap();
+    fs::write(repo.join("many"), "\n".repeat(20_001)).unwrap();
+    fs::write(repo.join("manual"), format!("{}x", "x\r\n".repeat(5_000))).unwrap();
+    fs::write(repo.join("cap"), "x\n".repeat(20_000)).unwrap();
+    fs::write(repo.join("auto"), "x\n".repeat(5_000)).unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "Boundaries"]);
+    run_git(&repo, &["tag", "-a", "annotated", "-m", "Pinned"]);
+
+    for rev in [None, Some("annotated")] {
+        for allow_large in [false, true] {
+            let huge = get_diff_file_blame(&executor, &repo, "large", rev, allow_large).await.unwrap();
+            assert_eq!(serde_json::to_value(huge).unwrap(), json!({
+                "kind": "blocked_too_large", "lineCount": null, "byteSize": max + 1,
+            }));
+        }
+    }
+    assert!(!diag.recent_commands().iter().any(|cmd|
+        cmd.args.first().is_some_and(|arg| arg == "cat-file") && cmd.args[1] == "blob"
+    ));
+
+    for rev in [None, Some("annotated")] {
+        let many = get_diff_file_blame(&executor, &repo, "many", rev, true).await.unwrap();
+        assert_eq!(serde_json::to_value(many).unwrap(), json!({
+            "kind": "blocked_too_large", "lineCount": 20_001, "byteSize": 20_001,
+        }));
+        let manual = get_diff_file_blame(&executor, &repo, "manual", rev, false).await.unwrap();
+        assert_eq!(serde_json::to_value(manual).unwrap(), json!({
+            "kind": "needs_manual_load", "lineCount": 5_001, "byteSize": 15_001,
+        }));
+        let at_cap = get_diff_file_blame(&executor, &repo, "cap", rev, false).await.unwrap();
+        assert!(matches!(at_cap, DiffBlameOutcome::NeedsManualLoad { line_count: 20_000, .. }));
+    }
+    assert!(!diag.recent_commands().iter().any(|cmd| cmd.args.iter().any(|arg| arg == "blame")));
+
+    for (file, rev, allow_large, count) in [
+        ("auto", None, false, 5_000),
+        ("manual", None, true, 5_001),
+        ("manual", Some("annotated"), true, 5_001),
+    ] {
+        let result = get_diff_file_blame(&executor, &repo, file, rev, allow_large).await.unwrap();
+        assert!(matches!(result, DiffBlameOutcome::Loaded { lines, .. } if lines.len() == count));
+    }
+}
+
+#[tokio::test]
+async fn diff_blame_distinguishes_missing_untracked_empty_unborn_and_bad_revisions() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path();
+    init_repo(repo);
+    let executor = GitExecutor::new();
+    fs::write(repo.join("a"), "a\n").unwrap();
+    let unborn = get_diff_file_blame(&executor, repo, "a", None, false).await.unwrap();
+    assert_eq!(serde_json::to_value(unborn).unwrap(), json!({"kind":"empty", "reason":"unborn_head"}));
+    fs::write(repo.join("empty"), "").unwrap();
+    run_git(repo, &["add", "."]);
+    run_git(repo, &["commit", "-m", "Add file"]);
+    fs::write(repo.join("new"), "new\n").unwrap();
+    for (path, rev, reason) in [
+        ("new", None, "untracked"),
+        ("gone", None, "missing"),
+        ("new", Some("HEAD"), "missing"),
+        ("empty", None, "empty_file"),
+        ("empty", Some("HEAD"), "empty_file"),
+    ] {
+        let result = get_diff_file_blame(&executor, repo, path, rev, false).await.unwrap();
+        assert_eq!(serde_json::to_value(result).unwrap(), json!({"kind":"empty", "reason":reason}));
+    }
+    for rev in ["bad-ref", "HEAD^{tree}"] {
+        let err = get_diff_file_blame(&executor, repo, "gone", Some(rev), true).await.unwrap_err();
+        assert_eq!(err.code, AppErrorCode::GitError);
+    }
+    run_git(repo, &["mv", "a", "old name"]);
+    let result = get_diff_file_blame(&executor, repo, "a", Some("HEAD"), false).await.unwrap();
+    let json = serde_json::to_value(result).unwrap();
+    assert_eq!(json["kind"], "loaded");
+    assert_eq!(json["lines"][0]["content"], "a");
+    assert_eq!(json["isShallow"], false);
+    assert_eq!(json["hasShallowBoundary"], false);
+}
+
+#[tokio::test]
+async fn both_blame_paths_reject_internal_metadata_aliases_traversal_and_invalid_refs() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    init_repo(&repo);
+    let executor = GitExecutor::new();
+    fs::create_dir(repo.join("dir")).unwrap();
+    fs::write(repo.join("dir/file"), "valid\n").unwrap();
+    symlink("dir/file", repo.join("link")).unwrap();
+    symlink(".git", repo.join("alias")).unwrap();
+    symlink(tmp.path(), repo.join("escape")).unwrap();
+    run_git(&repo, &["add", "dir/file", "link"]);
+    run_git(&repo, &["commit", "-m", "Add file and symlink"]);
+    for rev in [None, Some("HEAD")] {
+        for path in [".git/HEAD", ".Git/config", "dir/.git/index", "../secret", "/tmp/secret", "a\0b"] {
+            let legacy = get_file_blame(&executor, &repo, path, rev).await.unwrap_err();
+            let diff = get_diff_file_blame(&executor, &repo, path, rev, true).await.unwrap_err();
+            assert_eq!(legacy.code, AppErrorCode::InvalidPath);
+            assert_eq!(diff.code, AppErrorCode::InvalidPath);
+        }
+        for path in ["dir", "link"] {
+            let err = get_diff_file_blame(&executor, &repo, path, rev, true).await.unwrap_err();
+            assert_eq!(err.code, AppErrorCode::InvalidPath);
+        }
+    }
+    let socket = std::os::unix::net::UnixListener::bind(repo.join("socket")).unwrap();
+    for path in ["alias/config", "escape/repo/dir/file", "socket"] {
+        let legacy = get_file_blame(&executor, &repo, path, None).await.unwrap_err();
+        let diff = get_diff_file_blame(&executor, &repo, path, None, false).await.unwrap_err();
+        assert_eq!(legacy.code, AppErrorCode::InvalidPath);
+        assert_eq!(diff.code, AppErrorCode::InvalidPath);
+    }
+    drop(socket);
+    for rev in ["--contents=bad", "HEAD\n", "HEAD\0", "HEAD other"] {
+        let err = get_diff_file_blame(&executor, &repo, "dir/file", Some(rev), true).await.unwrap_err();
+        assert_eq!(err.code, AppErrorCode::InvalidPath);
+    }
+}
+
+#[tokio::test]
+async fn uncached_blame_on_500_changed_lines_with_ten_authors_meets_latency_budget() {
+    let tmp = tempdir().unwrap();
+    let repo = tmp.path();
+    init_repo(repo);
+    fs::create_dir(repo.join("src")).unwrap();
+    let path = "src/bench_diff_500.ts";
+    let mut content = String::new();
+    for part in 0..10 {
+        for i in part * 100..(part + 1) * 100 {
+            content.push_str(&format!("export const value{i} = {i};\n"));
+        }
+        fs::write(repo.join(path), &content).unwrap();
+        run_git(repo, &["add", path]);
+        commit_as(repo, &format!("Author {part}"), &format!("a{part}@wa-diff.local"), "Add lines");
+    }
+    let mut changed = String::new();
+    for (i, line) in content.lines().enumerate() {
+        changed.push_str(line);
+        if i % 2 == 0 {
+            changed.push_str(" // edited");
+        }
+        changed.push('\n');
+    }
+    fs::write(repo.join(path), changed).unwrap();
+
+    let executor = GitExecutor::new().with_max_read_concurrency(6);
+    let mut samples = Vec::new();
+    for _ in 0..5 {
+        let start = std::time::Instant::now();
+        let outcome = get_diff_file_blame(&executor, repo, path, None, false).await.unwrap();
+        samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+        let DiffBlameOutcome::Loaded { lines, .. } = outcome else {
+            panic!("expected loaded blame");
+        };
+        assert_eq!(lines.len(), 1_000);
+        assert_eq!(lines.iter().filter(|l| l.is_uncommitted).count(), 500);
+    }
+    let p95 = samples.iter().copied().fold(0.0, f64::max);
+    eprintln!("Uncached 500-line blame runs (ms): {samples:.2?}, p95: {p95:.2} ms");
+    assert!(p95 <= 800.0, "p95: {p95:.2} ms");
 }
