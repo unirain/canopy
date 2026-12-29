@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { listen, type EventCallback } from '@tauri-apps/api/event';
 import { FolderOpen } from 'lucide-react';
 import type { AppMenuAction, DiffScope, IntakeOutcome, WorktreeSummary } from './types/ipc';
@@ -84,7 +84,7 @@ function Workspace() {
   }), []);
 
   // Keep subscriptions stable across renders, but always act on the current selection.
-  const runMenu = useEffectEvent((action: AppMenuAction) => {
+  function runMenu(action: AppMenuAction) {
     if (action === 'open_preferences' || action === 'open_diagnostics') {
       if (!useRadarStore.getState().intakePreview) {
         setPreferences(action === 'open_preferences' ? 'repos' : 'diagnostics');
@@ -107,9 +107,9 @@ function Workspace() {
         }
         break;
     }
-  });
+  }
 
-  const keyDown = useEffectEvent((event: KeyboardEvent) => {
+  function keyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
     if (event.key === 'Escape') {
       if (mode === 'files' && !notesOpen && !isEditableTarget(event.target)
@@ -127,9 +127,13 @@ function Workspace() {
       event.preventDefault();
       runMenu(action);
     }
-  });
+  }
+
+  const handlers = useRef({ runMenu, keyDown });
+  useLayoutEffect(() => { handlers.current = { runMenu, keyDown }; });
 
   useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => handlers.current.keyDown(event);
     let active = true;
     const { reportError, handleDropIntake } = useRadarStore.getState();
     const stops: Array<() => void> = [];
@@ -139,7 +143,7 @@ function Workspace() {
         .catch(reportError);
     }
     if (isTauriRuntime()) {
-      subscribe<AppMenuAction>('app-menu-action', ({ payload }) => runMenu(payload));
+      subscribe<AppMenuAction>('app-menu-action', ({ payload }) => handlers.current.runMenu(payload));
       subscribe<{active: boolean}>('workspace-drag-state', ({ payload }) => setDragging(payload.active));
       subscribe<IntakeOutcome>('workspace-drop-intake', ({ payload }) => {
         setDragging(false);
@@ -147,11 +151,11 @@ function Workspace() {
       });
       subscribe('workspace-intake-error', ({ payload }) => { setDragging(false); reportError(payload); });
     }
-    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       active = false;
       for (const stop of stops) stop();
-      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
 
