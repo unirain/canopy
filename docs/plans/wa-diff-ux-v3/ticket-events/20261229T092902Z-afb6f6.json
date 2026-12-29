@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T092902Z-afb6f6",
+  "ticket": "wa-diff-ux-v3",
+  "type": "integrated",
+  "at": "2026-12-29T09:29:02Z",
+  "seq": 1798536542591105000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/ux-v3-task-005-app-shell-cleanup-and-polish",
+    "into": "main",
+    "commit": "a8c10773ce4be7529589f5c5c81ee5b775738f86"
+  }
+}
