@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "20261229T044005Z-c729d1",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:40:05Z",
+  "seq": 1798519205706683000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "70bddd4240975a790d3ccd6a3e78ff710cfc9a5b",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-test-70bddd42.md",
+    "note": "Signed 98b43c92, 142 Rust, 73 frontend including 62 functional, 37 WebKit including eight safety regressions passed. Cold/refresh p95 689/343 ms, max idle 206.36 MB, max frame 38 ms. Guard clean. Ready for a fresh read-only check.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ]
+  }
+}
