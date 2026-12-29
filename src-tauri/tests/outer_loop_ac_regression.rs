@@ -2672,7 +2672,7 @@ fn ux_v2_ac002_ac010_webview_commands_and_minimum_privilege_contract() {
     let retained = "
         get_diagnostics_snapshot get_memory_footprint detect_external_editors
         open_in_external_tool copy_to_clipboard run_bench_scan get_workspace_snapshot
-        remove_workspace_root remove_repo refresh_workspace set_default_editor get_all_dirty_diff
+        remove_workspace_root remove_repo refresh_workspace set_default_editor get_diff_file_blame
         get_worktree_diff load_oversized_file_diff set_file_viewed list_annotations create_annotation
         update_annotation delete_annotation export_annotations_markdown run_review_housekeeping
         stage_files unstage_files stage_hunk unstage_hunk commit_changes check_head_pushed
@@ -2687,6 +2687,11 @@ fn ux_v2_ac002_ac010_webview_commands_and_minimum_privilege_contract() {
         .chain(native.split_whitespace())
         .collect::<BTreeSet<_>>();
     assert_eq!(handlers, expected);
+    assert!(handlers.contains("get_diff_file_blame"));
+    assert!(!handlers.contains("get_all_dirty_diff"));
+    let menu = include_str!("../src/lib.rs");
+    assert!(menu.contains(r#"item("toggle_dirty_filter", "仅看有改动", "Cmd+1")"#));
+    assert!(!menu.contains("focus_inbox"));
     for raw in ["add_workspace_root", "add_repo_path", "relocate_repo"] {
         assert!(!handlers.contains(raw));
     }
@@ -2720,4 +2725,407 @@ fn ux_v2_ac002_ac010_webview_commands_and_minimum_privilege_contract() {
     assert!(!scan.contains("GitExecutor::new()"));
     assert!(bench.contains("registered_workspace_roots(state)?.contains(&root)"));
     assert!(bench.contains("fs::canonicalize(path).ok().as_ref() == Some(&root)"));
+}
+
+// UX v3, TASK-007. These fixtures use the system Git and on-disk SQLite.
+#[tokio::test]
+async fn ux_v3_ac004_resolved_sides_and_detached_commit_metadata() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    init_repo(repo);
+    let executor = GitExecutor::new();
+    let executor = &executor;
+    let diff = |scope: DiffScope| async move {
+        get_worktree_diff(executor, None, repo, &scope)
+            .await
+            .unwrap()
+    };
+    let unborn = diff(DiffScope::Uncommitted).await;
+    assert_eq!((unborn.old_ref, unborn.new_ref), (None, None));
+    fs::write(repo.join("源 code.txt"), "base\n").unwrap();
+    run_git(repo, &["add", "."]);
+    let root = commit_as(repo, "Root", "root@example.org", "init");
+    run_git(repo, &["tag", "-a", "base", "-m", "annotated root"]);
+    let first = diff(DiffScope::Commit { sha: "base".into() }).await;
+    assert!(first.old_ref.is_none());
+    assert_eq!(first.new_ref.as_ref(), Some(&root));
+    assert!(first.commit_meta.unwrap().parents.is_empty());
+
+    run_git(repo, &["switch", "-c", "side"]);
+    fs::write(repo.join("side.txt"), "second parent\n").unwrap();
+    run_git(repo, &["add", "."]);
+    let side = commit_as(repo, "Side", "side@example.org", "side");
+    run_git(repo, &["switch", "main"]);
+    fs::write(repo.join("源 code.txt"), "first parent\n").unwrap();
+    run_git(repo, &["add", "."]);
+    let main = commit_as(repo, "Main", "main@example.org", "main");
+    let branch = diff(DiffScope::BranchBase {
+        base_ref: "side".into(),
+    })
+    .await;
+    assert_eq!(branch.old_ref.as_ref(), Some(&root));
+    assert_eq!(branch.new_ref.as_ref(), Some(&main));
+    assert!(branch.commit_meta.is_none());
+
+    run_git(
+        repo,
+        &[
+            "merge",
+            "--no-ff",
+            "side",
+            "-m",
+            "合并分支",
+            "-m",
+            "说明 A\n说明 B",
+        ],
+    );
+    run_git(repo, &["tag", "-a", "tip", "-m", "annotated merge"]);
+    let head = run_git(repo, &["rev-parse", "HEAD"]).trim().to_owned();
+    let current = diff(DiffScope::Uncommitted).await;
+    assert_eq!(current.old_ref.as_ref(), Some(&head));
+    assert!(current.new_ref.is_none() && current.commit_meta.is_none());
+    let merged = diff(DiffScope::Commit { sha: "tip".into() }).await;
+    assert_eq!(merged.old_ref.as_ref(), Some(&main));
+    assert_eq!(merged.new_ref.as_ref(), Some(&head));
+    assert_eq!(merged.files.len(), 1);
+    assert_eq!(merged.files[0].path, "side.txt");
+    let meta = serde_json::to_value(merged).unwrap()["commitMeta"].clone();
+    assert_eq!(meta["parents"], serde_json::json!([main, side]));
+    assert_eq!(meta["sha"], head);
+    assert_eq!(
+        meta["shortSha"],
+        run_git(repo, &["rev-parse", "--short", "HEAD"]).trim()
+    );
+    assert_eq!(meta["subject"], "合并分支");
+    assert_eq!(meta["body"], "说明 A\n说明 B");
+    assert_eq!(meta["authorName"], "Outer Loop Tester");
+    assert_eq!(meta["authorEmail"], "outer@wa-diff.local");
+    assert_eq!(
+        meta["timestamp"],
+        run_git(repo, &["show", "-s", "--format=%at"])
+            .trim()
+            .parse::<i64>()
+            .unwrap()
+    );
+    for scope in [
+        DiffScope::Range {
+            from_sha: "base".into(),
+            to_sha: "tip".into(),
+        },
+        DiffScope::Refs {
+            ref_a: "base".into(),
+            ref_b: "tip".into(),
+        },
+    ] {
+        let json = serde_json::to_value(diff(scope).await).unwrap();
+        assert_eq!(json["oldRef"], root);
+        assert_eq!(json["newRef"], head);
+        assert!(json.get("commitMeta").is_none());
+    }
+    assert!(run_git(repo, &["status", "--porcelain"]).is_empty());
+}
+
+#[tokio::test]
+async fn ux_v3_ac006_blame_caps_apply_to_exact_side_before_git_blame() {
+    use wa_diff_lib::git::blame::{get_diff_file_blame, get_file_blame};
+    use wa_diff_lib::ipc::types::DiffBlameOutcome::*;
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("仓库 1");
+    init_repo(&repo);
+    let diag = Arc::new(wa_diff_lib::diagnostics::DiagnosticsService::new(
+        tmp.path().join("logs"),
+        tmp.path().join("db"),
+    ));
+    let executor = GitExecutor::new().with_diagnostics(diag.clone());
+    fs::create_dir(repo.join("folder")).unwrap();
+    fs::write(repo.join("folder/auto"), "a\n".repeat(5_000)).unwrap();
+    fs::write(repo.join("manual"), format!("{}x", "a\r\n".repeat(5_000))).unwrap();
+    fs::write(repo.join("limit"), "a\n".repeat(20_000)).unwrap();
+    fs::write(repo.join("blocked"), format!("{}z", "a\n".repeat(20_000))).unwrap();
+    fs::write(repo.join("huge"), vec![b'a'; 2_097_153]).unwrap();
+    symlink("folder/auto", repo.join("link")).unwrap();
+    run_git(&repo, &["add", "."]);
+    run_git(&repo, &["commit", "-m", "sizes"]);
+    run_git(&repo, &["tag", "-a", "pinned", "-m", "v1"]);
+    let index = fs::read(repo.join(".git/index")).unwrap();
+    for rev in [None, Some("pinned")] {
+        for path in [
+            ".git/config",
+            "folder/.GiT/HEAD",
+            "../file",
+            "/tmp/elsewhere",
+            "a\0b",
+        ] {
+            assert_eq!(
+                get_file_blame(&executor, &repo, path, rev)
+                    .await
+                    .unwrap_err()
+                    .code,
+                AppErrorCode::InvalidPath
+            );
+            assert_eq!(
+                get_diff_file_blame(&executor, &repo, path, rev, true)
+                    .await
+                    .unwrap_err()
+                    .code,
+                AppErrorCode::InvalidPath
+            );
+        }
+        for path in ["folder", "link"] {
+            assert_eq!(
+                get_diff_file_blame(&executor, &repo, path, rev, true)
+                    .await
+                    .unwrap_err()
+                    .code,
+                AppErrorCode::InvalidPath
+            );
+        }
+        for allow in [false, true] {
+            let bytes = get_diff_file_blame(&executor, &repo, "huge", rev, allow)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(bytes).unwrap(),
+                serde_json::json!({
+                    "kind": "blocked_too_large", "lineCount": null, "byteSize": 2097153
+                })
+            );
+            assert!(!diag
+                .recent_commands()
+                .iter()
+                .any(|c| c.args.iter().any(|a| a == "blob" || a == "blame")));
+        }
+    }
+    for rev in [None, Some("pinned")] {
+        for allow in [true, false] {
+            let lines = get_diff_file_blame(&executor, &repo, "blocked", rev, allow)
+                .await
+                .unwrap();
+            assert!(matches!(
+                lines,
+                BlockedTooLarge {
+                    line_count: Some(20_001),
+                    byte_size: 40_001
+                }
+            ));
+        }
+        for (file, count) in [("manual", 5_001), ("limit", 20_000)] {
+            let value = get_diff_file_blame(&executor, &repo, file, rev, false)
+                .await
+                .unwrap();
+            assert!(matches!(value, NeedsManualLoad { line_count, .. } if line_count == count));
+        }
+        assert!(!diag
+            .recent_commands()
+            .iter()
+            .any(|c| c.args.iter().any(|a| a == "blame")));
+    }
+    assert_eq!(
+        get_diff_file_blame(&executor, &repo, "link", Some("unknown_rev"), false)
+            .await
+            .unwrap_err()
+            .code,
+        AppErrorCode::GitError
+    );
+    fs::write(repo.join("manual"), "now short\n").unwrap();
+    for (path, rev, allow, expected) in [
+        ("manual", None, false, 1),
+        ("manual", Some("pinned"), true, 5_001),
+        ("folder/auto", None, false, 5_000),
+        ("limit", Some("pinned"), true, 20_000),
+    ] {
+        let value = get_diff_file_blame(&executor, &repo, path, rev, allow)
+            .await
+            .unwrap();
+        assert!(matches!(value, Loaded { lines, .. } if lines.len() == expected));
+    }
+    assert_eq!(fs::read(repo.join(".git/index")).unwrap(), index);
+    assert_zero_stray_wa_diff_files(&repo);
+}
+
+#[tokio::test]
+async fn ux_v3_ac006_uncached_five_runs_500_changed_lines() {
+    use wa_diff_lib::git::blame::get_diff_file_blame;
+    use wa_diff_lib::ipc::types::DiffBlameOutcome;
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path();
+    init_repo(repo);
+    let mut body = String::new();
+    for n in 0..10 {
+        for line in 0..50 {
+            body.push_str(&format!("author {n} line {line}\nkeep {n} line {line}\n"));
+        }
+        fs::write(repo.join("bench"), &body).unwrap();
+        run_git(repo, &["add", "bench"]);
+        commit_as(
+            repo,
+            &format!("Author {n}"),
+            &format!("{n}@example.org"),
+            "segment",
+        );
+    }
+    fs::write(repo.join("bench"), body.replace("author", "changed")).unwrap();
+    let executor = GitExecutor::new();
+    let mut times = vec![];
+    for _ in 0..5 {
+        let start = Instant::now();
+        let result = get_diff_file_blame(&executor, repo, "bench", None, false)
+            .await
+            .unwrap();
+        times.push(start.elapsed());
+        let DiffBlameOutcome::Loaded { lines, .. } = result else {
+            panic!("missing blame")
+        };
+        assert_eq!(lines.len(), 1_000);
+        assert_eq!(lines.iter().filter(|l| l.is_uncommitted).count(), 500);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| !l.is_uncommitted)
+                .map(|l| &l.author)
+                .collect::<BTreeSet<_>>()
+                .len(),
+            10
+        );
+    }
+    eprintln!("500 changed lines, 5 uncached calls: {times:?}");
+    assert!(times.into_iter().max().unwrap() <= Duration::from_millis(800));
+}
+
+#[test]
+fn ux_v3_ac007_unchanged_v2_schema_and_wal_rows_after_write() {
+    use rusqlite::Connection;
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(include_bytes!("../src/store/migrations.rs"));
+    // sha256 of a9634f1:src-tauri/src/store/migrations.rs (released v2).
+    assert_eq!(
+        format!("{hash:x}"),
+        "412629765179eb98102a07b04b349941e97fce0f9108789b042767030cb23080"
+    );
+    let tmp = TempDir::new().unwrap();
+    let db = tmp.path().join("wa-diff.db");
+    let old = Connection::open(&db).unwrap();
+    old.execute_batch(MIGRATIONS[0].sql).unwrap();
+    old.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA user_version=1;
+         INSERT INTO workspaces VALUES ('ws','/src','工作区','2026-12-20T01:00:00Z');
+         INSERT INTO repos VALUES ('repo','/src/a/.git','a','/src/a','ws',0,'2026-12-20T01:00:00Z','[]');
+         INSERT INTO viewed_states VALUES ('/src/a/.git','/src/a','uncommitted','a.md','abc','stale','2026-12-20T01:00:00Z');
+         INSERT INTO annotations VALUES ('n','/src/a/.git','a','/src/a','a','main','uncommitted',
+             'a.md','old',1,1,'abc','fixed','保留正文','open','2026-12-20T01:00:00Z','2026-12-20T01:00:00Z');
+         INSERT INTO preferences VALUES ('default_editor_id','vscode','2026-12-20T01:00:00Z');",
+    ).unwrap();
+    let tables = [
+        "workspaces",
+        "repos",
+        "viewed_states",
+        "annotations",
+        "preferences",
+    ];
+    for table in tables {
+        old.execute_batch(&format!(
+            "CREATE TEMP TABLE saved_{table} AS SELECT * FROM {table}"
+        ))
+        .unwrap();
+    }
+    let store = ReviewStore::open(&db).unwrap();
+    assert_eq!(store.list_workspaces().unwrap()[0].label, "工作区");
+    assert_eq!(
+        store.list_repos().unwrap()[0].root_id.as_deref(),
+        Some("ws")
+    );
+    assert_eq!(
+        store.list_viewed_states(None, None, None).unwrap()[0].status,
+        "stale"
+    );
+    assert_eq!(
+        store.list_annotations(None, None).unwrap()[0].body_markdown,
+        "保留正文"
+    );
+    assert_eq!(
+        store
+            .get_preference("default_editor_id")
+            .unwrap()
+            .as_deref(),
+        Some("vscode")
+    );
+    store.set_preference("outer", "v3").unwrap();
+    drop(store);
+    let reopened = ReviewStore::open(&db).unwrap();
+    assert_eq!(
+        reopened.get_preference("outer").unwrap().as_deref(),
+        Some("v3")
+    );
+    for table in tables {
+        let lost: i64 = old.query_row(
+            &format!("SELECT COUNT(*) FROM (SELECT * FROM saved_{table} EXCEPT SELECT * FROM {table})"),
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(lost, 0, "changed v2 data in {table}");
+        let count: i64 = old
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, if table == "preferences" { 2 } else { 1 });
+    }
+    assert_eq!(
+        old.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert_eq!(
+        fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+// The public command signature requires tauri::State. Run this supplemental case
+// with cargo rustc --features tauri/test --test outer_loop_ac_regression -- --cfg ux_v3_ipc.
+// Only the window runtime is substituted. Both command entry points, their
+// registration checks, the review DB and the repository are real.
+#[allow(unexpected_cfgs)]
+mod ipc_boundary {
+    #[cfg(ux_v3_ipc)]
+    #[tokio::test]
+    async fn ux_v3_ac006_unregistered_repository_rejected_by_both_commands() {
+        use super::*;
+        use tauri::Manager;
+        use wa_diff_lib::commands::blame_history::{get_diff_file_blame, get_file_blame};
+        let tmp = TempDir::new().unwrap();
+        let mut state = wa_diff_lib::AppState::new_default();
+        state.db_path = tmp.path().join("store/db");
+        state.log_dir = tmp.path().join("logs");
+        state.diagnostics = Arc::new(wa_diff_lib::diagnostics::DiagnosticsService::new(
+            state.log_dir.clone(),
+            state.db_path.clone(),
+        ));
+        let db = ReviewStore::open(&state.db_path).unwrap();
+        let app = tauri::test::mock_builder()
+            .manage(state)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let repo = tmp.path().join("repo-01");
+        init_repo(&repo);
+        fs::write(repo.join("file"), "line\n").unwrap();
+        run_git(&repo, &["add", "."]);
+        run_git(&repo, &["commit", "-m", "tracked"]);
+        let path = repo.to_str().unwrap().to_owned();
+        for rev in [None, Some("HEAD".to_string())] {
+            let error =
+                get_diff_file_blame(app.state(), path.clone(), "file".into(), rev.clone(), true)
+                    .await
+                    .unwrap_err();
+            assert_eq!(error.code, AppErrorCode::InvalidPath);
+            let error = get_file_blame(app.state(), path.clone(), "file".into(), rev)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, AppErrorCode::InvalidPath);
+        }
+        assert!(db.list_repos().unwrap().is_empty());
+        assert!(app
+            .state::<wa_diff_lib::AppState>()
+            .diagnostics
+            .recent_commands()
+            .is_empty());
+    }
 }

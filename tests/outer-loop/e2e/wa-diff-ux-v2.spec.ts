@@ -24,7 +24,7 @@ declare global {
 
 // Only the native boundary is simulated. No production stores or components are
 // imported. The companion Rust suite drives real Git, APFS, and SQLite.
-async function host(page: Page, start: 'empty' | 'loading' | 'inbox') {
+async function host(page: Page, start: 'empty' | 'loading' | 'worktree') {
   await page.addInitScript(({ start, sha }) => {
     const date = '2026-12-29T03:00:00Z';
     const callbacks = new Map<number, (value: unknown) => void>();
@@ -120,14 +120,24 @@ async function host(page: Page, start: 'empty' | 'loading' | 'inbox') {
         case 'confirm_workspace_intake':
           mode = 'full';
           return { snapshot: snapshot(), addedRootIds: ['workspace'], addedRepoIds: ['ready', 'stash'] };
-        case 'get_all_dirty_diff':
+        case 'get_diff_file_blame':
+          return { kind: 'loaded', isShallow: false, hasShallowBoundary: false, lines: [
+            { lineNumber: 1, sha, shortSha: sha.slice(0, 7), timestamp: 1798275000, author: 'Wei',
+              summary: '调整缓存上限', isUncommitted: false, content: 'export const limit = 16;' },
+          ] };
         case 'get_worktree_diff': {
           if (start === 'loading') await gate;
           const files = args.worktreePath && args.worktreePath !== '/repos/alpha' ? [] :
             paths.filter(p => !committed || p !== paths[0]).map(file);
           const scope = args.scope as { kind: string; sha: string } | undefined;
           const scopeKey = scope?.kind === 'commit' ? 'commit:' + scope.sha : 'uncommitted';
-          return { scopeKey, untrackedDirs: ['tmp'], files, totalFiles: files.length,
+          return { scopeKey, untrackedDirs: ['tmp'], files,
+            oldRef: scope?.kind === 'commit' ? undefined : sha,
+            newRef: scope?.sha,
+            commitMeta: scope?.kind === 'commit' ? {
+              sha, shortSha: sha.slice(0, 7), parents: [], body: '调整缓存配置',
+              authorName: 'Wei', authorEmail: 'wei@example.test', timestamp: 1798275000, subject: '调整缓存上限',
+            } : undefined, totalFiles: files.length,
             viewedCount: viewed.size, totalInsertions: 11, totalDeletions: 9 };
         }
         case 'set_file_viewed':
@@ -315,14 +325,14 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         if (info.status !== info.expectedStatus || errors.get(page)?.length) {
           mkdirSync(screenshots, { recursive: true });
           await page.screenshot({ path: path.join(screenshots,
-            `wa-diff-ux-v2-outer-loop-${matrix}-error-${info.testId}.png`) });
+            `wa-diff-ux-v3-v2-regression-outer-loop-${matrix}-error-${info.testId}.png`) });
         }
         expect(errors.get(page)).toEqual([]);
       });
 
       async function capture(page: Page, state: string) {
         mkdirSync(screenshots, { recursive: true });
-        await page.screenshot({ path: path.join(screenshots, `wa-diff-ux-v2-outer-loop-${matrix}-${state}.png`) });
+        await page.screenshot({ path: path.join(screenshots, `wa-diff-ux-v3-v2-regression-outer-loop-${matrix}-${state}.png`) });
         await audit(page, state);
       }
 
@@ -372,20 +382,26 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         expect(await calls(page, 'confirm_workspace_intake')).toEqual([{ intakeToken: 'drop-4', choices: [
           { parentIndex: 0, addAsRoot: true }, { parentIndex: 1, addAsRoot: false, selectedRepoIndices: [0] },
         ] }]);
-        await expect(id('inbox-topbar')).toBeVisible();
+        await expect(id('workbench-topbar')).toBeVisible();
+        await expect(id('radar-worktree-stash')).toHaveAttribute('aria-current', 'true');
         await expect(sheet).toHaveCount(0);
       });
 
 
-      test('AC-003/004/005/007/008 Inbox, Notes and embedded Commit including Hook recovery', async ({ page }) => {
+      test('AC-003/004/005/007/008 Direct landing, Notes and embedded Commit including Hook recovery', async ({ page }) => {
         const id = (key: string) => page.getByTestId(key);
         await host(page, 'loading');
-        await expect(id('all-dirty-loading')).toContainText('正在读取改动');
+        await id('radar-worktree-alpha').click();
+        await expect(id('radar-worktree-alpha')).toHaveAttribute('aria-current', 'true');
+        await expect(id('diff-loading')).toContainText('正在加载 Diff');
         await capture(page, 'loading');
         await page.evaluate(() => window.uxTest.release());
         await expect(id('diff-renderer-pierre').first()).toBeVisible();
-        await expect(id('inbox-topbar')).toContainText('待审改动');
-        await expect(id('radar-filter-pending')).toHaveAttribute('aria-pressed', 'true');
+        await expect(id('inbox-topbar')).toHaveCount(0);
+        const dirty = id('radar-dirty-only-btn');
+        await expect(dirty).toHaveAttribute('aria-pressed', 'false');
+        await dirty.click();
+        await expect(dirty).toHaveAttribute('aria-pressed', 'true');
         const rows = page.locator('[data-testid^="radar-worktree-"], [data-testid^="radar-repo-missing-"]');
         expect(await rows.evaluateAll(els => els.map(el => el.getAttribute('data-testid')))).toEqual([
           'radar-worktree-ready', 'radar-worktree-stash', 'radar-repo-missing-offline', 'radar-worktree-alpha',
@@ -393,17 +409,26 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         ]);
         await expect(id('radar-notes-badge-notes')).toHaveAttribute('aria-label', '1 条批注');
         await expect(id('radar-manual-refresh-stash')).toBeVisible();
-        await expect(page.locator('[data-testid^="stage-"], [data-testid^="discard-"], [data-testid="embedded-commit-box"]')).toHaveCount(0);
-        await capture(page, 'inbox');
-        await id('radar-filter-all').click();
+        await expect(id('radar-sidebar').locator('[data-testid^="stage-"], [data-testid^="discard-"], [data-testid="embedded-commit-box"]')).toHaveCount(0);
+        await expect(id('embedded-commit-box')).toBeVisible();
+        await expect(id('workbench-topbar')).toBeVisible();
+        await capture(page, 'worktree');
+        await dirty.click();
         await expect(id('radar-worktree-quiet')).toBeVisible();
-        await id('radar-filter-pending').click();
+        await dirty.click();
         await id('viewed-badge-src/cache.ts').click();
-        await expect(id('all-dirty-viewed-progress')).toContainText('1/12');
-        await id('all-dirty-card-jump-alpha-src/cache.ts').click();
+        await expect(id('file-tree-progress')).toContainText('1/12');
+        await id('radar-worktree-notes').click();
+        await expect(id('commit-clean-strip')).toBeVisible();
+        await id('radar-worktree-alpha').click();
+        await expect(id('file-tree-progress')).toContainText('1/12');
         await expect(id('sync-primary')).toHaveText('Fetch');
         await expect(id('scope-dropdown')).toHaveText('未提交改动');
-        await expect(id('file-blame-btn-src/cache.ts')).toBeVisible();
+        await expect(id('file-blame-btn-src/cache.ts')).toHaveCount(0);
+        await id('view-options-btn').click();
+        await expect(id('toggle-diff-blame')).toHaveAttribute('aria-pressed', 'false');
+        await page.keyboard.press('Escape');
+        expect(await calls(page, 'get_diff_file_blame')).toEqual([]);
         await expect(id('file-edit-btn-src/cache.ts')).toBeVisible();
         await expect(id('file-external-btn-src/cache.ts')).toBeVisible();
         await expect(id('fallback-card-binary')).toBeAttached();
@@ -483,7 +508,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
 
       test('AC-004/005/007/008/009 modes, sync, preferences, clean Amend and persisted options', async ({ page }) => {
         const id = (key: string) => page.getByTestId(key);
-        await host(page, 'inbox');
+        await host(page, 'worktree');
         await id('radar-worktree-notes').click();
         await expect(id('sync-primary')).toHaveText('↓ Pull 3');
         await expect(id('commit-clean-strip')).toContainText('Amend');
@@ -553,8 +578,11 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('toggle-whitespace').click();
         await capture(page, 'options');
         await page.keyboard.press('Escape');
-        await menu(page, 'focus_inbox');
-        await expect(id('inbox-topbar')).toBeVisible();
+        await menu(page, 'toggle_dirty_filter');
+        await expect(id('radar-dirty-only-btn')).toHaveAttribute('aria-pressed', 'true');
+        await expect(id('radar-worktree-quiet')).toHaveCount(0);
+        await expect(id('workbench-topbar')).toBeVisible();
+        await expect(id('radar-worktree-alpha')).toHaveAttribute('aria-current', 'true');
         await menu(page, 'refresh_workspace');
         await expect.poll(() => calls(page, 'refresh_workspace')).toHaveLength(1);
         await menu(page, 'open_preferences');
@@ -572,7 +600,8 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await capture(page, 'diagnostics');
         await page.keyboard.press('Escape');
         await page.reload();
-        await expect(id('inbox-topbar')).toBeVisible();
+        await expect(id('workbench-topbar')).toBeVisible();
+        await expect(id('radar-worktree-alpha')).toHaveAttribute('aria-current', 'true');
         expect(await page.evaluate(() => JSON.parse(localStorage.getItem('wa-diff:ui-prefs:v2')!))).toMatchObject({
           layout: 'unified', viewMode: 'single', wordWrap: false, collapseUnchanged: false, showWhitespace: true,
         });
@@ -585,7 +614,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
 
       test('AC-005/006 contextual Discard, Revert and conflict handoff', async ({ page }) => {
         const id = (key: string) => page.getByTestId(key);
-        await host(page, 'inbox');
+        await host(page, 'worktree');
         await id('radar-worktree-alpha').click();
         await id('file-menu-src/cache.ts').click();
         await expect(id('file-history-btn-src/cache.ts')).toHaveText('查看文件历史');
@@ -619,6 +648,9 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('mode-tab-graph').click();
         // Activation opens Commit Inspect (v1). Selection alone shows details.
         await id('graph-row-' + sha).click();
+        await expect(id('commit-detail-pane')).toContainText('调整缓存上限');
+        await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'true');
+        await id('commit-detail-expand').click();
         await expect(id('scope-dropdown')).toHaveText('Commit ' + sha.slice(0, 8));
         await expect(id('diff-renderer-pierre').first()).toBeVisible();
         expect(await calls(page, 'get_worktree_diff')).toContainEqual(expect.objectContaining({
@@ -627,7 +659,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('mode-tab-graph').click();
         await id('graph-row-' + sha).focus();
         await expect(id('graph-row-' + sha)).toHaveAttribute('data-selected', 'true');
-        await expect(id('graph-selected-summary')).toContainText('调整缓存上限');
+        await expect(id('commit-detail-pane')).toContainText('调整缓存上限');
         await capture(page, 'graph');
         await id('graph-revert-commit').click();
         await expect(id('confirm-modal')).toHaveAttribute('data-confirm-kind', 'revert_commit');

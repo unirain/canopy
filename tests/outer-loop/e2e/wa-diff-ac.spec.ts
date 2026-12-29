@@ -14,11 +14,11 @@ function ensureScreenshotDir(): void {
 
 function screenshotPath(name: string): string {
   ensureScreenshotDir();
-  return path.join(SCREENSHOT_DIR, `wa-diff-ux-v2-outer-loop-regression-${name}.png`);
+  return path.join(SCREENSHOT_DIR, `wa-diff-ux-v3-outer-loop-regression-${name}.png`);
 }
 
 interface E2eHarnessOptions {
-  failFirstAllDirtyWithMalformedRender?: boolean;
+  failFirstTreeWithMalformedRender?: boolean;
   failCommitWithHook?: boolean;
   failInlineSaveWithConflict?: boolean;
   viewedEngineVolume?: 'local' | 'nonlocal';
@@ -845,7 +845,7 @@ async function installStatefulTauriBridge(
           case 'refresh_workspace': {
             const snap = buildWorkspaceSnapshot();
             if (
-              opts.failFirstAllDirtyWithMalformedRender &&
+              opts.failFirstTreeWithMalformedRender &&
               !window.sessionStorage.getItem(crashStorageKey)
             ) {
               window.sessionStorage.setItem(crashStorageKey, '1');
@@ -871,19 +871,15 @@ async function installStatefulTauriBridge(
             return null;
           case 'copy_to_clipboard':
             return null;
-          case 'get_all_dirty_diff': {
-            const files = [
-              ...makeAlphaFiles('uncommitted'),
-              makeDetachedWorkerFile(),
-              makeBetaRouterFile(),
-            ];
+          case 'get_diff_file_blame': {
+            const node = graphNodesPage1[1];
             return {
-              scopeKey: 'uncommitted',
-              files,
-              totalInsertions: files.reduce((acc, f) => acc + f.insertions, 0),
-              totalDeletions: files.reduce((acc, f) => acc + f.deletions, 0),
-              viewedCount: files.filter((f) => f.viewedStatus === 'viewed').length,
-              totalFiles: files.length,
+              kind: 'loaded', isShallow: false, hasShallowBoundary: false,
+              lines: Array.from({ length: 10 }, (_, index) => ({
+                lineNumber: index + 1, sha: node.sha, shortSha: node.shortSha,
+                author: node.authorName, timestamp: node.timestamp,
+                summary: node.subject, isUncommitted: false, content: 'line ' + index,
+              })),
             };
           }
           case 'get_worktree_diff': {
@@ -902,8 +898,13 @@ async function installStatefulTauriBridge(
             const files = wtPath.endsWith('/alpha-detached')
               ? [makeDetachedWorkerFile()]
               : wtPath.includes('beta') ? [makeBetaRouterFile()] : makeAlphaFiles(scopeKey);
+            const inspected = scope.kind === 'commit'
+              ? [...graphNodesPage1, ...graphNodesPage2].find(node => node.sha === scope.sha) : undefined;
             return {
               scopeKey,
+              oldRef: inspected ? inspected.parents[0] : graphNodesPage1[1].sha,
+              newRef: inspected?.sha,
+              commitMeta: inspected && { ...inspected, body: '详细说明' },
               files,
               totalInsertions: files.reduce((acc, f) => acc + f.insertions, 0),
               totalDeletions: files.reduce((acc, f) => acc + f.deletions, 0),
@@ -1363,7 +1364,9 @@ test.describe('UX v2 safety regressions', () => {
     });
     await installStatefulTauriBridge(page);
     await page.goto('/');
-    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+    await expect(page.getByTestId('diff-workbench')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('all-dirty-aggregator')).toHaveCount(0);
   });
 
   test.afterEach(async ({ page }) => {
@@ -1411,7 +1414,7 @@ test.describe('UX v2 safety regressions', () => {
       await expect(repo).toBeDisabled();
       await expect(root).toBeDisabled();
       await id('settings-close').click();
-      await id('radar-all-dirty-btn').click();
+      await id(linked ? 'radar-worktree-wt-alpha-main' : 'radar-worktree-wt-alpha-detached').click();
       await expect(id('unsaved-draft-guard')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(id('unsaved-draft-guard')).toHaveCount(0);
@@ -1443,7 +1446,7 @@ test.describe('UX v2 safety regressions', () => {
       await expect(id('copy-unavailable-draft')).toHaveText('已复制草稿');
       expect(await safetyCalls(page, 'copy_to_clipboard')).toEqual([{ text }]);
       await page.screenshot({ path: screenshotPath('draft-' + reason + '-1280x800') });
-      const leave = warning.getByRole('button', { name: '返回收件箱' });
+      const leave = warning.getByRole('button', { name: '切换到其他 Worktree' });
       await leave.click();
       await id('unsaved-draft-keep').click();
       await expect(warning).toBeVisible();
@@ -1457,7 +1460,9 @@ test.describe('UX v2 safety regressions', () => {
       } else {
         await leave.click();
         await id('unsaved-draft-discard').click();
-        await expect(id('all-dirty-aggregator')).toBeVisible();
+        await expect(id('diff-workbench')).toBeVisible();
+        await expect(id('radar-worktree-wt-alpha-detached')).toHaveAttribute('aria-current', 'true');
+        await expect(id('draft-worktree-missing')).toHaveCount(0);
         await expect(editor).toHaveCount(0);
       }
       expect(await safetyCalls(page, 'save_inline_edit')).toHaveLength(0);
@@ -1600,7 +1605,7 @@ test.describe('AC-009 same-count external edits', () => {
 });
 
 test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
-  test('AC-001, AC-002, AC-017, AC-018: RadarSidebar filters/Relocate/Non-local, Editor Settings & All Dirty Overview (1440x900 dark)', async ({
+  test('AC-001, AC-002, AC-017, AC-018: RadarSidebar filters/Relocate/Non-local, Editor Settings & Project Tree (1440x900 dark)', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -1611,21 +1616,26 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.goto('/');
     await expect(page.getByTestId('wa-diff-shell')).toBeVisible();
     await expect(page.getByTestId('radar-sidebar')).toBeVisible();
-    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+    await expect(page.getByTestId('diff-workbench')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('all-dirty-aggregator')).toHaveCount(0);
 
-    // Verify All Dirty Overview aggregates files across >=2 repos & >=2 worktrees under canonical uncommitted scope
-    await expect(page.getByTestId('all-dirty-aggregator')).toHaveAttribute('data-scope-key', 'uncommitted');
-    await expect(page.getByTestId('all-dirty-group-wt-alpha-main')).toBeVisible();
-    await expect(page.getByTestId('all-dirty-group-wt-alpha-detached')).toBeVisible();
-    await expect(page.getByTestId('all-dirty-group-wt-merge-conflict')).toBeVisible();
+    // Verify two projects, three active worktrees and the direct uncommitted landing.
+    await expect(page.getByTestId('diff-workbench')).toHaveAttribute('data-scope-key', 'uncommitted');
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-detached')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-merge-conflict')).toBeVisible();
 
     // Verify Non-local manual-refresh badge (AC-017) & Missing on Disk badge (AC-018)
     await expect(page.getByTestId('radar-manual-refresh-wt-stash-conflict')).toHaveAttribute('title', /非本地卷.*手动刷新/);
     await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toBeVisible();
 
     // Exercise sidebar filters + incremental search (FR-003)
-    // The two-segment sidebar keeps conflict and note indicators in the pending view.
-    await expect(page.getByTestId('radar-filter-pending')).toHaveAttribute('aria-pressed', 'true');
+    // The new dirty filter retains conflict and note indicators.
+    const dirty = page.getByTestId('radar-dirty-only-btn');
+    await expect(dirty).toHaveAttribute('aria-pressed', 'false');
+    await dirty.click();
+    await expect(dirty).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('radar-conflict-badge-wt-merge-conflict')).toBeVisible();
     await expect(page.getByTestId('radar-notes-badge-wt-alpha-main')).toBeVisible();
     await page.getByTestId('radar-search-input').fill('merge-sync');
@@ -1636,7 +1646,8 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('radar-worktree-wt-merge-conflict')).toHaveCount(0);
     await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toBeVisible();
 
-    await page.getByTestId('radar-filter-all').click();
+    await dirty.click();
+    await expect(dirty).toHaveAttribute('aria-pressed', 'false');
     await page.getByTestId('radar-search-input').fill('detached');
     await expect(page.getByTestId('radar-worktree-wt-alpha-detached')).toBeVisible();
     await page.getByTestId('radar-search-clear').click();
@@ -1650,7 +1661,8 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
 
     // Visual regression guard: relocated repo row must not overlap tall non-local+conflicted card above it
     const stashBox = await page.getByTestId('radar-worktree-wt-stash-conflict').boundingBox();
-    await expect(page.getByTestId('radar-worktree-wt-gamma-moved')).toContainText('gamma-relocated');
+    await expect(page.getByTestId('radar-project-repo-gamma')).toContainText('gamma-relocated');
+    await expect(page.getByTestId('radar-worktree-wt-gamma-moved')).not.toContainText('gamma-relocated');
     const gammaRepoBox = await page.getByTestId('radar-worktree-wt-gamma-moved').boundingBox();
     expect(stashBox).not.toBeNull();
     expect(gammaRepoBox).not.toBeNull();
@@ -1667,15 +1679,15 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
 
     // Toggle Split/Unified & verify live @pierre/diffs WebKit worker mount
-    await page.getByTestId('inbox-view-options').click();
-    await page.getByTestId('all-dirty-layout-unified').click();
-    await expect(page.getByTestId('all-dirty-layout-unified')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByTestId('all-dirty-layout-split').click();
-    await expect(page.getByTestId('all-dirty-layout-split')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('view-options-btn').click();
+    await page.getByTestId('layout-btn-unified').click();
+    await expect(page.getByTestId('layout-btn-unified')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByTestId('layout-btn-split').click();
+    await expect(page.getByTestId('layout-btn-split')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('diff-renderer-pierre').first()).toBeVisible();
 
-    await page.screenshot({ path: screenshotPath('all-dirty-dark-1440x900') });
+    await page.screenshot({ path: screenshotPath('project-tree-dark-1440x900') });
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -1913,7 +1925,11 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('graph-clear-filters').click();
 
     // Inspect commit jumps cleanly back to DiffWorkbench
-    await page.getByTestId('graph-inspect-commit').click();
+    const selectedSha = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';
+    await page.getByTestId('graph-row-' + selectedSha).click();
+    await expect(page.getByTestId('commit-detail-pane')).toContainText('double engine factor');
+    await page.getByTestId('commit-detail-expand').click();
+    await expect(page.getByTestId('scope-dropdown')).toContainText('Commit ' + selectedSha.slice(0, 8));
     await expect(page.getByTestId('diff-workbench')).toBeVisible();
 
     // AC-011: Files tab with unchanged file, Blame toggle, & Line History
@@ -1933,9 +1949,10 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
 
     // AC-012: Live CodeMirror 6 InlineEditSlot in Split mode + UnsavedDraftGuard + EditConflictModal
     await page.getByTestId('radar-worktree-wt-alpha-main').click();
-    // Switch from Files tab back to Diff via topbar All Dirty -> worktree click
-    await page.getByTestId('radar-all-dirty-btn').click();
-    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+    // Switch projects from the Files tab before returning to the original edit target.
+    await page.getByTestId('radar-worktree-wt-alpha-detached').click();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-detached')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('diff-file-card-src/worker.ts')).toBeVisible();
     await page.getByTestId('radar-worktree-wt-alpha-main').click();
     await page.getByTestId('scope-dropdown').click();
     await page.getByTestId('scope-btn-uncommitted').click();
@@ -1983,7 +2000,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
-    await installStatefulTauriBridge(page, { failFirstAllDirtyWithMalformedRender: true });
+    await installStatefulTauriBridge(page, { failFirstTreeWithMalformedRender: true });
 
     await page.goto('/');
     await expect(page.getByTestId('error-boundary-fallback')).toBeVisible();
@@ -1996,7 +2013,9 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     page.on('pageerror', (err) => postReloadErrors.push(err.message));
     await page.getByRole('button', { name: '重新载入工作台' }).click();
     await expect(page.getByTestId('wa-diff-shell')).toBeVisible();
-    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+    await expect(page.getByTestId('diff-workbench')).toBeVisible();
+    await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('all-dirty-aggregator')).toHaveCount(0);
     expect(postReloadErrors).toEqual([]);
   });
 });

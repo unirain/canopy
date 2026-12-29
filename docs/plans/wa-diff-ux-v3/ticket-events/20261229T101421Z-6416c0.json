@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "20261229T101421Z-6416c0",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-29T10:14:21Z",
+  "seq": 1798539261702699000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "355c03ef98ae9c9d11042cef286053d7519dedb5",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-test-355c03ef.md",
+    "note": "补测前 154 Rust + 1 IPC、120 TS、94 功能、72 WebKit、43 生产预览通过。人工复核后追加的 6 组 Hunk 操作检查均失败，独立签名包 smoke 内存超限。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      }
+    ],
+    "round": 1,
+    "blockers": [
+      "AC-009 tests/outer-loop/e2e/wa-diff-ux-v3.spec.ts:932 — 主 Diff 的 Blame 开启、换行关闭时 Hunk 按钮随长行被推到卡片外。开发与生产预览各 6 项失败，1024 宽 Stage Hunk x=1853..1941、卡片右界 1004。",
+      "AC-008 NFR-002 scripts/bench/run_30repo_bench.sh --smoke — be5d8dac 开启 Blame 时 500 行静置 305.02 MB Rust / 304.94 MB CLI，超过 300 MB。正式五轮通过，峰值 298.11 / 297.99 MB。"
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-004",
+      "TASK-006"
+    ]
+  }
+}
