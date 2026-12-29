@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T033721Z-e8f032",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T03:37:21Z",
+  "seq": 1798515441488345000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "Inline annotation overlap fixed. Retest release 64d4db40 from an isolated context."
+  }
+}
