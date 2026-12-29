@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T092138Z-e1548e",
+  "ticket": "wa-diff-ux-v3",
+  "type": "integrated",
+  "at": "2026-12-29T09:21:38Z",
+  "seq": 1798536098051050000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/ux-v3-task-002-project-tree-sidebar",
+    "into": "main",
+    "commit": "e1a4d26d0c52dc0960e00ebf854965d440412203"
+  }
+}
