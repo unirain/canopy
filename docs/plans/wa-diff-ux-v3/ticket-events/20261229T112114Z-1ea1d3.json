@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "20261229T112114Z-1ea1d3",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-29T11:21:14Z",
+  "seq": 1798543274766310000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "2d9c9313be9572c54cfa0acfb26457f66c5228d4",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-test-2d9c9313.md",
+    "note": "154 Rust、1 IPC、120 前端、94 功能、78 开发 WebKit、49 生产预览通过。原横向滚动已修复，长文件 End 复测失败。签名包首次冒烟和五轮超时，保持唤醒补跑冒烟通过、五轮超限。三份哈希不变。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      }
+    ],
+    "round": 3,
+    "blockers": [
+      "TASK-007 零页面错误要求、FR-006，DiffVirtualizer.tsx:18–36 与 BlameDiffRenderer.tsx:122–149,251–288。420 行 Split 自动换行，焦点在滚动条首次按 End，三种视图均触发 ResizeObserver loop completed with undelivered notifications. 图详情停在第 416 行，距底部 216 px，第二次才到 420。",
+      "AC-008 签名包 0ceb37f0，首次冒烟及五轮均退出 1，CPU 13.6% 与 11.4% 时启动。两次在 Blame 内存采样后均报 ERROR: Timed out waiting for OUT_FILE on run 1，未产生结果 JSON。",
+      "AC-008、NFR-002，补跑五轮 Blame 2000 行最长滚动 [53, 33, 49, 125, 43] ms，第 4 轮 125 ms 超过 100 ms。该轮启动前 CPU 26.6%，脚本等满 60 秒。原始结果全部保留。"
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-004",
+      "TASK-006"
+    ]
+  }
+}
