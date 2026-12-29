@@ -1,0 +1,191 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0). Defaults to v<package.json version>.'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark release as prerelease'
+        type: boolean
+        required: false
+        default: false
+      draft:
+        description: 'Save release as draft'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release-macos:
+    name: Build macOS Apple Silicon Release
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run frontend checks and unit tests
+        run: |
+          bun run typecheck
+          bun test src/
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG_VERSION="$(bun -e "console.log(require('./package.json').version)")"
+          PRODUCT_NAME="$(bun -e "console.log(require('./src-tauri/tauri.conf.json').productName)")"
+
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="v${PKG_VERSION}"
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "product_name=${PRODUCT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Tauri macOS .app bundle
+        run: bun run tauri build --target aarch64-apple-darwin --bundles app
+
+      - name: Package .dmg, .zip, and SHA256SUMS
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRODUCT_NAME: ${{ steps.meta.outputs.product_name }}
+        run: |
+          set -euo pipefail
+
+          APP_DIR="src-tauri/target/aarch64-apple-darwin/release/bundle/macos"
+          APP_PATH="${APP_DIR}/${PRODUCT_NAME}.app"
+          if [[ ! -d "${APP_PATH}" ]]; then
+            APP_PATH="$(find "${APP_DIR}" -maxdepth 1 -name '*.app' -print -quit)"
+          fi
+          if [[ -z "${APP_PATH}" || ! -d "${APP_PATH}" ]]; then
+            echo "Error: Could not locate built .app bundle under ${APP_DIR}" >&2
+            ls -la "${APP_DIR}" || true
+            exit 1
+          fi
+
+          echo "Found app bundle: ${APP_PATH}"
+
+          OUT_DIR="release-artifacts"
+          DMG_STAGE="dmg-staging"
+          rm -rf "${OUT_DIR}" "${DMG_STAGE}"
+          mkdir -p "${OUT_DIR}" "${DMG_STAGE}"
+
+          ZIP_NAME="Canopy-${VERSION}-macos-arm64.zip"
+          DMG_NAME="Canopy-${VERSION}-macos-arm64.dmg"
+
+          # Create macOS-native zip preserving bundle metadata and symlinks
+          ditto -c -k --sequesterRsrc --keepParent "${APP_PATH}" "${OUT_DIR}/${ZIP_NAME}"
+
+          # Create drag-and-drop DMG deterministically without Finder AppleScript
+          cp -R "${APP_PATH}" "${DMG_STAGE}/"
+          ln -s /Applications "${DMG_STAGE}/Applications"
+          hdiutil create \
+            -volname "Canopy ${VERSION}" \
+            -srcfolder "${DMG_STAGE}" \
+            -ov \
+            -format UDZO \
+            "${OUT_DIR}/${DMG_NAME}"
+
+          # Generate SHA256 checksums
+          (
+            cd "${OUT_DIR}"
+            shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt
+          )
+
+          ls -lh "${OUT_DIR}"
+          cat "${OUT_DIR}/SHA256SUMS.txt"
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRODUCT_NAME: ${{ steps.meta.outputs.product_name }}
+          IS_DRAFT: ${{ inputs.draft == true }}
+          IS_PRERELEASE: ${{ inputs.prerelease == true }}
+        run: |
+          set -euo pipefail
+
+          OUT_DIR="release-artifacts"
+          DMG_PATH="${OUT_DIR}/Canopy-${VERSION}-macos-arm64.dmg"
+          ZIP_PATH="${OUT_DIR}/Canopy-${VERSION}-macos-arm64.zip"
+          SUMS_PATH="${OUT_DIR}/SHA256SUMS.txt"
+
+          NOTES_FILE="$(mktemp)"
+          cat <<EOF > "${NOTES_FILE}"
+          ## Canopy ${TAG} (macOS Apple Silicon)
+
+          ### Downloads
+          - **\`Canopy-${VERSION}-macos-arm64.dmg\`** — macOS installer disk image (drag \`${PRODUCT_NAME}.app\` to \`Applications\`)
+          - **\`Canopy-${VERSION}-macos-arm64.zip\`** — macOS app archive
+          - **\`SHA256SUMS.txt\`** — SHA-256 verification checksums
+
+          ### System Requirements
+          - macOS 15.0+ (Apple Silicon / \`arm64\`)
+          - Local Git CLI
+
+          > **First Launch Note**: Unsigned open-source build. If macOS Gatekeeper warns on first launch, run:
+          > \`xattr -cr /Applications/${PRODUCT_NAME}.app\`
+          EOF
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; updating assets and notes..."
+            gh release upload "${TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${SUMS_PATH}" --clobber
+            gh release edit "${TAG}" --title "Canopy ${TAG}" --notes-file "${NOTES_FILE}"
+          else
+            FLAGS=(--title "Canopy ${TAG}" --notes-file "${NOTES_FILE}" --generate-notes)
+            if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+              FLAGS+=(--target "${GITHUB_SHA}")
+            fi
+            if [[ "${IS_DRAFT}" == "true" ]]; then
+              FLAGS+=(--draft)
+            fi
+            if [[ "${IS_PRERELEASE}" == "true" ]]; then
+              FLAGS+=(--prerelease)
+            fi
+            gh release create "${TAG}" "${DMG_PATH}" "${ZIP_PATH}" "${SUMS_PATH}" "${FLAGS[@]}"
+          fi

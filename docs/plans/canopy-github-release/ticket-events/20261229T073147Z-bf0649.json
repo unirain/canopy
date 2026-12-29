@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T073147Z-bf0649",
+  "ticket": "canopy-github-release",
+  "type": "created",
+  "at": "2026-12-29T07:31:47Z",
+  "seq": 1798529507470081000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "Commit .agents, add Canopy README, and configure macOS GitHub Release workflow",
+    "parent": null,
+    "goal": "Commit .agents workflow tooling, publish Canopy README.md, and add GitHub Actions workflow to build and publish downloadable macOS releases."
+  }
+}

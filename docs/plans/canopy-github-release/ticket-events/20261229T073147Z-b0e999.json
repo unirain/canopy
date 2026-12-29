@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T073147Z-b0e999",
+  "ticket": "canopy-github-release",
+  "type": "phase",
+  "at": "2026-12-29T07:31:47Z",
+  "seq": 1798529507470323000,
+  "branch": "main",
+  "data": {
+    "phase": "Executing",
+    "reason": "created"
+  }
+}
