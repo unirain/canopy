@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Window } from 'happy-dom';
 import type {
-  DiffBundle,
   DiffFileEntry,
   ExternalEditor,
   IntakePreview,
@@ -46,7 +45,9 @@ const { PreferencesModal } = await import('./PreferencesModal');
 const { RadarOverlays } = await import('./IntakeConfirmSheet');
 const { useReviewStore } = await import('../review/reviewStore');
 const { readUiPrefs, patchUiPrefs } = await import('../../utils/uiPrefs');
-const { AllDirtyAggregator } = await import('./AllDirtyAggregator');
+const { OnboardingEmptyState } = await import('./OnboardingEmptyState');
+const { DiffWorkbench } = await import('../diff/DiffWorkbench');
+const { useBlameStore, blameKey } = await import('../../components/diff/blameStore');
 const { useRadarStore, buildRadarTreeRows, resolveTargetWorktree } = await import('./radarStore');
 
 type InvokeHandler = (
@@ -345,7 +346,7 @@ afterEach(async () => {
   activeMock = null;
 });
 
-describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
+describe('RadarSidebar and PreferencesModal', () => {
   it('filters by attention, tracks conflict, note, dirty and ahead/behind indicators and searches incrementally', async () => {
     const snapshot = makeRichSnapshot();
     activeMock = installTauriMock((cmd) => {
@@ -588,139 +589,28 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
     expect(useRadarStore.getState().defaultEditorId).toBe('vscode');
   });
 
-  it('aggregates and groups dirty files across >= 2 repos & >= 2 worktrees under canonical scope_key = uncommitted', async () => {
-    const initial = makeRichSnapshot();
-    initial.repos[1].worktrees[0].path = '/Users/lim/code/beta';
-    initial.repos[1].worktrees[0].dirtyFileCount = 1;
-    useRadarStore.getState().applySnapshot(initial);
-    const bundle: DiffBundle = {
-      scopeKey: 'uncommitted',
-      totalInsertions: 25,
-      totalDeletions: 8,
-      viewedCount: 1,
-      totalFiles: 3,
-      files: [
-        makeDiffFile({
-          repoId: 'repo-alpha',
-          repoName: 'alpha',
-          worktreeId: 'wt-alpha-main',
-          worktreePath: '/Users/lim/code/alpha',
-          worktreeName: 'main',
-          branchOrSha: 'main',
-          path: 'src/app.ts',
-          insertions: 10,
-          deletions: 3,
-          viewedStatus: 'viewed',
-        }),
-        makeDiffFile({
-          repoId: 'repo-alpha',
-          repoName: 'alpha',
-          worktreeId: 'wt-alpha-feat',
-          worktreePath: '/Users/lim/code/alpha-wt-feat',
-          worktreeName: 'alpha-wt-feat',
-          branchOrSha: 'feat/radar',
-          path: 'src/radar.ts',
-          insertions: 8,
-          deletions: 2,
-          viewedStatus: 'stale',
-        }),
-        makeDiffFile({
-          repoId: 'repo-beta',
-          repoCommonGitDir: '/Users/lim/code/beta/.git',
-          repoName: 'beta',
-          worktreeId: 'wt-beta-main',
-          worktreePath: '/Users/lim/code/beta',
-          worktreeName: 'beta',
-          branchOrSha: 'fix/perf',
-          path: 'Cargo.toml',
-          insertions: 7,
-          deletions: 3,
-          viewedStatus: 'unviewed',
-        }),
-      ],
-    };
-
-    activeMock = installTauriMock((cmd) => {
-      if (cmd === 'get_all_dirty_diff') return bundle;
-      return null;
-    });
-
-    const onSelectWorktree = mock((_wt: WorktreeSummary) => {});
-    const view = render(
-      <AllDirtyAggregator refreshNonce={0} onSelectWorktree={onSelectWorktree} />
-    );
-
-    await waitFor(() => {
-      expect(view.getByTestId('all-dirty-file-tree')).toBeTruthy();
-    });
-
-    // Canonical scope_key = uncommitted verified
-    expect(
-      view.getByTestId('all-dirty-aggregator').getAttribute('data-scope-key')
-    ).toBe('uncommitted');
-    expect(view.queryByTestId('all-dirty-scope-badge')).toBeNull();
-    expect(view.container.textContent).not.toMatch(/uncommitted|Stage|Discard|Commit/);
-    expect(view.getByTestId('viewed-badge-src/app.ts').getAttribute('data-viewed-status')).toBe('viewed');
-    expect(view.getByTestId('viewed-badge-src/radar.ts').getAttribute('data-viewed-status')).toBe('stale');
-
-    // Viewed progress bar shows 1/3 viewed
-    expect(view.getByTestId('all-dirty-viewed-progress').textContent).toContain(
-      '已审阅 1/3'
-    );
-
-    // Grouped across 2 repos and 3 worktrees (>= 2 repos & >= 2 worktrees)
-    expect(view.getByTestId('all-dirty-group-wt-alpha-main')).toBeTruthy();
-    expect(view.getByTestId('all-dirty-group-wt-alpha-feat')).toBeTruthy();
-    expect(view.getByTestId('all-dirty-group-wt-beta-main')).toBeTruthy();
-
-    fireEvent.click(view.getByTestId('inbox-view-options'));
-    expect(
-      view.getByTestId('all-dirty-wrap-toggle').getAttribute('aria-pressed')
-    ).toBe('true');
-
-    fireEvent.click(view.getByTestId('all-dirty-layout-unified'));
-    fireEvent.click(view.getByTestId('all-dirty-wrap-toggle'));
-    expect(readUiPrefs().layout).toBe('unified');
-    expect(readUiPrefs().wordWrap).toBe(false);
-    expect(view.getAllByTestId('diff-renderer-fallback')[0].getAttribute('data-layout')).toBe('unified');
-    fireEvent.click(view.getByTestId('inbox-view-options'));
-
-    // Repo filter pill isolates beta only
-    fireEvent.click(view.getByTestId('all-dirty-repo-pill-repo-beta'));
-    await waitFor(() => {
-      expect(view.queryByTestId('all-dirty-group-wt-alpha-main')).toBeNull();
-    });
-    expect(view.getByTestId('all-dirty-group-wt-beta-main')).toBeTruthy();
-    expect(view.queryByTestId('all-dirty-group-wt-alpha-feat')).toBeNull();
-
-    // Clicking Open Worktree jumps into single-worktree diff view
-    fireEvent.click(view.getByTestId('all-dirty-open-wt-wt-beta-main'));
-    expect(onSelectWorktree).toHaveBeenCalledTimes(1);
-    expect(onSelectWorktree.mock.calls[0][0].path).toBe('/Users/lim/code/beta');
-  });
-
-  it('degrades gracefully when get_all_dirty_diff returns NOT_IMPLEMENTED', async () => {
-    useRadarStore.getState().applySnapshot(makeRichSnapshot());
-    activeMock = installTauriMock((cmd) => {
-      if (cmd === 'get_all_dirty_diff') {
-        return Promise.reject({
-          code: 'NOT_IMPLEMENTED',
-          message: 'get_all_dirty_diff is not yet implemented',
-        });
-      }
-      return null;
-    });
-
-    const onSelectWorktree = mock((_wt: WorktreeSummary) => {});
-    const view = render(
-      <AllDirtyAggregator refreshNonce={0} onSelectWorktree={onSelectWorktree} />
-    );
-
-    await waitFor(() => {
-      expect(view.getByTestId('all-dirty-fallback-summary')).toBeTruthy();
-    });
-    expect(view.getByTestId('all-dirty-fallback-wt-wt-alpha-main')).toBeTruthy();
-    expect(view.getByTestId('all-dirty-fallback-wt-wt-alpha-feat')).toBeTruthy();
+  it('invalidates working copies on updates, removed repositories on removal and all revisions on refresh', async () => {
+    const snapshot = makeRichSnapshot();
+    activeMock = installTauriMock(cmd => cmd === 'remove_repo'
+      ? { ...snapshot, repos: snapshot.repos.slice(1) } : snapshot);
+    const view = render(<RadarSidebar refreshNonce={0} selectedWorktreeId={null} onSelectWorktree={() => {}} />);
+    const wt = snapshot.repos[0].worktrees[0];
+    await view.findByTestId('radar-worktree-' + wt.id);
+    const work = { worktreePath: wt.path, filePath: 'index.ts', rev: null };
+    const head = { ...work, rev: 'a'.repeat(40) };
+    const linked = { ...head, worktreePath: snapshot.repos[0].worktrees[1].path };
+    const other = { ...head, worktreePath: snapshot.repos[1].worktrees[0].path };
+    const result = { kind: 'empty', reason: 'missing' } as const;
+    const cache = new Map([work, head, linked, other].map(source => [blameKey(source), { source, result }]));
+    useBlameStore.setState({ cache });
+    act(() => activeMock!.emit('worktree-changed', {
+      worktreePath: wt.path, isOverflowRescan: false, worktree: { ...wt, dirtyFileCount: 9 },
+    }));
+    expect([...useBlameStore.getState().cache.keys()]).toEqual([head, linked, other].map(blameKey));
+    await act(() => useRadarStore.getState().removeRepo(wt.repoId));
+    expect([...useBlameStore.getState().cache.keys()]).toEqual([blameKey(other)]);
+    await act(() => useRadarStore.getState().refreshWorkspace());
+    expect(useBlameStore.getState().cache.size).toBe(0);
   });
 });
 
@@ -743,10 +633,14 @@ describe('Native intake and preferences', () => {
       kind: 'committed', snapshot, addedRepoIds: ['repo-alpha'], addedRootIds: [], skippedItems: preview.skippedItems,
     } : null);
     const select = mock((_tree: WorktreeSummary) => {});
-    const view = render(<>
-      <AllDirtyAggregator refreshNonce={0} onSelectWorktree={select} />
-      <RadarOverlays onSelectWorktree={select} />
-    </>);
+    function IntakeHost() {
+      const registered = useRadarStore(s => s.repoIds.length > 0 || s.roots.length > 0);
+      return <>
+        {!registered && <OnboardingEmptyState />}
+        <RadarOverlays onSelectWorktree={select} />
+      </>;
+    }
+    const view = render(<IntakeHost />);
     expect(view.queryByTestId('inbox-topbar')).toBeNull();
     expect(view.queryByTestId('all-dirty-clean-empty')).toBeNull();
     expect(view.container.textContent).not.toMatch(/干净|clean|暂无未提交改动|编辑器/);
@@ -808,7 +702,7 @@ describe('Native intake and preferences', () => {
   });
 
   it('shows skipped reasons inline after an empty drop and localizes invalid token errors', async () => {
-    const view = render(<AllDirtyAggregator refreshNonce={0} onSelectWorktree={() => {}} />);
+    const view = render(<OnboardingEmptyState />);
     const radar = useRadarStore.getState();
     act(() => radar.handleDropIntake({ kind: 'empty', skippedItems: preview.skippedItems }));
     expect(view.getByTestId('intake-skipped-items').textContent).toContain('不是文件夹');
@@ -884,8 +778,8 @@ describe('Native intake and preferences', () => {
     useRadarStore.getState().applySnapshot(snapshot);
     const notes: Record<string, unknown>[] = [];
     activeMock = installTauriMock((cmd, args) => {
-      if (cmd === 'get_all_dirty_diff') return {
-        files: [makeDiffFile()], totalFiles: 1, scopeKey: 'uncommitted',
+      if (cmd === 'get_worktree_diff') return {
+        files: [makeDiffFile()], totalFiles: 1, viewedCount: 0, totalInsertions: 5, totalDeletions: 2, scopeKey: 'uncommitted',
       };
       if (cmd === 'list_annotations') return [...notes];
       if (cmd === 'create_annotation') {
@@ -899,12 +793,10 @@ describe('Native intake and preferences', () => {
       ];
       return null;
     });
-    const toggle = mock(() => {});
-    const selected = mock((_tree: WorktreeSummary) => {});
-    const view = render(<AllDirtyAggregator refreshNonce={0} onSelectWorktree={selected} onToggleNotes={toggle} />);
+    const view = render(<DiffWorkbench mode="diff" scope={{ kind: 'uncommitted' }}
+      worktree={snapshot.repos[0].worktrees[0]} onScopeChange={() => {}} onModeChange={() => {}}
+      onRequestRefresh={() => {}} />);
     await waitFor(() => expect(view.getByTestId('viewed-badge-src/index.ts')).toBeTruthy());
-    fireEvent.click(view.getByTestId('inbox-notes'));
-    expect(toggle).toHaveBeenCalledTimes(1);
     await act(async () => { fireEvent.click(view.getByTestId('viewed-badge-src/index.ts')); });
     expect(activeMock.calls.find((c) => c.cmd === 'set_file_viewed')?.args).toMatchObject({
       worktreePath: '/Users/lim/code/alpha', filePath: 'src/index.ts', scopeKey: 'uncommitted', diffSha256: 'sha-1', viewed: true,
@@ -917,11 +809,10 @@ describe('Native intake and preferences', () => {
       worktreePath: '/Users/lim/code/alpha', filePath: 'src/index.ts', scopeKey: 'uncommitted', bodyMarkdown: '这里需要复核',
     });
     fireEvent.click(view.getByTestId('annotation-thread-close-btn'));
-    fireEvent.click(view.getByTestId('inbox-external-wt-alpha-main-src/index.ts'));
+    fireEvent.click(view.getByTestId('file-external-btn-src/index.ts'));
     await waitFor(() => expect(activeMock!.calls.find((c) => c.cmd === 'open_in_external_tool')?.args)
       .toMatchObject({ editorId: 'intellij-idea', targetPath: '/Users/lim/code/alpha/src/index.ts' }));
-    fireEvent.click(view.getByTestId('all-dirty-card-jump-wt-alpha-main-src/index.ts'));
-    expect(selected).toHaveBeenCalledWith(snapshot.repos[0].worktrees[0]);
+    expect(view.getByTestId('diff-file-card-src/index.ts').getAttribute('data-active-card')).toBe('true');
   });
 });
 

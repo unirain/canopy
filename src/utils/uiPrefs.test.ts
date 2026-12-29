@@ -8,10 +8,10 @@ test('view changes merge with sidebar preferences and tolerate malformed storage
     getItem: () => data,
     setItem: (key: string, value: string) => { expect(key).toBe(UI_PREFS_KEY); data = value; },
   };
-  expect(readUiPrefs(storage).sidebarFilter).toBe('pending');
-  patchUiPrefs({ sidebarFilter: 'all' }, storage);
+  expect(readUiPrefs(storage).dirtyOnly).toBe(false);
+  patchUiPrefs({ dirtyOnly: true }, storage);
   patchUiPrefs({ layout: 'unified', wordWrap: false }, storage);
-  expect(readUiPrefs(storage)).toMatchObject({ layout: 'unified', sidebarFilter: 'all', wordWrap: false });
+  expect(readUiPrefs(storage)).toMatchObject({ layout: 'unified', dirtyOnly: true, wordWrap: false });
   data = '{"wordWrap":"false","layout":42}';
   expect(readUiPrefs(storage)).toMatchObject({ layout: 'split', wordWrap: true });
   expect(patchUiPrefs({ viewMode: 'single' }, {

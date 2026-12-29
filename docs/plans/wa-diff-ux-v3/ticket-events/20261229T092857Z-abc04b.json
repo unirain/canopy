@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T092857Z-abc04b",
+  "ticket": "wa-diff-ux-v3",
+  "type": "task",
+  "at": "2026-12-29T09:28:57Z",
+  "seq": 1798536537252861000,
+  "branch": "feat/ux-v3-task-005-app-shell-cleanup-and-polish",
+  "data": {
+    "task": "TASK-005",
+    "status": "Done",
+    "commit": "",
+    "note": "GATE-002 passed. 120 frontend and 94 functional tests; two WebKit rounds of 60 captures each, no geometry errors, UI literals or rendered ID leaks."
+  }
+}

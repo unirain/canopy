@@ -217,3 +217,16 @@ button, .badge { user-select: none; }
 .mono {
   font-family: var(--font-mono);
 }
+
+.app-recovery {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  margin: auto;
+  padding: 24px;
+  max-width: 620px;
+  text-align: center;
+}
+.app-recovery > svg { color: var(--text-muted); }
+.app-recovery h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.app-recovery .wb-row { justify-content: center; }

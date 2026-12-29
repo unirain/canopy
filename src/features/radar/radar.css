@@ -7,7 +7,7 @@
 }
 .radar, .radar-welcome { flex: 1; }
 .radar { padding: 8px 10px 0; gap: 10px; }
-.radar svg, .radar-sheet svg, .inbox svg { flex-shrink: 0; }
+.radar svg, .radar-sheet svg { flex-shrink: 0; }
 .radar-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .radar-plus { color: var(--add-fg); }
 .radar-minus { color: var(--del-fg); }

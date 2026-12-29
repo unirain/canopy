@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T092856Z-609abd",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-29T09:28:56Z",
+  "seq": 1798536536960224000,
+  "branch": "feat/ux-v3-task-005-app-shell-cleanup-and-polish",
+  "data": {
+    "text": "Approval references plan v0.2 formerly untracked. c0b2352 to 7b363ce contains only initial plan, task documents and approval events. Compare implementation against that approved snapshot as well as the mandate base. Verify the plan hash independently. TASK-003 isolates its patch parser in src/components/diff/blameRows.ts within the plan component boundary. TASK-005 removed the stale Inbox selector in radar.css."
+  }
+}

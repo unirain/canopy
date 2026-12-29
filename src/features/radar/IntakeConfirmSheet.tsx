@@ -131,7 +131,6 @@ export function IntakeConfirmSheet({ preview, onConfirm, onCancel, busy }: Intak
 export function RadarOverlays({ onSelectWorktree, selectedWorktreeId }: {
   onSelectWorktree: (wt: WorktreeSummary) => void;
   selectedWorktreeId?: string | null;
-  onSelectAllDirty?: () => void;
 }) {
   const preview = useRadarStore((s) => s.intakePreview);
   const busy = useRadarStore((s) => s.intakeBusy);

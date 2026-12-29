@@ -467,4 +467,4 @@ export type IntakeOutcome =
   | { kind: 'empty'; skippedItems: SkippedItem[] };
 
 export type AppMenuAction = 'open_intake' | 'open_preferences' | 'open_diagnostics'
-  | 'refresh_workspace' | 'toggle_dirty_filter' | 'focus_inbox' | 'browse_repo_files' | 'toggle_notes' | 'create_annotation';
+  | 'refresh_workspace' | 'toggle_dirty_filter' | 'browse_repo_files' | 'toggle_notes' | 'create_annotation';

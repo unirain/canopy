@@ -8,7 +8,7 @@ export const gitGlossary = [
 ] as const;
 
 export const zhCN = {
-  intake: '选择文件夹或仓库…', inbox: '待审改动', pending: '待处理', all: '全部',
+  intake: '选择文件夹或仓库…', all: '全部',
   dirtyOnly: '仅看有改动', inspectCommit: '查看此提交', expandDiff: '在改动中打开',
   blame: '显示 Blame', loadBlame: '加载 Blame', uncommittedLine: '未提交',
   notes: '批注', preferences: '偏好设置', diagnostics: '运行状态与日志',

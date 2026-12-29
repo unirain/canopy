@@ -1,3 +1,4 @@
+import { useBlameStore } from '../../components/diff/blameStore';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -18,7 +19,6 @@ import './radar.css';
 export interface RadarSidebarProps {
   selectedWorktreeId: string | null;
   onSelectWorktree: (wt: WorktreeSummary) => void;
-  onSelectAllDirty?: () => void;
   refreshNonce: number;
   managed?: boolean;
   onOpenPreferences?: () => void;
@@ -36,6 +36,7 @@ export function useRadarWorkspace(refreshNonce: number, enabled = true) {
       if (!active) return;
       if (!payload.isOverflowRescan && payload.worktree &&
           useRadarStore.getState().byWorktreeId[payload.worktree.id]?.path === payload.worktree.path) {
+        useBlameStore.getState().evictWorkingTree(payload.worktree.path);
         applyWorktreeUpdate(payload.worktree);
       } else {
         clearTimeout(overflowTimer);

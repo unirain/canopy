@@ -41,7 +41,9 @@ const host = window as unknown as Record<string, unknown>;
 const callbacks = new Map<number, (e: unknown) => void>();
 const listeners = new Map<number, string>();
 const calls: string[] = [];
+let noteFilter: unknown;
 let current: WorkspaceSnapshot;
+let editable = false;
 const bridge = {
   transformCallback(cb: (e: unknown) => void) {
     const id = callbacks.size + 1;
@@ -54,10 +56,25 @@ const bridge = {
       case 'plugin:event|listen': listeners.set(args.handler, args.event); return args.handler;
       case 'refresh_workspace':
       case 'get_workspace_snapshot': return current;
-      case 'get_all_dirty_diff':
+      case 'get_commit_graph':
+        return { nodes: [{ sha: 'WIP', shortSha: 'WIP', parents: [], isWip: true,
+          refs: [], worktreeNames: [], subject: '未提交改动', authorName: '', authorEmail: '', timestamp: 0 }],
+          hasMore: false, nextSkip: 1 };
+      case 'open_inline_edit':
+        return { worktreePath: worktree.path, filePath: 'file.ts', content: 'let x = 1;',
+          contentSha256: 'sha', baseContent: 'let x = 0;', lineEnding: 'lf', hasStagedHunks: false };
       case 'get_worktree_diff':
+        if (editable) return {
+          scopeKey: 'uncommitted', totalFiles: 1, totalInsertions: 1, totalDeletions: 1, viewedCount: 0,
+          files: [{ repoId: worktree.repoId, repoName: worktree.repoName,
+            repoCommonGitDir: worktree.repoCommonGitDir, worktreePath: worktree.path, worktreeId: worktree.id,
+            worktreeName: 'main', branchOrSha: 'main', path: 'file.ts', status: 'modified',
+            kind: 'text', hunks: [], staged: false, unstaged: true, insertions: 1, deletions: 1,
+            oldContent: 'let x = 0;', newContent: 'let x = 1;', lineCount: 1, byteSize: 10,
+            diffSha256: 'sha', editable: true, viewedStatus: 'unviewed' }],
+        };
         return {scopeKey:'uncommitted', files:[], totalFiles:0, viewedCount:0, totalInsertions:0, totalDeletions:0};
-      case 'list_annotations':
+      case 'list_annotations': noteFilter = args; return [];
       case 'list_repo_files':
       case 'detect_external_editors': return [];
       default: return null;
@@ -76,6 +93,8 @@ const count = (command: string) => calls.filter(c => c === command).length;
 
 beforeEach(() => {
   current = snapshot;
+  editable = false;
+  localStorage.clear();
   calls.length = 0;
   host.__TAURI_INTERNALS__ = bridge;
   host.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
@@ -123,7 +142,9 @@ it('shows honest onboarding, previews a drop and routes a single native repo to 
 
 it('routes all native actions exactly once under StrictMode and respects editing focus', async () => {
   const view = render(<StrictMode><App /></StrictMode>);
-  await view.findByTestId('inbox-topbar');
+  await view.findByTestId('workbench-topbar');
+  expect(view.getByTestId('wa-diff-shell').getAttribute('data-mode')).toBe('diff');
+  expect(count('get_diff_file_blame')).toBe(0);
   expect([...listeners.values()].filter(v => v==='app-menu-action')).toHaveLength(1);
   expect(count('list_stashes')).toBe(0);
   expect(view.queryByTestId('bench-harness')).toBeNull();
@@ -165,13 +186,17 @@ it('routes all native actions exactly once under StrictMode and respects editing
   } finally {
     window.removeEventListener(WA_DIFF_CREATE_ANNOTATION_EVENT, receive);
   }
-  await act(async () => { menu('focus_inbox'); });
-  expect(view.getByTestId('inbox-topbar')).toBeTruthy();
+  await act(async () => { menu('toggle_dirty_filter'); });
+  expect(view.getByTestId('radar-dirty-only-btn').getAttribute('aria-pressed')).toBe('true');
+  expect(view.getByTestId('workbench-topbar')).toBeTruthy();
+  expect(useRadarStore.getState().lastSelectedWorktreeId).toBe('wt');
 });
 
 it('keeps web shortcuts available without the menu bridge', () => {
   delete host.__TAURI_INTERNALS__;
   const view = render(<App />);
+  fireEvent.keyDown(window, {key:'1', metaKey:true});
+  expect(useRadarStore.getState().dirtyOnly).toBe(true);
   fireEvent.keyDown(window, {key:',', metaKey:true});
   expect(view.getByTestId('preferences-modal')).toBeTruthy();
   fireEvent.click(view.getByTestId('settings-close'));
@@ -187,3 +212,77 @@ it('isolates the prototype launch from the production store and watcher', async 
   expect(count('get_workspace_snapshot')).toBe(0);
   expect(view.queryByTestId('radar-sidebar')).toBeNull();
 });
+
+const other = { ...worktree, id: 'linked', path: '/tmp/linked', name: 'linked', branch: 'other', isMain: false };
+const root = { id: 'root', path: '/tmp', label: '项目', addedAt: worktree.lastRefreshedAt };
+
+it('restores a linked Worktree on launch and recovers to main when it disappears', async () => {
+  current = { ...snapshot, repos: [{ ...snapshot.repos[0], worktrees: [worktree, other] }] };
+  useRadarStore.getState().setLastSelectedWorktreeId(other.id);
+  const view = render(<App />);
+  await view.findByTestId('diff-workbench');
+  expect(view.getByTestId('radar-worktree-linked').getAttribute('aria-current')).toBe('true');
+  fireEvent.click(view.getByTestId('mode-tab-graph'));
+  await view.findByTestId('graph-row-WIP');
+  fireEvent.doubleClick(view.getByTestId('graph-row-WIP'));
+  await view.findByTestId('diff-workbench');
+  expect(view.getByTestId('scope-dropdown').textContent).toContain('未提交');
+  current = snapshot;
+  menu('refresh_workspace');
+  await waitFor(() => expect(useRadarStore.getState().lastSelectedWorktreeId).toBe(worktree.id));
+  expect(view.getByTestId('radar-worktree-wt').getAttribute('aria-current')).toBe('true');
+});
+
+for (const empty of [true, false]) {
+  it('keeps all-repository notes reachable for ' + (empty ? 'empty monitored roots' : 'missing repositories'), async () => {
+    current = { ...snapshot, roots: [root], repos: empty ? [] : [{ ...snapshot.repos[0], missingOnDisk: true }] };
+    const view = render(<App />);
+    const recovery = await view.findByTestId(empty ? 'empty-monitored-root' : 'missing-repos');
+    expect(recovery.textContent).toContain(empty ? '监控目录中暂未发现 Git 仓库' : '所有已添加仓库当前均找不到');
+    expect(count('get_worktree_diff')).toBe(0);
+    noteFilter = undefined;
+    useReviewStore.getState().setScopeFilter('current_worktree');
+    fireEvent.click(view.getByText('批注 (⌘⇧N)'));
+    expect(view.getByTestId('notes-drawer')).toBeTruthy();
+    expect(useReviewStore.getState().scopeFilter).toBe('all');
+    expect(noteFilter).toMatchObject({ worktreePath: null, scopeKey: null });
+    menu('toggle_notes');
+    expect(view.queryByTestId('notes-drawer')).toBeNull();
+    if (empty) {
+      fireEvent.click(view.getByText('管理监控目录 (⌘,)'));
+      expect(view.getByTestId('preferences-modal')).toBeTruthy();
+      fireEvent.click(view.getByTestId('settings-close'));
+      current = snapshot;
+      fireEvent.click(view.getByText('重新扫描'));
+      await view.findByTestId('diff-workbench');
+    }
+  });
+}
+
+for (const alternative of [true, false]) {
+  it('guards an unavailable draft before ' + (alternative ? 'switching trees' : 'returning to onboarding'), async () => {
+    editable = true;
+    const view = render(<App />);
+    fireEvent.click(await view.findByTestId('file-edit-btn-file.ts'));
+    const editor = await view.findByTestId('inline-editor-textarea') as HTMLTextAreaElement;
+    fireEvent.focus(editor);
+    fireEvent.change(editor, { target: { value: 'unsaved' } });
+    fireEvent.input(editor, { target: { value: 'unsaved' } });
+    fireEvent.keyUp(editor, { key: 'd' });
+    await view.findByTestId('inline-edit-dirty-badge');
+    current = { ...snapshot, repos: alternative ? [{ ...snapshot.repos[0], worktrees: [other] }] : [] };
+    editable = false;
+    menu('refresh_workspace');
+    await view.findByTestId('draft-worktree-missing');
+    const action = view.getByText(alternative ? '切换到其他 Worktree' : '放弃草稿并返回引导态');
+    fireEvent.click(action);
+    fireEvent.click(view.getByTestId('unsaved-draft-keep'));
+    expect(editor.value).toBe('unsaved');
+    expect(view.getByTestId('inline-editor-textarea')).toBe(editor);
+    fireEvent.click(action);
+    fireEvent.click(view.getByTestId('unsaved-draft-discard'));
+    await view.findByTestId(alternative ? 'workbench-topbar' : 'onboarding-empty-state');
+    expect(useDiffStore.getState().draftOwner).toBeNull();
+    expect(count('save_inline_edit')).toBe(0);
+  });
+}

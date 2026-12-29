@@ -1,9 +1,9 @@
+import { useBlameStore } from '../../components/diff/blameStore';
 import { create } from 'zustand';
 import { useDiffStore } from '../diff/diffStore';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AppError,
-  DiffBundle,
   ExternalEditor,
   IntakeCommitResult,
   IntakeOutcome,
@@ -242,11 +242,6 @@ export interface RadarState {
   intakeBusy: boolean;
   intakeNavigation: IntakeNavigation | null;
   skippedItems: SkippedItem[];
-  allDirtyBundle: DiffBundle | null;
-  allDirtyLoading: boolean;
-  allDirtyError: string | null;
-  allDirtyRepoFilter: string | null;
-  selectedAllDirtyFileKey: string | null;
 
   applySnapshot: (snapshot: WorkspaceSnapshot) => void;
   applyWorktreeUpdate: (worktree: WorktreeSummary) => void;
@@ -256,8 +251,6 @@ export interface RadarState {
   setQuery: (query: string) => void;
   setEditors: (editors: ExternalEditor[]) => void;
   setDefaultEditorId: (editorId: string | undefined) => void;
-  setAllDirtyRepoFilter: (repoId: string | null) => void;
-  setSelectedAllDirtyFileKey: (key: string | null) => void;
   clearError: () => void;
   reportError: (err: unknown) => void;
 
@@ -272,7 +265,6 @@ export interface RadarState {
   removeRepo: (repoId: string) => Promise<void>;
   loadEditors: () => Promise<ExternalEditor[]>;
   saveDefaultEditor: (editorId: string) => Promise<void>;
-  loadAllDirtyDiff: (worktreeIds?: string[]) => Promise<void>;
   reset: () => void;
 }
 
@@ -300,16 +292,10 @@ const initialState = {
   intakeBusy: false,
   intakeNavigation: null as RadarState['intakeNavigation'],
   skippedItems: [] as SkippedItem[],
-  allDirtyBundle: null as DiffBundle | null,
-  allDirtyLoading: false,
-  allDirtyError: null as string | null,
-  allDirtyRepoFilter: null as string | null,
-  selectedAllDirtyFileKey: null as string | null,
 };
 
 // A later snapshot (especially a completed intake) supersedes an in-flight scan.
 let workspaceRequest = 0;
-let diffRequest = 0;
 
 async function runWorkspaceCommand(command: string, args?: Record<string, string>) {
   if (!isTauriRuntime()) return;
@@ -335,13 +321,10 @@ export const useRadarStore = create<RadarState>((set, get) => ({
   ...initialState,
   applySnapshot: (snapshot) => {
     ++workspaceRequest;
-    ++diffRequest;
     set({
       ...normalizeSnapshot(snapshot),
       loading: false,
       refreshing: false,
-      allDirtyLoading: false,
-      ...(snapshot.repos.length ? {} : { allDirtyBundle: null, allDirtyRepoFilter: null }),
     });
   },
 
@@ -378,8 +361,6 @@ export const useRadarStore = create<RadarState>((set, get) => ({
   setQuery: (query) => set({ query }),
   setEditors: (editors) => set({ editors }),
   setDefaultEditorId: (defaultEditorId) => set({ defaultEditorId }),
-  setAllDirtyRepoFilter: (allDirtyRepoFilter) => set({ allDirtyRepoFilter }),
-  setSelectedAllDirtyFileKey: (selectedAllDirtyFileKey) => set({ selectedAllDirtyFileKey }),
   clearError: () => set({ error: null, skippedItems: [] }),
   reportError: (err) => set({ error: formatAppErrorSummary(extractAppError(err)) }),
 
@@ -410,9 +391,17 @@ export const useRadarStore = create<RadarState>((set, get) => ({
     }
   },
 
-  refreshWorkspace: () => runWorkspaceCommand('refresh_workspace'),
+  refreshWorkspace: () => {
+    useBlameStore.getState().evictAll();
+    return runWorkspaceCommand('refresh_workspace');
+  },
   removeWorkspaceRoot: (rootId) => runWorkspaceCommand('remove_workspace_root', { rootId }),
-  removeRepo: (repoId) => runWorkspaceCommand('remove_repo', { repoId }),
+  removeRepo: async (repoId) => {
+    const { reposById, byWorktreeId } = get();
+    const paths = reposById[repoId]?.worktreeIds.map(id => byWorktreeId[id].path) ?? [];
+    await runWorkspaceCommand('remove_repo', { repoId });
+    if (!get().reposById[repoId]) useBlameStore.getState().evictRepo(paths);
+  },
   pickFolderForRelocate: (repoId) => runWorkspaceCommand('pick_folder_for_relocate', { repoId }),
 
   pickFoldersForIntake: async () => {
@@ -447,7 +436,7 @@ export const useRadarStore = create<RadarState>((set, get) => ({
     }
     get().applySnapshot(outcome.snapshot);
     const { addedRepoIds, focusWorktreeId } = outcome;
-    set({ intakeNavigation: { addedRepoIds, focusWorktreeId }, query: '', allDirtyRepoFilter: null });
+    set({ intakeNavigation: { addedRepoIds, focusWorktreeId }, query: '' });
   },
 
   confirmWorkspaceIntake: async (choices) => {
@@ -461,7 +450,7 @@ export const useRadarStore = create<RadarState>((set, get) => ({
       const addedRepoIds = [...intakePreview.autoCommittedRepoIds, ...result.addedRepoIds];
       set({
         intakeNavigation: { addedRepoIds, focusWorktreeId: result.focusWorktreeId },
-        query: '', allDirtyRepoFilter: null,
+        query: '',
       });
     } catch (err) {
       // Tokens are consumed even on validation failure. A new picker must issue a fresh one.
@@ -514,49 +503,8 @@ export const useRadarStore = create<RadarState>((set, get) => ({
     }
   },
 
-  loadAllDirtyDiff: async (worktreeIds) => {
-    if (!isTauriRuntime()) return;
-    const request = ++diffRequest;
-    set({
-      allDirtyLoading: true,
-      allDirtyError: null,
-    });
-    try {
-      const payload =
-        worktreeIds && worktreeIds.length > 0 ? { worktreeIds } : { worktreeIds: null };
-      const bundle = await invoke<DiffBundle>('get_all_dirty_diff', payload);
-      if (request !== diffRequest) return;
-      set((state) => {
-        const keys = new Set(
-          bundle.files.map((f) => `${f.worktreeId}:${f.path}`)
-        );
-        const selectedKey =
-          state.selectedAllDirtyFileKey && keys.has(state.selectedAllDirtyFileKey)
-            ? state.selectedAllDirtyFileKey
-            : bundle.files[0]
-              ? `${bundle.files[0].worktreeId}:${bundle.files[0].path}`
-              : null;
-        return {
-          allDirtyBundle: bundle,
-          allDirtyLoading: false,
-          allDirtyError: null,
-          selectedAllDirtyFileKey: selectedKey,
-        };
-      });
-    } catch (err) {
-      const parsed = extractAppError(err);
-      if (request !== diffRequest) return;
-      set({
-        allDirtyBundle: null,
-        allDirtyLoading: false,
-        allDirtyError: formatAppErrorSummary(parsed),
-      });
-    }
-  },
-
   reset: () => {
     ++workspaceRequest;
-    ++diffRequest;
     set({ ...initialState, ...radarPreferences() });
   },
 }));

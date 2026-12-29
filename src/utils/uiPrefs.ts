@@ -12,7 +12,6 @@ export interface UiPrefs {
   graphSplitRatio: number;
   commitDetailBlameEnabled: boolean;
   diffBlameEnabled: boolean;
-  sidebarFilter: 'pending' | 'all';
 }
 
 export const UI_PREFS_KEY = 'wa-diff:ui-prefs:v2';
@@ -34,7 +33,6 @@ function normalize(value: Partial<UiPrefs> | null): UiPrefs {
     collapseUnchanged: value?.collapseUnchanged !== false,
     showWhitespace: value?.showWhitespace === true,
     wordWrap: value?.wordWrap !== false,
-    sidebarFilter: value?.sidebarFilter === 'all' ? 'all' : 'pending',
   };
 }
 

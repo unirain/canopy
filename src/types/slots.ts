@@ -9,7 +9,6 @@ import type {
 } from './ipc';
 
 export type ActiveWorkbenchMode =
-  | 'all_dirty'
   | 'diff'
   | 'graph'
   | 'files'
@@ -59,7 +58,6 @@ export interface DiffWorkbenchProps {
   hideInternalTopbar?: boolean;
   mode: ActiveWorkbenchMode;
   worktree: WorktreeSummary | null;
-  allDirtyFiles?: DiffFileEntry[];
   scope: DiffScope;
   onScopeChange: (scope: DiffScope) => void;
   onModeChange: (mode: ActiveWorkbenchMode) => void;
