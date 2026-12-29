@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T030303Z-4a2176",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T03:03:03Z",
+  "seq": 1798513383524458000,
+  "branch": "fix/ux-task-004-review-test",
+  "data": {
+    "branch": "fix/ux-task-004-review-test",
+    "base": "main@b2f2b0ec",
+    "tasks": [
+      "TASK-004"
+    ],
+    "purpose": "Wait for mock IPC completion before DOM assertions"
+  }
+}

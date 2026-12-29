@@ -483,7 +483,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
       view.getByTestId('composer-body-textarea'),
       'Check empty whitespace handling.'
     );
-    fireEvent.submit(view.getByTestId('annotation-composer'));
+    await act(async () => { fireEvent.submit(view.getByTestId('annotation-composer')); });
 
     await waitFor(() => {
       expect(view.getByTestId('annotation-card-ann-created')).toBeTruthy();
@@ -498,7 +498,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
       view.getByTestId('annotation-edit-textarea-ann-created'),
       'Updated **whitespace** feedback.'
     );
-    fireEvent.click(view.getByTestId('annotation-edit-save-ann-created'));
+    await act(async () => { fireEvent.click(view.getByTestId('annotation-edit-save-ann-created')); });
 
     await waitFor(() => {
       expect(
@@ -507,7 +507,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
     });
 
     // Resolve note
-    fireEvent.click(view.getByTestId('annotation-resolve-btn-ann-created'));
+    await act(async () => { fireEvent.click(view.getByTestId('annotation-resolve-btn-ann-created')); });
     await waitFor(() => {
       expect(
         view.getByTestId('annotation-status-ann-created').textContent
@@ -515,7 +515,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
     });
 
     // Delete note
-    fireEvent.click(view.getByTestId('annotation-delete-btn-ann-created'));
+    await act(async () => { fireEvent.click(view.getByTestId('annotation-delete-btn-ann-created')); });
     await waitFor(() => {
       expect(view.queryByTestId('annotation-card-ann-created')).toBeNull();
     });
