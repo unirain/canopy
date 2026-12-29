@@ -1,21 +1,15 @@
 import type { GitOpCustomEventDetail } from '../git-ops/GitOpsOverlays';
 import { formatAppErrorSummary } from '../../i18n/zhCN';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, PointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import {
-  AlertCircle,
-  Check,
-  Copy,
-  FileDiff,
-  GitCommitHorizontal,
-  GitFork,
-  GitGraph,
-  GitMerge,
-  RefreshCw,
-} from 'lucide-react';
+import { AlertCircle, GitGraph, RefreshCw } from 'lucide-react';
+import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
+import { CommitDetailPane } from './CommitDetailPane';
+import './graph.css';
 import type {
   BranchInfo,
+  CommitDetailMeta,
   CommitGraphFilter,
   CommitGraphNode,
   CommitGraphPage,
@@ -36,6 +30,7 @@ const FILTER_DEBOUNCE_MS = 100;
 export interface CommitGraphViewProps {
   worktree: WorktreeSummary;
   onSelectCommit: (sha: string) => void;
+  onExpandWip?: () => void;
 }
 
 export function buildCommitGraphFilter(
@@ -60,18 +55,82 @@ export function buildCommitGraphFilter(
   return filter;
 }
 
-const formatErrorMessage = formatAppErrorSummary;
+const SEPARATOR_WIDTH = 7;
 
-function isInputElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName.toUpperCase();
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON';
+function useGraphSplit() {
+  const host = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; x: number; start: number } | null>(null);
+  const [ratio, setRatio] = useState(() => readUiPrefs().graphSplitRatio);
+  const [{ width, wide }, setSize] = useState(() => ({
+    width: window.innerWidth, wide: window.innerWidth >= 1280,
+  }));
+
+  useLayoutEffect(() => {
+    const element = host.current!;
+    // Entering from the workbench tab should immediately enable DAG navigation.
+    element.focus({ preventScroll: true });
+    const measure = () => setSize({
+      width: element.getBoundingClientRect().width || window.innerWidth,
+      wide: window.innerWidth >= 1280,
+    });
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(element);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  const available = width - SEPARATOR_WIDTH;
+  const min = Math.max(wide ? 260 : 240, Math.ceil(available * 0.28));
+  const max = Math.max(min, Math.min(available - (wide ? 360 : 320), Math.floor(available * 0.68)));
+  const clamp = (x: number) => Math.max(min, Math.min(max, Math.round(x)));
+  const left = clamp(available * ratio);
+  const resize = (x: number) => {
+    const graphSplitRatio = clamp(x) / available;
+    setRatio(graphSplitRatio);
+    patchUiPrefs({ graphSplitRatio });
+  };
+
+  const separator = (
+    <div role="separator" tabIndex={0} className="graph-splitter" data-testid="graph-splitter"
+      style={{ width: SEPARATOR_WIDTH }}
+      aria-label="调整提交图宽度" aria-orientation="vertical"
+      aria-valuenow={left} aria-valuemin={min} aria-valuemax={max}
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          resize(left + (event.key === 'ArrowLeft' ? -16 : 16));
+        }
+      }}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.focus({ preventScroll: true });
+        drag.current = { id: event.pointerId, x: event.clientX, start: left };
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      }}
+      onPointerMove={(event: PointerEvent) => {
+        const origin = drag.current;
+        if (origin && origin.id === event.pointerId) resize(origin.start + event.clientX - origin.x);
+      }}
+      onPointerUp={() => { drag.current = null; }}
+      onPointerCancel={() => { drag.current = null; }}
+      onLostPointerCapture={() => { drag.current = null; }}
+    />
+  );
+  return { host, left, separator };
 }
 
-export function CommitGraphView({
-  worktree,
-  onSelectCommit,
-}: CommitGraphViewProps) {
+export function CommitGraphView(props: CommitGraphViewProps) {
+  // Switching repositories discards the former DAG, filters and preview together.
+  return <WorktreeGraph key={props.worktree.path} {...props} />;
+}
+
+function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphViewProps) {
+  const split = useGraphSplit();
   const [draftFilters, setDraftFilters] =
     useState<GraphFilterValues>(EMPTY_GRAPH_FILTERS);
   const [appliedFilters, setAppliedFilters] =
@@ -83,27 +142,12 @@ export function CommitGraphView({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
-  const [copiedSha, setCopiedSha] = useState<string | null>(null);
+  const [detachedSha, setDetachedSha] = useState<string | null>(null);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
-  const prevWorktreePathRef = useRef(worktree.path);
-
-  // Reset filters cleanly if user switches to a different worktree/repository.
-  useEffect(() => {
-    if (prevWorktreePathRef.current !== worktree.path) {
-      prevWorktreePathRef.current = worktree.path;
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      setDraftFilters(EMPTY_GRAPH_FILTERS);
-      setAppliedFilters(EMPTY_GRAPH_FILTERS);
-      setSelectedSha(null);
-    }
-  }, [worktree.path]);
 
   // Cleanup debounce timer on unmount.
   useEffect(() => {
@@ -144,6 +188,7 @@ export function CommitGraphView({
     );
 
     setIsLoading(true);
+    setIsLoadingMore(false);
     setError(null);
 
     invoke<CommitGraphPage>('get_commit_graph', {
@@ -166,7 +211,7 @@ export function CommitGraphView({
       })
       .catch((err) => {
         if (requestIdRef.current !== reqId) return;
-        setError(formatErrorMessage(err));
+        setError(formatAppErrorSummary(err));
         setNodes([]);
         setHasMore(false);
         setNextSkip(0);
@@ -176,6 +221,7 @@ export function CommitGraphView({
           setIsLoading(false);
         }
       });
+    return () => { requestIdRef.current = reqId + 1; };
   }, [worktree.path, worktree.headShortSha, appliedFilters, refreshTick]);
 
   const handleFilterChange = useCallback(
@@ -246,7 +292,7 @@ export function CommitGraphView({
       })
       .catch((err) => {
         if (requestIdRef.current !== reqId) return;
-        setError(formatErrorMessage(err));
+        setError(formatAppErrorSummary(err));
       })
       .finally(() => {
         if (requestIdRef.current === reqId) {
@@ -282,10 +328,10 @@ export function CommitGraphView({
     return Array.from(set);
   }, [branches, nodes]);
 
-  const selectedNode = useMemo(
-    () => nodes.find((n) => n.sha === selectedSha) ?? null,
-    [nodes, selectedSha]
-  );
+  // An inspected parent may enter the loaded page after clearing filters or paginating.
+  const inspectedSha = detachedSha ?? selectedSha;
+  const inspectedNode = nodes.find(n => n.sha === inspectedSha);
+  const selectedNode = inspectedNode ?? nodes.find(n => n.sha === selectedSha);
 
   const hasWip = useMemo(() => nodes.some((n) => n.isWip), [nodes]);
   const realCommitCount = useMemo(
@@ -295,21 +341,22 @@ export function CommitGraphView({
   const activeFilterCount = countActiveGraphFilters(appliedFilters);
 
   const handleSelectRow = useCallback((node: CommitGraphNode) => {
+    setDetachedSha(null);
     setSelectedSha(node.sha);
   }, []);
 
-  const handleActivateNode = useCallback(
-    (node: CommitGraphNode) => {
-      setSelectedSha(node.sha);
-      if (!node.isWip) {
-        onSelectCommit(node.sha);
-      }
-    },
-    [onSelectCommit]
-  );
+  const inspectCommit = (sha: string) => {
+    const node = nodes.find(n => n.sha === sha);
+    if (node) handleSelectRow(node);
+    else setDetachedSha(sha);
+  };
 
-  const handleRevert = useCallback((node: CommitGraphNode) => {
-    if (node.isWip) return;
+  const handleActivateNode = useCallback((node: CommitGraphNode) => {
+    if (node.isWip) onExpandWip?.();
+    else onSelectCommit(node.sha);
+  }, [onExpandWip, onSelectCommit]);
+
+  const handleRevert = useCallback((node: Pick<CommitDetailMeta, 'sha' | 'subject'>) => {
     const detail: GitOpCustomEventDetail = {
       type: 'revert_commit', worktreePath: worktree.path, repoName: worktree.repoName,
       sha: node.sha, subject: node.subject,
@@ -317,355 +364,151 @@ export function CommitGraphView({
     window.dispatchEvent(new window.CustomEvent('wa-diff:git-op', { detail }));
   }, [worktree.path, worktree.repoName]);
 
-  const handleCopySha = useCallback(async (sha: string) => {
-    try {
-      await invoke('copy_to_clipboard', { text: sha });
-    } catch {
-      try {
-        await navigator.clipboard?.writeText(sha);
-      } catch {
-        // Clipboard unavailable in headless/test runtime; ignore silently.
-      }
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
+        (event.target as Element).closest('input,textarea,select,button,summary,[role="separator"]')) return;
+    const { key } = event;
+    const step = key === 'ArrowDown' || key === 'j' ? 1 : key === 'ArrowUp' || key === 'k' ? -1 : 0;
+    if (step && nodes.length) {
+      event.preventDefault();
+      const index = selectedNode ? nodes.indexOf(selectedNode) : -1;
+      handleSelectRow(nodes[Math.max(0, Math.min(index + step, nodes.length - 1))]);
+    } else if (key === 'Enter' && selectedNode) {
+      event.preventDefault();
+      handleActivateNode(selectedNode);
     }
-    setCopiedSha(sha);
-    setTimeout(() => {
-      setCopiedSha((prev) => (prev === sha ? null : prev));
-    }, 1500);
-  }, []);
-
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      if (isInputElement(e.target) || nodes.length === 0) {
-        return;
-      }
-      if (e.key === 'ArrowDown' || e.key === 'j') {
-        e.preventDefault();
-        const curIdx = nodes.findIndex((n) => n.sha === selectedSha);
-        const nextIdx = curIdx < 0 ? 0 : Math.min(curIdx + 1, nodes.length - 1);
-        setSelectedSha(nodes[nextIdx].sha);
-      } else if (e.key === 'ArrowUp' || e.key === 'k') {
-        e.preventDefault();
-        const curIdx = nodes.findIndex((n) => n.sha === selectedSha);
-        const prevIdx = curIdx <= 0 ? 0 : curIdx - 1;
-        setSelectedSha(nodes[prevIdx].sha);
-      } else if (e.key === 'Enter' && selectedNode) {
-        e.preventDefault();
-        handleActivateNode(selectedNode);
-      }
-    },
-    [handleActivateNode, nodes, selectedNode, selectedSha]
-  );
+  }
 
   return (
-    <div
-      data-testid="commit-graph-view"
-      onKeyDown={handleKeyDown}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        flex: 1,
-        minHeight: 0,
-        minWidth: 0,
-        background: 'var(--bg-app)',
-      }}
-    >
-      <GraphFilterBar
-        worktree={worktree}
-        values={draftFilters}
-        availableBranches={availableBranchNames}
-        commitCount={realCommitCount}
-        hasWip={hasWip}
-        hasMore={hasMore}
-        isLoading={isLoading}
-        isLoadingMore={isLoadingMore}
-        onChange={handleFilterChange}
-        onClear={handleClearFilters}
-        onRefresh={handleRefresh}
-        onLoadMore={handleLoadMore}
-      />
+    <div ref={split.host} tabIndex={-1} className="graph-split" data-testid="commit-graph-view" onKeyDown={handleKeyDown}>
+      <section className="graph-master" data-testid="graph-master-pane" style={{ width: split.left }}>
+        <GraphFilterBar
+          worktree={worktree}
+          values={draftFilters}
+          availableBranches={availableBranchNames}
+          commitCount={realCommitCount}
+          hasWip={hasWip}
+          hasMore={hasMore}
+          isLoading={isLoading}
+          isLoadingMore={isLoadingMore}
+          onChange={handleFilterChange}
+          onClear={handleClearFilters}
+          onRefresh={handleRefresh}
+          onLoadMore={handleLoadMore}
+        />
 
-      {error && (
-        <div
-          role="alert"
-          data-testid="graph-error-banner"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            padding: '8px 14px',
-            background: 'var(--danger-bg)',
-            color: 'var(--danger-fg)',
-            borderBottom: '1px solid var(--border-subtle)',
-            fontSize: 12,
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <AlertCircle size={14} />
-            {error}
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={handleRefresh}
-            style={{ height: 22, padding: '0 8px', fontSize: 11 }}
-          >
-            <RefreshCw size={11} />
-            重试
-          </button>
-        </div>
-      )}
-
-      {/* Compact inline selected-commit inspect header (unobstructed by bottom floating overlays) */}
-      {selectedNode && (
-        <div
-          data-testid="graph-selected-summary"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            padding: '7px 14px',
-            background: 'var(--bg-surface-elevated)',
-            borderBottom: '1px solid var(--border-subtle)',
-            flexShrink: 0,
-            flexWrap: 'wrap',
-          }}
-        >
+        {error && (
           <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-              minWidth: 0,
-              overflow: 'hidden',
-              flex: '1 1 235px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                minWidth: 0,
-              }}
-            >
-              {selectedNode.isWip ? (
-                <span className="badge badge-warn mono" style={{ fontSize: 10.5 }}>
-                  待提交
-                </span>
-              ) : selectedNode.parents.length >= 2 ? (
-                <GitMerge
-                  size={13}
-                  style={{ color: 'var(--accent)', flexShrink: 0 }}
-                />
-              ) : (
-                <GitCommitHorizontal
-                  size={13}
-                  style={{ color: 'var(--accent)', flexShrink: 0 }}
-                />
-              )}
-              <strong
-                style={{
-                  fontSize: 12.5,
-                  color: 'var(--text-primary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-                title={selectedNode.isWip ? '未提交改动' : selectedNode.subject}
-              >
-                {selectedNode.isWip ? '未提交改动' : selectedNode.subject}
-              </strong>
-              {!selectedNode.isWip && (
-                <span
-                  className="badge mono"
-                  style={{ fontSize: 10.5, flexShrink: 0 }}
-                  title={selectedNode.sha}
-                >
-                  {selectedNode.shortSha}
-                </span>
-              )}
-              {selectedNode.worktreeNames.map((wtName) => (
-                <span
-                  key={`summary-wt-${wtName}`}
-                  className="badge mono"
-                  style={{ fontSize: 10.5, flexShrink: 0 }}
-                >
-                  <GitFork size={10} />
-                  {wtName}
-                </span>
-              ))}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                fontSize: 11,
-                color: 'var(--text-muted)',
-                flexWrap: 'wrap',
-              }}
-            >
-              {selectedNode.isWip ? (
-                <span>
-                  待提交改动来自{' '}
-                  <strong style={{ color: 'var(--text-secondary)' }}>
-                    {worktree.name}
-                  </strong>
-                  。回到「改动」即可审阅和暂存。
-                </span>
-              ) : (
-                <>
-                  <span>
-                    {selectedNode.authorName}
-                    {selectedNode.authorEmail ? ` <${selectedNode.authorEmail}>` : ''}
-                  </span>
-                  {selectedNode.timestamp > 0 && (
-                    <span>
-                      {new Date(selectedNode.timestamp * 1000).toLocaleString()}
-                    </span>
-                  )}
-                  {selectedNode.parents.length > 0 && (
-                    <span className="mono">
-                      父提交{' '}
-                      {selectedNode.parents
-                        .map((p) => p.slice(0, 7))
-                        .join(', ')}
-                    </span>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-
-          <div
+            role="alert"
+            data-testid="graph-error-banner"
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: 6,
-              flexShrink: 0,
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '8px 14px',
+              background: 'var(--danger-bg)',
+              color: 'var(--danger-fg)',
+              borderBottom: '1px solid var(--border-subtle)',
+              fontSize: 12,
             }}
           >
-            {!selectedNode.isWip ? (
-              <>
-                <button type="button" className="btn" data-testid="graph-revert-commit"
-                  onClick={() => handleRevert(selectedNode)}>
-                  回滚此提交 (Revert)…
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  data-testid="graph-copy-sha"
-                  onClick={() => handleCopySha(selectedNode.sha)}
-                  style={{ height: 26, padding: '0 9px', fontSize: 11.5 }}
-                >
-                  {copiedSha === selectedNode.sha ? (
-                    <>
-                      <Check size={12} style={{ color: 'var(--add-fg)' }} />
-                      已复制
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={12} />
-                      复制 SHA
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-testid="graph-inspect-commit"
-                  onClick={() => onSelectCommit(selectedNode.sha)}
-                  style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
-                >
-                  <FileDiff size={12} />
-                  查看此次提交 Diff
-                </button>
-              </>
-            ) : selectedNode.parents[0] ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                data-testid="graph-inspect-wip-parent"
-                onClick={() => onSelectCommit(selectedNode.parents[0])}
-                style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
-              >
-                <FileDiff size={12} />
-                查看 HEAD ({selectedNode.parents[0].slice(0, 7)})
-              </button>
-            ) : null}
-          </div>
-        </div>
-      )}
-
-      {isLoading && nodes.length === 0 ? (
-        <div
-          data-testid="graph-loading-state"
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            color: 'var(--text-muted)',
-            fontSize: 12.5,
-          }}
-        >
-          <GitGraph size={16} />
-          正在载入提交图…
-        </div>
-      ) : nodes.length === 0 ? (
-        <div
-          data-testid="graph-empty-state"
-          style={{
-            flex: 1,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 8,
-            padding: 24,
-            color: 'var(--text-muted)',
-            textAlign: 'center',
-          }}
-        >
-          <GitGraph size={26} style={{ opacity: 0.45 }} />
-          <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 13 }}>
-            {activeFilterCount > 0
-              ? '没有匹配的提交'
-              : '仓库还没有提交'}
-          </div>
-          <div style={{ fontSize: 12, maxWidth: 380 }}>
-            {activeFilterCount > 0
-              ? '请放宽或清除筛选条件。'
-              : '首次 Commit 后即可查看提交图。'}
-          </div>
-          {activeFilterCount > 0 && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <AlertCircle size={14} />
+              {error}
+            </span>
             <button
               type="button"
               className="btn"
-              onClick={handleClearFilters}
-              style={{ marginTop: 4 }}
+              onClick={handleRefresh}
+              style={{ height: 22, padding: '0 8px', fontSize: 11 }}
             >
-              清空筛选
+              <RefreshCw size={11} />
+              重试
             </button>
-          )}
-        </div>
-      ) : (
-        <CommitGraphCanvas
-          layout={layout}
-          selectedSha={selectedSha}
-          remoteBranchNames={remoteBranchNames}
-          hasMore={hasMore}
-          isLoadingMore={isLoadingMore}
-          onSelectRow={handleSelectRow}
-          onActivateNode={handleActivateNode}
-          onRevert={handleRevert}
-          onLoadMore={handleLoadMore}
-        />
-      )}
+          </div>
+        )}
+
+        {isLoading && nodes.length === 0 ? (
+          <div
+            data-testid="graph-loading-state"
+            style={{
+              flex: 1,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              color: 'var(--text-muted)',
+              fontSize: 12.5,
+            }}
+          >
+            <GitGraph size={16} />
+            正在载入提交图…
+          </div>
+        ) : nodes.length === 0 ? (
+          <div
+            data-testid="graph-empty-state"
+            style={{
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: 24,
+              color: 'var(--text-muted)',
+              textAlign: 'center',
+            }}
+          >
+            <GitGraph size={26} style={{ opacity: 0.45 }} />
+            <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 13 }}>
+              {activeFilterCount > 0
+                ? '没有匹配的提交'
+                : '仓库还没有提交'}
+            </div>
+            <div style={{ fontSize: 12, maxWidth: 380 }}>
+              {activeFilterCount > 0
+                ? '请放宽或清除筛选条件。'
+                : '首次 Commit 后即可查看提交图。'}
+            </div>
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                className="btn"
+                onClick={handleClearFilters}
+                style={{ marginTop: 4 }}
+              >
+                清空筛选
+              </button>
+            )}
+          </div>
+        ) : (
+          <CommitGraphCanvas
+            layout={layout}
+            selectedSha={selectedNode?.sha ?? null}
+            remoteBranchNames={remoteBranchNames}
+            hasMore={hasMore}
+            isLoadingMore={isLoadingMore}
+            onSelectRow={handleSelectRow}
+            onActivateNode={handleActivateNode}
+            onRevert={handleRevert}
+            onLoadMore={handleLoadMore}
+          />
+        )}
+      </section>
+      {split.separator}
+      <CommitDetailPane
+        worktree={worktree}
+        sha={inspectedSha}
+        node={inspectedNode}
+        refreshTick={refreshTick}
+        onInspect={inspectCommit}
+        onReturn={selectedNode ? () => handleSelectRow(selectedNode) : undefined}
+        onClearFilters={activeFilterCount ? handleClearFilters : undefined}
+        onExpandCommit={onSelectCommit}
+        onExpandWip={onExpandWip}
+        onRevert={handleRevert}
+      />
     </div>
   );
 }

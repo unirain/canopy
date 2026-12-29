@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown, GitBranch, GitFork, Globe, RotateCcw, Tag } from 'lucide-react';
@@ -12,7 +12,6 @@ import type { ComputedGraphLayout, GraphEdge, GraphRowLayout } from './laneLayou
 export const GRAPH_ROW_HEIGHT = 48;
 export const GRAPH_LANE_SPACING = 16;
 export const GRAPH_LANE_PADDING_X = 14;
-const GRAPH_MAX_SVG_WIDTH = 260;
 
 export interface CommitGraphCanvasProps {
   layout: ComputedGraphLayout;
@@ -228,53 +227,37 @@ const GraphRowItem = memo(function GraphRowItem({
   return (
     <div
       role="row"
-      tabIndex={0}
+      tabIndex={selected ? 0 : -1}
       className={selected ? 'wa-graph-row wa-graph-row-selected' : 'wa-graph-row'}
       data-testid={`graph-row-${node.sha}`}
       data-commit-sha={node.sha}
       data-lane-column={column}
       data-selected={selected ? 'true' : 'false'}
       data-is-wip={node.isWip ? 'true' : 'false'}
-      onClick={() => {
-        onSelect(node);
-        onActivate(node);
-      }}
-      onFocus={() => onSelect(node)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          e.stopPropagation();
-          onSelect(node);
-          onActivate(node);
+      onClick={() => onSelect(node)}
+      onDoubleClick={() => onActivate(node)}
+      onFocus={event => { if (event.target === event.currentTarget) onSelect(node); }}
+      onKeyDown={event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          if (event.key === 'Enter') onActivate(node);
+          else onSelect(node);
         }
       }}
       style={{
-        display: 'flex',
-        alignItems: 'center',
         height: GRAPH_ROW_HEIGHT,
-        width: '100%',
-        paddingRight: 14,
-        cursor: 'pointer',
         background: selected
           ? 'var(--bg-selected)'
           : node.isWip
             ? 'rgba(217, 119, 6, 0.07)'
             : undefined,
-        borderBottom: '1px solid var(--border-subtle)',
-        userSelect: 'none',
       }}
     >
       {/* Column 1: Virtualized per-row SVG lane slice */}
-      <div
-        style={{
-          width: graphWidth,
-          height: GRAPH_ROW_HEIGHT,
-          flexShrink: 0,
-          overflow: 'hidden',
-        }}
-      >
+      <div className="graph-lanes" style={{ width: graphWidth }}>
         <svg
-          width={graphWidth}
+          width="100%"
+          preserveAspectRatio="none"
           height={GRAPH_ROW_HEIGHT}
           viewBox={`0 0 ${graphWidth} ${GRAPH_ROW_HEIGHT}`}
           aria-hidden="true"
@@ -371,7 +354,7 @@ const GraphRowItem = memo(function GraphRowItem({
       </div>
 
       {/* Give the subject its own line so long ref names never displace it. */}
-      <div
+      <div className="graph-message"
         style={{
           display: 'flex',
           flexDirection: 'column',
@@ -435,65 +418,19 @@ const GraphRowItem = memo(function GraphRowItem({
         )}
       </div>
 
-      {/* Column 3: Author */}
-      <div
-        style={{
-          width: 140,
-          flexShrink: 0,
-          paddingRight: 10,
-          fontSize: 11.5,
-          color: 'var(--text-secondary)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-        }}
-        title={
-          node.isWip ? '工作区' : node.authorEmail
-            ? `${node.authorName} <${node.authorEmail}>`
-            : node.authorName
-        }
-      >
+      <div className="graph-author wb-truncate" title={node.isWip ? '工作区'
+        : node.authorEmail ? node.authorName + ' <' + node.authorEmail + '>' : node.authorName}>
         {node.isWip ? '工作区' : node.authorName}
       </div>
-
-      {/* Column 4: Relative timestamp */}
-      <div
-        style={{
-          width: 82,
-          flexShrink: 0,
-          paddingRight: 10,
-          fontSize: 11,
-          color: 'var(--text-muted)',
-          textAlign: 'right',
-          fontVariantNumeric: 'tabular-nums',
-          whiteSpace: 'nowrap',
-        }}
-        title={exactDateTitle}
-      >
-        {relativeDate}
-      </div>
-
-      {/* Column 5: Short SHA */}
-      <div
-        className="mono"
-        style={{
-          width: 68,
-          flexShrink: 0,
-          fontSize: 11.5,
-          textAlign: 'right',
-          color: node.isWip ? 'var(--warn-fg)' : 'var(--text-muted)',
-          fontWeight: node.isHead || node.isWip ? 600 : 400,
-        }}
-        title={node.sha}
-      >
-        {node.isWip ? '—' : node.shortSha}
-      </div>
-      <div style={{ width: 34, flexShrink: 0, textAlign: 'right' }}>
+      <div className="graph-date wb-truncate" title={exactDateTitle}>{relativeDate}</div>
+      <div className="graph-sha wb-truncate mono" title={node.sha}>{node.isWip ? '—' : node.shortSha}</div>
+      <div className="graph-row-actions">
         {!node.isWip && (
           <button type="button" className="btn" style={{ padding: 4, border: 0, background: 'transparent' }}
             title="回滚此提交 (Revert)…" aria-label={`回滚提交 ${node.shortSha} (Revert)…`}
             data-testid={`graph-row-revert-${node.sha}`}
             onKeyDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
               onSelect(node);
@@ -524,7 +461,7 @@ export function CommitGraphCanvas({
     const raw =
       GRAPH_LANE_PADDING_X * 2 +
       Math.max(layout.maxColumns, 1) * GRAPH_LANE_SPACING;
-    return Math.min(Math.max(raw, 68), GRAPH_MAX_SVG_WIDTH);
+    return Math.max(raw, 68);
   }, [layout.maxColumns]);
 
   const virtualizer = useVirtualizer({
@@ -555,71 +492,27 @@ export function CommitGraphCanvas({
 
   const virtualItems = virtualizer.getVirtualItems();
 
+  // Follow keyboard focus just far enough to keep the active row visible.
+  // Parent/Blame inspection from the right pane leaves the DAG scroll unchanged.
+  useLayoutEffect(() => {
+    const viewport = scrollParentRef.current;
+    if (!viewport || (!viewport.closest('.graph-split:focus') &&
+        !(viewport.contains(document.activeElement) && document.activeElement?.matches('[data-commit-sha]')))) return;
+    const row = viewport.querySelector<HTMLElement>('[data-selected="true"]');
+    if (!row || row === document.activeElement) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'nearest' });
+  }, [selectedSha]);
+
   return (
-    <div
-      data-testid="commit-graph-canvas"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        flex: 1,
-        minHeight: 0,
-        minWidth: 0,
-        background: 'var(--bg-app)',
-      }}
-    >
-      <style>{`
-        .wa-graph-row:hover {
-          background: var(--bg-hover);
-        }
-        .wa-graph-row-selected:hover {
-          background: var(--bg-selected);
-        }
-      `}</style>
-      {/* Sticky table header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          height: 28,
-          paddingRight: 14,
-          background: 'var(--bg-surface-elevated)',
-          borderBottom: '1px solid var(--border-subtle)',
-          fontSize: 11,
-          fontWeight: 600,
-          color: 'var(--text-muted)',
-          textTransform: 'uppercase',
-          letterSpacing: '0.03em',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            width: graphWidth,
-            flexShrink: 0,
-            paddingLeft: 12,
-            paddingRight: 8,
-          }}
-        >
-          图
-        </div>
-        <div style={{ flex: 1, minWidth: 0, paddingRight: 12 }}>
-          Commit / Ref
-        </div>
-        <div style={{ width: 140, flexShrink: 0, paddingRight: 10 }}>
-          作者
-        </div>
-        <div
-          style={{
-            width: 82,
-            flexShrink: 0,
-            paddingRight: 10,
-            textAlign: 'right',
-          }}
-        >
-          日期
-        </div>
-        <div style={{ width: 68, flexShrink: 0, textAlign: 'right' }}>SHA</div>
-        <div style={{ width: 34, flexShrink: 0 }} />
+    <div data-testid="commit-graph-canvas" className="graph-canvas">
+      <div className="graph-columns">
+        <div className="graph-lanes" style={{ width: graphWidth }}>图</div>
+        <div style={{ flex: 1, minWidth: 0 }}>Commit / Ref</div>
+        <div className="graph-author">作者</div>
+        <div className="graph-date">日期</div>
+        <div className="graph-sha">SHA</div>
+        <div className="graph-row-actions" />
       </div>
 
       {/* Virtualized scroll area */}
@@ -705,8 +598,7 @@ export function CommitGraphCanvas({
               data-testid="graph-end-of-history"
               style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
             >
-              已到最早的提交 · {layout.rows.length}{' '}
-              {layout.rows.length === 1 ? 'entry' : 'entries'} 条已载入
+              已到最早的提交 · 已载入 {layout.rows.length} 条
             </span>
           )}
         </div>

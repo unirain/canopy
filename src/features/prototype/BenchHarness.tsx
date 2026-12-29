@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   BenchResult,
+  BlameLine,
   DiffFileEntry,
   MemoryFootprintReport,
   RepoGroup,
@@ -34,6 +35,35 @@ interface BenchPayloadEvent {
   diff2000?: DiffFileEntry;
   targetEditFile?: string;
   targetEditWorktree?: string;
+}
+
+interface BenchBlamePayload {
+  blameFetch500RunsMs: number[];
+  blameFetch500P95Ms: number;
+  oldRef: string;
+  diff500OldBlame: BlameLine[];
+  diff500NewBlame: BlameLine[];
+  diff2000OldBlame: BlameLine[];
+  diff2000NewBlame: BlameLine[];
+}
+
+// Subscribe before invoking the command. This phase runs only after the
+// original cold, idle, refresh and scroll samples have all been captured.
+async function loadBenchBlame(): Promise<BenchBlamePayload> {
+  let finish!: (data: BenchBlamePayload) => void;
+  const payload = new Promise<BenchBlamePayload>(resolve => { finish = resolve; });
+  const stop = await listen<BenchBlamePayload>('bench:blame-payload', e => finish(e.payload));
+  let timer: number | undefined;
+  try {
+    await invoke('run_bench_scan', { rootPath: '', signal: 'blame_bench' });
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error('未收到 Blame 样本')), 5000);
+    });
+    return await Promise.race([payload, timeout]);
+  } finally {
+    window.clearTimeout(timer);
+    stop();
+  }
 }
 
 interface BenchFsRefreshEvent {
@@ -261,6 +291,7 @@ function BenchHarnessInner() {
   const [showWhitespace, setShowWhitespace] = useState(false);
   const [wordWrap, setWordWrap] = useState(true);
   const [collapseUnchanged, setCollapseUnchanged] = useState(true);
+  const [blame, setBlame] = useState<BenchBlamePayload | null>(null);
   const [activeSlot, setActiveSlot] = useState<ActiveDiffSlot>('500');
   const [liveDiff, setLiveDiff] = useState<DiffFileEntry | null>(null);
   const [lastRefreshedWorktree, setLastRefreshedWorktree] = useState<string | null>(null);
@@ -401,7 +432,36 @@ function BenchHarnessInner() {
         const finalWorker = captureWorkerHealth();
 
         const idleMem = metricsRef.current.memoryIdle500 ?? memAfter2000;
+        if (!currentPayload.diff500 || !currentPayload.diff2000 || !measuredScroll.framesMeasured) {
+          throw new Error('基准 Diff 样本不完整');
+        }
+        setPhase('测量 Blame 请求与分栏自动换行…');
+        const data = await loadBenchBlame();
+        const showBlame = async (slot: '500' | '2000') => {
+          const ready = waitForNextRenderReady();
+          setActiveSlot(slot);
+          setBlame(data);
+          await ready;
+          await sleepMs(350);
+          await waitPaintFrames(2, rafActiveRef.current);
+          const el = scrollWrapperRef.current?.querySelector<HTMLElement>('.bench-blame-scroll');
+          if (!el?.querySelector('button.blame-cell') || el.scrollHeight < (slot === '500' ? 8000 : 20000)) {
+            throw new Error('Blame 视口未就绪');
+          }
+          return el;
+        };
+        await showBlame('500');
+        const blameIdle = await invoke<MemoryFootprintReport>('get_memory_footprint');
+        await invoke('run_bench_scan', { rootPath: '', signal: 'blame_ready' });
+        const viewport = await showBlame('2000');
+        const blameScroll2000 = await runProgrammaticScrollBench(viewport, rafActiveRef.current);
         const finalReport = {
+          blameFetch500RunsMs: data.blameFetch500RunsMs,
+          blameFetch500P95Ms: data.blameFetch500P95Ms,
+          blameIdle500MemMb: blameIdle.totalMb,
+          blameMemoryIdle500: blameIdle,
+          blameScroll2000,
+          blameScroll2000MaxFrameMs: blameScroll2000.maxFrameMs,
           rootPath: currentPayload.rootPath,
           repoCount: currentPayload.repoCount,
           worktreeCount: currentPayload.worktreeCount,
@@ -421,13 +481,13 @@ function BenchHarnessInner() {
           workerHealth: finalWorker,
         };
 
-        setPhase('Submitting GATE-001 metrics report...');
+        setPhase('正在提交两组基准数据…');
         await invoke<BenchResult>('run_bench_scan', {
           rootPath: '',
           signal: 'report',
           reportJson: JSON.stringify(finalReport, null, 2),
         });
-        setPhase('GATE-001 benchmark run complete');
+        setPhase('两组基准测量完成');
       } catch (err) {
         const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : JSON.stringify(err);
         logBenchUi(`refresh/scroll error: ${msg}`);
@@ -1132,35 +1192,52 @@ function BenchHarnessInner() {
                 </div>
               </div>
 
-              <DiffVirtualizer
-                key={activeFile.path}
-                className="bench-diff-scroll-container"
-                config={COMPACT_VIRTUALIZER_CONFIG}
-                style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 10 }}
-              >
-                <div
-                  style={{
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 8,
-                    overflow: 'hidden',
-                    background: 'var(--bg-surface)',
-                  }}
+              {blame ? (
+                <DiffRendererAdapter
+                  key={activeFile.path}
+                  className="bench-blame-scroll"
+                  style={{ flex: 1, minHeight: 0 }}
+                  file={activeFile}
+                  layout="split"
+                  wordWrap
+                  oldRef={blame.oldRef}
+                  scope={{ kind: 'uncommitted' }}
+                  prefetchedBlame={activeSlot === '500'
+                    ? { old: blame.diff500OldBlame, new: blame.diff500NewBlame }
+                    : { old: blame.diff2000OldBlame, new: blame.diff2000NewBlame }}
+                  onRenderReady={handleDiffRenderReady}
+                />
+              ) : (
+                <DiffVirtualizer
+                  key={activeFile.path}
+                  className="bench-diff-scroll-container"
+                  config={COMPACT_VIRTUALIZER_CONFIG}
+                  style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 10 }}
                 >
-                  <DiffRendererAdapter
-                    key={activeFile.path}
-                    file={activeFile}
-                    layout={layout}
-                    showWhitespace={showWhitespace}
-                    wordWrap={wordWrap}
-                    collapseUnchanged={collapseUnchanged}
-                    hideFileHeader={true}
-                    onRenderReady={handleDiffRenderReady}
-                    onSelectLineRange={(side, start, end) => {
-                      setSelectedLineInfo(`${side}:L${start}-L${end}`);
+                  <div
+                    style={{
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 8,
+                      overflow: 'hidden',
+                      background: 'var(--bg-surface)',
                     }}
-                  />
-                </div>
-              </DiffVirtualizer>
+                  >
+                    <DiffRendererAdapter
+                      key={activeFile.path}
+                      file={activeFile}
+                      layout={layout}
+                      showWhitespace={showWhitespace}
+                      wordWrap={wordWrap}
+                      collapseUnchanged={collapseUnchanged}
+                      hideFileHeader={true}
+                      onRenderReady={handleDiffRenderReady}
+                      onSelectLineRange={(side, start, end) => {
+                        setSelectedLineInfo(`${side}:L${start}-L${end}`);
+                      }}
+                    />
+                  </div>
+                </DiffVirtualizer>
+              )}
             </>
           ) : (
             <div style={{ padding: 24, color: 'var(--text-muted)' }}>
