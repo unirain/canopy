@@ -334,8 +334,11 @@ beforeEach(() => {
   useReviewStore.getState().reset();
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Tauri resolves its unlisten function asynchronously. Keep the bridge installed
+  // until the effect has detached its listener, including a late registration.
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   activeMock?.uninstall();
   activeMock = null;
 });
