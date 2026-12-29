@@ -21,6 +21,7 @@ interface E2eHarnessOptions {
   failFirstAllDirtyWithMalformedRender?: boolean;
   failCommitWithHook?: boolean;
   failInlineSaveWithConflict?: boolean;
+  viewedEngineVolume?: 'local' | 'nonlocal';
 }
 
 type Availability = 'present' | 'missing' | 'overflow';
@@ -30,7 +31,8 @@ declare global {
       calls: { cmd: string; args?: Record<string, unknown> }[];
       upstream?: string;
       forkTip: string;
-      notify: (state: Availability) => number;
+      editEngineOnDisk: () => void;
+      notify: (state: Availability | 'rescan') => number;
     };
   }
 }
@@ -56,6 +58,11 @@ async function installStatefulTauriBridge(
     let defaultEditorId = 'vscode';
     let missingRelocated = false;
     let engineStaged = false;
+    let engineChanged = false;
+    const factorLine = () => `  const factor = ${engineChanged ? 9 : 2};`;
+    const engineContent = () =>
+      `export function runEngine(input: number): number {\n${factorLine()}\n  return input * factor;\n}\n`;
+    const scanTime = () => engineChanged ? '2026-12-26T09:41:00Z' : '2026-12-26T09:40:00Z';
     let commitAttempts = 0;
     let inlineSaveAttempts = 0;
     let availability: Availability = 'present';
@@ -97,10 +104,10 @@ async function installStatefulTauriBridge(
           canAbort: false,
         },
         missingOnDisk: false,
-        isLocalVolume: true,
-        manualRefreshOnly: false,
+        isLocalVolume: opts.viewedEngineVolume !== 'nonlocal',
+        manualRefreshOnly: opts.viewedEngineVolume === 'nonlocal',
         hasSubmodules: true,
-        lastRefreshedAt: '2026-12-26T09:40:00Z',
+        lastRefreshedAt: scanTime(),
       };
 
       const wtAlphaDetached = {
@@ -252,7 +259,7 @@ async function installStatefulTauriBridge(
     };
 
     const viewedMap: Record<string, 'unviewed' | 'viewed' | 'stale'> = {
-      '/Users/lim/code/alpha::uncommitted::src/engine.ts': 'unviewed',
+      '/Users/lim/code/alpha::uncommitted::src/engine.ts': opts.viewedEngineVolume ? 'viewed' : 'unviewed',
       '/Users/lim/code/alpha::uncommitted::src/utils.ts': 'stale',
       '/Users/lim/worktrees/alpha-detached::uncommitted::src/worker.ts': 'viewed',
     };
@@ -298,14 +305,14 @@ async function installStatefulTauriBridge(
       },
     ];
 
-    const enginePatch = [
+    const enginePatch = () => [
       'diff --git a/src/engine.ts b/src/engine.ts',
       '--- a/src/engine.ts',
       '+++ b/src/engine.ts',
       '@@ -1,3 +1,4 @@',
       ' export function runEngine(input: number): number {',
       '-  return input + 1;',
-      '+  const factor = 2;',
+      '+' + factorLine(),
       '+  return input * factor;',
       ' }',
       '@@ -12,3 +13,4 @@',
@@ -359,12 +366,11 @@ async function installStatefulTauriBridge(
         deletions: 2,
         byteSize: 412,
         lineCount: 16,
-        diffSha256: 'sha-engine-v1',
-        patchText: enginePatch,
+        diffSha256: engineChanged ? 'sha-engine-v2' : 'sha-engine-v1',
+        patchText: enginePatch(),
         oldContent:
           'export function runEngine(input: number): number {\n  return input + 1;\n}\n',
-        newContent:
-          'export function runEngine(input: number): number {\n  const factor = 2;\n  return input * factor;\n}\n',
+        newContent: engineContent(),
         hunks: [
           {
             index: 0,
@@ -382,7 +388,7 @@ async function installStatefulTauriBridge(
                 content: 'export function runEngine(input: number): number {',
               },
               { kind: 'del', oldLine: 2, content: '  return input + 1;' },
-              { kind: 'add', newLine: 2, content: '  const factor = 2;' },
+              { kind: 'add', newLine: 2, content: factorLine() },
               { kind: 'add', newLine: 3, content: '  return input * factor;' },
               { kind: 'context', oldLine: 3, newLine: 4, content: '}' },
             ],
@@ -758,7 +764,7 @@ async function installStatefulTauriBridge(
           },
         ].filter(repo => !removedRoots.has(repo.rootId) && !removedRepos.has(repo.id)),
         defaultEditorId,
-        scannedAt: '2026-12-26T09:40:00Z',
+        scannedAt: scanTime(),
       };
     };
 
@@ -767,15 +773,23 @@ async function installStatefulTauriBridge(
       calls: [],
       upstream: 'origin/feat/review-v1',
       forkTip: 'cabed002'.repeat(5),
+      editEngineOnDisk() {
+        // Only the next IPC read can expose this change to the active Worktree.
+        engineChanged = true;
+        const key = '/Users/lim/code/alpha::uncommitted::src/engine.ts';
+        if (viewedMap[key] === 'viewed') viewedMap[key] = 'stale';
+      },
       notify(state) {
-        availability = state;
+        // Both overflow events request a full scan. Only 'overflow' omits the active row.
+        availability = state === 'rescan' ? 'present' : state;
+        const isOverflowRescan = state === 'overflow' || state === 'rescan';
         const { wtAlphaMain } = makeWorktrees();
         const event = 'worktree-changed';
         const subscribers = listeners.get(event);
         const payload = {
           worktreePath: wtAlphaMain.path,
-          isOverflowRescan: state === 'overflow',
-          worktree: state === 'overflow' ? undefined : { ...wtAlphaMain, missingOnDisk: state === 'missing' },
+          isOverflowRescan,
+          worktree: isOverflowRescan ? undefined : { ...wtAlphaMain, missingOnDisk: state === 'missing' },
         };
         subscribers?.forEach((cb, id) => cb({ event, id, payload }));
         return subscribers?.size ?? 0;
@@ -1253,14 +1267,13 @@ async function installStatefulTauriBridge(
             return {
               worktreePath: '/Users/lim/code/alpha',
               filePath: 'src/engine.ts',
-              content:
-                'export function runEngine(input: number): number {\n  const factor = 2;\n  return input * factor;\n}\n',
+              content: engineContent(),
               lineEnding: 'crlf',
               dev: 16777234,
               ino: 551122,
-              mtimeNs: 1798276000000000,
+              mtimeNs: engineChanged ? 1798276060000000 : 1798276000000000,
               byteSize: 98,
-              contentSha256: 'sha-baseline-1',
+              contentSha256: engineChanged ? 'sha-external-agent-edit' : 'sha-baseline-1',
               hasStagedHunks: true,
               baseContent:
                 'export function runEngine(input: number): number {\n  return input + 1;\n}\n',
@@ -1505,6 +1518,84 @@ test.describe('UX v2 safety regressions', () => {
       await expect(page.getByTestId('confirm-modal')).toHaveCount(0);
       expect(await safetyCalls(page, 'git_push')).toHaveLength(0);
     });
+  }
+});
+
+test.describe('AC-009 same-count external edits', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  for (const trigger of ['manual', 'overflow', 'incremental'] as const) {
+    for (const editing of [false, true]) {
+      test(trigger + ' refresh updates a viewed Diff' + (editing ? ' with a dirty editor' : ''), async ({ page }) => {
+        const errors = attachErrorCollectors(page);
+        page.on('response', response => {
+          if (response.status() >= 400) errors.consoleErrors.push(response.status() + ' ' + response.url());
+        });
+        await installStatefulTauriBridge(page, {
+          viewedEngineVolume: trigger === 'manual' ? 'nonlocal' : 'local',
+          failInlineSaveWithConflict: editing,
+        });
+        await page.goto('/');
+        const id = (key: string) => page.getByTestId(key);
+        const row = id('radar-worktree-wt-alpha-main');
+        const refresh = id('radar-manual-refresh-wt-alpha-main');
+        const badge = id('viewed-badge-src/engine.ts');
+        const diff = id('diff-file-card-src/engine.ts').getByTestId('diff-renderer-pierre');
+        const factor = (n: number) => diff.getByText('const factor = ' + n + ';', { exact: true });
+        await row.click();
+        await expect(refresh).toHaveCount(trigger === 'manual' ? 1 : 0);
+        await expect(badge).toHaveText('已审阅 ✓');
+        await expect(factor(2)).toBeVisible();
+        const summary = await row.innerText();
+        const draft = editing ? await enterDraft(page, 'src/engine.ts') : null;
+        const before = (await safetyCalls(page, 'get_worktree_diff')).length;
+        await page.evaluate(() => window.safetyTest.editEngineOnDisk());
+        await expect(badge).toHaveText('已审阅 ✓');
+        if (trigger === 'manual') {
+          await refresh.click();
+        } else {
+          expect(await page.evaluate(overflow => window.safetyTest.notify(
+            overflow ? 'rescan' : 'present'
+          ), trigger === 'overflow')).toBe(1);
+        }
+
+        await expect(badge).toHaveText('需重审');
+        await expect(badge).toHaveAttribute('aria-pressed', 'false');
+        expect(await row.innerText()).toBe(summary);
+        expect(await safetyCalls(page, 'refresh_workspace')).toHaveLength(trigger === 'incremental' ? 0 : 1);
+        expect((await safetyCalls(page, 'get_worktree_diff')).slice(before)).toEqual([
+          { worktreePath: '/Users/lim/code/alpha', scope: { kind: 'uncommitted' } },
+        ]);
+        expect(await safetyCalls(page, 'set_file_viewed')).toHaveLength(0);
+        expect(await safetyCalls(page, 'save_inline_edit')).toHaveLength(0);
+        const shot = 'same-count-' + trigger + (draft ? '-draft' : '') + '-1280x800';
+        if (draft) {
+          await expect(id('inline-edit-dirty-badge')).toBeVisible();
+          expect(await safetyCalls(page, 'open_inline_edit')).toHaveLength(1);
+          expect((await draft.editor.locator('.cm-line').allTextContents()).join('\n')).toBe(draft.text);
+          await page.screenshot({ path: screenshotPath(shot) });
+          await id('inline-edit-save-btn').click();
+          await expect(id('edit-conflict-modal')).toBeVisible();
+          await expect(id('conflict-overwrite-submit')).toBeDisabled();
+          expect(await safetyCalls(page, 'save_inline_edit')).toEqual([{ request: {
+            worktreePath: '/Users/lim/code/alpha', filePath: 'src/engine.ts',
+            content: draft.text, lineEnding: 'crlf', forceOverwrite: false,
+            expectedDev: 16777234, expectedIno: 551122, expectedMtimeNs: 1798276000000000,
+            expectedByteSize: 98, expectedContentSha256: 'sha-baseline-1',
+          } }]);
+        } else {
+          await expect(factor(9)).toBeVisible();
+          await expect(factor(2)).toHaveCount(0);
+          await page.screenshot({ path: screenshotPath(shot) });
+          await badge.click();
+          await expect(badge).toHaveText('已审阅 ✓');
+          expect(await safetyCalls(page, 'set_file_viewed')).toMatchObject([{
+            filePath: 'src/engine.ts', scopeKey: 'uncommitted', viewed: true, diffSha256: 'sha-engine-v2',
+          }]);
+        }
+        expect(errors).toEqual({ consoleErrors: [], pageErrors: [] });
+      });
+    }
   }
 });
 
