@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T045111Z-25b7ed",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T04:51:11Z",
+  "seq": 1798519871334799000,
+  "branch": "fix/ux-task-006-rescan",
+  "data": {
+    "task": "TASK-006",
+    "status": "Done",
+    "commit": "",
+    "note": "Rescan release 0295b16b, 5-run baseline p95 808/342 ms, idle max 245.94 MB, asleep timer max 2 ms. DB SHA unchanged, active same-line edits retrigger Git reads."
+  }
+}
