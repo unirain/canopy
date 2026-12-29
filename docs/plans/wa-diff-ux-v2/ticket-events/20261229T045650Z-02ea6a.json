@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "20261229T045650Z-02ea6a",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:56:50Z",
+  "seq": 1798520210378572000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8de1fcd4976a420cddc6c6a504ccfc5103ff38cf",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-test-8de1fcd4.md",
+    "note": "Confirmed on the production WebKit preview. All three triggers fetched the new Diff but kept the old review flag until draft discard. Signed 0295b16b benchmark passed. Hold release.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ],
+    "round": 7,
+    "blockers": [
+      "FR-010 / AC-009. wa-diff-ac.spec.ts:1562 expected 需重审, received 已审阅 ✓ while inline editor dirty. DiffWorkbench.tsx:419 pins the old review entry after manual, overflow and incremental refresh despite a fresh Diff. Keep editor draft and original save fingerprint while updating the badge and tree."
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-007"
+    ]
+  }
+}
