@@ -3,7 +3,7 @@ import { AlertCircle, FolderGit2, X } from 'lucide-react';
 import type { IntakeConfirmSheetProps } from '../../types/slots';
 import type { SkippedItem, WorktreeSummary } from '../../types/ipc';
 import { zhCN } from '../../i18n/zhCN';
-import { useRadarStore } from './radarStore';
+import { resolveTargetWorktree, useRadarStore } from './radarStore';
 import './radar.css';
 
 export function Sheet({ title, name, onClose, children }: {
@@ -128,9 +128,10 @@ export function IntakeConfirmSheet({ preview, onConfirm, onCancel, busy }: Intak
 }
 
 // Stays mounted across workspace transitions, including the very first intake.
-export function RadarOverlays({ onSelectWorktree, onSelectAllDirty }: {
+export function RadarOverlays({ onSelectWorktree, selectedWorktreeId }: {
   onSelectWorktree: (wt: WorktreeSummary) => void;
-  onSelectAllDirty: () => void;
+  selectedWorktreeId?: string | null;
+  onSelectAllDirty?: () => void;
 }) {
   const preview = useRadarStore((s) => s.intakePreview);
   const busy = useRadarStore((s) => s.intakeBusy);
@@ -140,10 +141,9 @@ export function RadarOverlays({ onSelectWorktree, onSelectAllDirty }: {
     const state = useRadarStore.getState();
     if (!navigation || state.intakeNavigation !== navigation) return;
     useRadarStore.setState({ intakeNavigation: null });
-    const tree = navigation.worktreeId && state.byWorktreeId[navigation.worktreeId];
+    const tree = resolveTargetWorktree(state, { ...navigation, selectedWorktreeId });
     if (tree) onSelectWorktree(tree);
-    else onSelectAllDirty();
-  }, [navigation, onSelectWorktree, onSelectAllDirty]);
+  }, [navigation, onSelectWorktree, selectedWorktreeId]);
 
   if (!preview) return hasWorkspace ? <RadarNotice floating /> : null;
   return <IntakeConfirmSheet key={preview.intakeToken} preview={preview} busy={busy}

@@ -47,7 +47,7 @@ const { RadarOverlays } = await import('./IntakeConfirmSheet');
 const { useReviewStore } = await import('../review/reviewStore');
 const { readUiPrefs, patchUiPrefs } = await import('../../utils/uiPrefs');
 const { AllDirtyAggregator } = await import('./AllDirtyAggregator');
-const { useRadarStore, buildRadarRows } = await import('./radarStore');
+const { useRadarStore, buildRadarTreeRows, resolveTargetWorktree } = await import('./radarStore');
 
 type InvokeHandler = (
   cmd: string,
@@ -329,7 +329,9 @@ function makeDiffFile(overrides: Partial<DiffFileEntry> = {}): DiffFileEntry {
 let activeMock: InstalledTauriMock | null = null;
 
 beforeEach(() => {
-  patchUiPrefs({ layout: 'split', sidebarFilter: 'pending', wordWrap: true });
+  patchUiPrefs({
+    layout: 'split', wordWrap: true, dirtyOnly: false, collapsedRepoIds: [], lastSelectedWorktreeId: null,
+  });
   useRadarStore.getState().reset();
   useReviewStore.getState().reset();
 });
@@ -354,13 +356,11 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
     });
 
     const onSelectWorktree = mock((_wt: WorktreeSummary) => {});
-    const onSelectAllDirty = mock(() => {});
 
     const view = render(
       <RadarSidebar
         selectedWorktreeId={null}
         onSelectWorktree={onSelectWorktree}
-        onSelectAllDirty={onSelectAllDirty}
         refreshNonce={0}
       />
     );
@@ -369,18 +369,38 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
       expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
     });
 
-    const ids = () => Array.from(view.container.querySelectorAll('[data-testid^="radar-worktree-"],[data-testid^="radar-repo-missing-"]'))
-      .map((elem) => elem.getAttribute('data-testid'));
-    expect(ids()).toEqual(['radar-worktree-wt-alpha-feat', 'radar-repo-missing-repo-gamma', 'radar-worktree-wt-alpha-main']);
-    expect(view.getByTestId('radar-all-dirty-count').textContent).toBe('4');
+    expect(view.queryByTestId('radar-all-dirty-btn')).toBeNull();
+    expect(view.queryByTestId('radar-all-dirty-count')).toBeNull();
+    expect(view.queryByTestId('radar-filter-all')).toBeNull();
+    expect(view.queryByTestId('radar-filter-pending')).toBeNull();
+    expect(view.container.querySelector('.radar-segment')).toBeNull();
+    const filter = view.getByTestId('radar-dirty-only-btn');
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    expect(filter.getAttribute('aria-label')).toBe('仅看有改动');
+    for (const word of ['未提交改动', '冲突', '待处理', '已过期批注', '未推送提交', '磁盘']) {
+      expect(filter.title).toContain(word);
+    }
+    const ids = () => view.getAllByTestId(/^radar-(?:project|worktree|repo-missing)-/)
+      .map(elem => elem.getAttribute('data-testid'));
+    const alphabetical = [
+      'radar-project-repo-alpha', 'radar-worktree-wt-alpha-main', 'radar-worktree-wt-alpha-feat',
+      'radar-project-repo-beta', 'radar-worktree-wt-beta-main', 'radar-repo-missing-repo-gamma',
+    ];
+    expect(ids()).toEqual(alphabetical);
+    expect(view.getByTestId('radar-project-repo-alpha').textContent).toBe('alpha');
+    expect(view.getByTestId('radar-project-repo-beta').textContent).toBe('beta-nas');
+    const main = view.getByTestId('radar-worktree-wt-alpha-main');
+    expect(main.textContent).not.toContain('alpha');
+    expect(main.textContent).toContain('main');
+    expect(main.textContent).toContain('+42');
+    expect(main.textContent).toContain('−11');
+    expect(view.getByTestId('radar-dirty-badge-wt-alpha-main').textContent).toBe('3');
+    expect(view.getByTestId('radar-worktree-wt-alpha-feat').textContent).toContain('feat/radar-filters');
+    expect(view.getByText('alpha-wt-feat').title).toBe('/Users/lim/code/alpha-wt-feat');
+    expect(view.getByTestId('radar-worktree-wt-beta-main').textContent).not.toContain('beta-nas');
     expect(view.getByTestId('radar-conflict-badge-wt-alpha-feat').title).toContain('1');
     expect(view.getByTestId('radar-notes-badge-wt-alpha-main').title).toContain('2');
     expect(view.getByTestId('radar-worktree-wt-alpha-main').textContent).toContain('↑2');
-    expect(view.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
-
-    fireEvent.click(view.getByTestId('radar-filter-all'));
-    expect(ids()).toHaveLength(4);
-    expect(readUiPrefs().sidebarFilter).toBe('all');
     expect(view.getByText('9f8e7d6')).toBeTruthy();
     expect(view.getByTestId('radar-worktree-wt-beta-main').textContent).toContain('↓4');
     expect(view.getByTestId('radar-manual-refresh-wt-beta-main').title).toContain('手动刷新');
@@ -391,16 +411,29 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
       expect(activeMock!.calls.some((c) => c.cmd === 'refresh_workspace')).toBe(true);
     });
 
-    fireEvent.click(view.getByTestId('radar-filter-pending'));
+    expect(onSelectWorktree).not.toHaveBeenCalled();
+    fireEvent.click(filter);
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(readUiPrefs().dirtyOnly).toBe(true);
+    expect(ids()).toEqual([
+      'radar-project-repo-alpha', 'radar-worktree-wt-alpha-feat', 'radar-worktree-wt-alpha-main',
+      'radar-repo-missing-repo-gamma',
+    ]);
+    expect(view.queryByTestId('radar-project-repo-beta')).toBeNull();
     expect(view.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
 
     // Reset to All and test incremental search by branch name
-    fireEvent.click(view.getByTestId('radar-filter-all'));
+    fireEvent.click(filter);
+    expect(readUiPrefs().dirtyOnly).toBe(false);
+    expect(ids()).toEqual(alphabetical);
     const searchInput = view.getByTestId('radar-search-input');
     fireEvent.input(searchInput, { target: { value: 'radar-filters' } });
     expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
     expect(view.queryByTestId('radar-worktree-wt-alpha-main') === null).toBe(true);
     expect(view.queryByTestId('radar-worktree-wt-beta-main') === null).toBe(true);
+    fireEvent.click(view.getByTestId('radar-worktree-wt-alpha-feat'));
+    expect(onSelectWorktree).toHaveBeenCalledWith(snapshot.repos[0].worktrees[1]);
+    expect(view.container.innerHTML).not.toMatch(/(?:FR|BR|DR|IR|SEC|NFR|OBS|AC|DEC)-\d{3}|scope:\s*uncommitted/);
 
     // Incremental worktree-changed event updates only targeted worktree while keeping sibling ref stable
     const prevBetaRef = useRadarStore.getState().byWorktreeId['wt-beta-main'];
@@ -458,7 +491,6 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
       <RadarSidebar
         selectedWorktreeId={null}
         onSelectWorktree={() => {}}
-        onSelectAllDirty={() => {}}
         refreshNonce={0}
       />
     );
@@ -711,10 +743,9 @@ describe('Native intake and preferences', () => {
       kind: 'committed', snapshot, addedRepoIds: ['repo-alpha'], addedRootIds: [], skippedItems: preview.skippedItems,
     } : null);
     const select = mock((_tree: WorktreeSummary) => {});
-    const all = mock(() => {});
     const view = render(<>
       <AllDirtyAggregator refreshNonce={0} onSelectWorktree={select} />
-      <RadarOverlays onSelectWorktree={select} onSelectAllDirty={all} />
+      <RadarOverlays onSelectWorktree={select} />
     </>);
     expect(view.queryByTestId('inbox-topbar')).toBeNull();
     expect(view.queryByTestId('all-dirty-clean-empty')).toBeNull();
@@ -727,20 +758,21 @@ describe('Native intake and preferences', () => {
     expect(activeMock.calls[0].args).toEqual({});
     expect(view.queryByTestId('intake-confirm-sheet')).toBeNull();
     expect(view.getByTestId('intake-skipped-items').textContent).toContain('不是文件夹');
-    expect(all).not.toHaveBeenCalled();
+    expect(select).toHaveBeenCalledTimes(1);
     await act(async () => useRadarStore.getState().handleDropIntake({
       kind: 'committed', snapshot, addedRepoIds: ['repo-alpha', 'repo-beta'], addedRootIds: [], skippedItems: [],
     }));
-    expect(all).toHaveBeenCalledTimes(1);
+    expect(select).toHaveBeenCalledTimes(2);
+    expect(select.mock.calls[1][0]).toEqual(snapshot.repos[0].worktrees[0]);
   });
 
-  it('commits direct mixed items before confirmation, lets each parent choose monitoring or subset and goes to Inbox', async () => {
+  it('combines a directly added dirty repo with confirmed parent choices before navigating', async () => {
     const snapshot = makeRichSnapshot();
     activeMock = installTauriMock((cmd) => cmd === 'confirm_workspace_intake' ? {
-      snapshot, addedRepoIds: ['repo-alpha'], addedRootIds: ['root-code'], focusWorktreeId: 'wt-alpha-main',
+      snapshot, addedRepoIds: ['repo-beta'], addedRootIds: ['root-code'], focusWorktreeId: 'wt-beta-main',
     } : null);
-    const all = mock(() => {});
-    const view = render(<RadarOverlays onSelectWorktree={() => {}} onSelectAllDirty={all} />);
+    const select = mock((_wt: WorktreeSummary) => {});
+    const view = render(<RadarOverlays onSelectWorktree={select} />);
     act(() => useRadarStore.getState().handleDropIntake({ ...preview, autoCommittedSnapshot: snapshot }));
     expect(useRadarStore.getState().repoIds).toContain('repo-alpha');
     expect(view.container.textContent).toContain('3 个 Worktree');
@@ -751,7 +783,8 @@ describe('Native intake and preferences', () => {
     fireEvent.click(view.getByTestId('intake-root-0'));
     fireEvent.click(view.getByTestId('intake-repo-0-1'));
     fireEvent.click(view.getByTestId('intake-confirm'));
-    await waitFor(() => expect(all).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
+    expect(select).toHaveBeenCalledWith(snapshot.repos[0].worktrees[0]);
     expect(view.queryByTestId('intake-confirm-sheet')).toBeNull();
     expect(activeMock.calls).toEqual([{ cmd: 'confirm_workspace_intake', args: {
       intakeToken: 'single-use', choices: [
@@ -764,7 +797,7 @@ describe('Native intake and preferences', () => {
   it('cancels the token on Escape, preserves auto-commits and ignores null picker results', async () => {
     const snapshot = makeRichSnapshot();
     activeMock = installTauriMock(() => null);
-    const view = render(<RadarOverlays onSelectWorktree={() => {}} onSelectAllDirty={() => {}} />);
+    const view = render(<RadarOverlays onSelectWorktree={() => {}} />);
     act(() => useRadarStore.getState().handleDropIntake({ ...preview, autoCommittedSnapshot: snapshot }));
     fireEvent.keyDown(view.getByTestId('intake-confirm-sheet'), { key: 'Escape' });
     expect(activeMock.calls[0]).toEqual({ cmd: 'cancel_workspace_intake', args: { intakeToken: 'single-use' } });
@@ -800,16 +833,18 @@ describe('Native intake and preferences', () => {
       })],
     }));
     useRadarStore.getState().applySnapshot(snapshot);
-    const rows = buildRadarRows(useRadarStore.getState(), 'pending', '');
+    const state = useRadarStore.getState();
+    const rows = buildRadarTreeRows({ ...state, dirtyOnly: true }).filter(row => row.kind !== 'worktree');
     expect(rows.map((row) => row.tier)).toEqual([0, 1, 2, 2, 2, 3]);
     expect(rows.map((row) => row.repo.name)).toEqual([
       'zz-conflicted', 'z-missing', 'a-notes', 'b-outdated', 'c-dirty', 'q-ahead',
     ]);
-    expect(buildRadarRows(useRadarStore.getState(), 'all', '')).toHaveLength(7);
+    expect(buildRadarTreeRows(state).filter(row => row.kind !== 'worktree')).toHaveLength(7);
+    expect(buildRadarTreeRows(state).filter(row => row.kind === 'worktree')).toHaveLength(6);
     patchUiPrefs({ layout: 'unified' });
-    useRadarStore.getState().setFilter('all');
+    useRadarStore.getState().toggleDirtyOnly();
     useRadarStore.getState().reset();
-    expect(useRadarStore.getState().filter).toBe('all');
+    expect(useRadarStore.getState().dirtyOnly).toBe(true);
     expect(readUiPrefs().layout).toBe('unified');
   });
 
@@ -888,4 +923,371 @@ describe('Native intake and preferences', () => {
     fireEvent.click(view.getByTestId('all-dirty-card-jump-wt-alpha-main-src/index.ts'));
     expect(selected).toHaveBeenCalledWith(snapshot.repos[0].worktrees[0]);
   });
+});
+
+function renderTree(snapshot: WorkspaceSnapshot) {
+  const select = mock((_wt: WorktreeSummary) => {});
+  useRadarStore.getState().applySnapshot(snapshot);
+  const view = render(<RadarSidebar managed refreshNonce={0}
+    selectedWorktreeId="wt-alpha-main" onSelectWorktree={select} />);
+  return { ...view, select };
+}
+
+describe('Project tree', () => {
+  it('persists collapsed projects independently and updates their summary as worktrees change', () => {
+    const snapshot = makeRichSnapshot();
+    const view = renderTree(snapshot);
+    const alpha = view.getByTestId('radar-project-repo-alpha');
+    const beta = view.getByTestId('radar-project-repo-beta');
+    expect(alpha.getAttribute('aria-expanded')).toBe('true');
+    expect(view.getByTestId('radar-worktree-wt-alpha-main').getAttribute('aria-current')).toBe('true');
+    fireEvent.click(alpha);
+    expect(alpha.getAttribute('aria-expanded')).toBe('false');
+    expect(alpha.getAttribute('data-active')).toBe('true');
+    expect(view.queryByTestId('radar-worktree-wt-alpha-main')).toBeNull();
+    expect(view.queryByTestId('radar-worktree-wt-alpha-feat')).toBeNull();
+    expect(view.getByTestId('radar-worktree-wt-beta-main')).toBeTruthy();
+    expect(view.getByTitle('1 个 Worktree 存在冲突')).toBeTruthy();
+    expect(view.getByTitle('2 条批注')).toBeTruthy();
+    expect(view.getByTitle('4 个改动文件').textContent).toBe('4');
+    expect(view.select).not.toHaveBeenCalled();
+    act(() => useRadarStore.getState().applyWorktreeUpdate({
+      ...snapshot.repos[0].worktrees[1], dirtyFileCount: 7, outdatedNoteCount: 2,
+      conflictState: makeWorktree().conflictState,
+    }));
+    expect(view.queryByTitle('1 个 Worktree 存在冲突')).toBeNull();
+    expect(view.getByTitle('4 条批注')).toBeTruthy();
+    expect(view.getByTitle('10 个改动文件').textContent).toBe('10');
+
+    fireEvent.click(beta);
+    expect(readUiPrefs().collapsedRepoIds).toEqual(['repo-alpha', 'repo-beta']);
+    fireEvent.click(alpha);
+    expect(readUiPrefs().collapsedRepoIds).toEqual(['repo-beta']);
+    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
+    expect(alpha.textContent).toBe('alpha');
+    view.unmount();
+    useRadarStore.getState().reset();
+    const restored = renderTree(snapshot);
+    expect(restored.getByTestId('radar-project-repo-beta').getAttribute('aria-expanded')).toBe('false');
+    expect(restored.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
+    expect(restored.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
+  });
+
+  it('expands only during a nonblank search, preserving collapse preferences through edits and clear', () => {
+    const view = renderTree(makeRichSnapshot());
+    const input = view.getByTestId('radar-search-input');
+    const search = (value: string) => fireEvent.input(input, { target: { value } });
+    fireEvent.click(view.getByTestId('radar-project-repo-alpha'));
+    search('   ');
+    expect(view.queryByTestId('radar-worktree-wt-alpha-main')).toBeNull();
+    search('  RADAR-FiLTERs  ');
+    const parent = view.getByTestId('radar-project-repo-alpha');
+    expect(parent.getAttribute('aria-expanded')).toBe('true');
+    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
+    expect(view.queryByTestId('radar-worktree-wt-alpha-main')).toBeNull();
+    expect(view.queryByTestId('radar-project-repo-beta')).toBeNull();
+    fireEvent.click(parent);
+    expect(readUiPrefs().collapsedRepoIds).toEqual(['repo-alpha']);
+    search('alpha');
+    expect(view.getAllByTestId(/^radar-worktree-/)).toHaveLength(2);
+    search('unknown');
+    expect(view.getByTestId('radar-empty-filter').textContent).toBe('没有匹配的仓库');
+    fireEvent.click(view.getByTestId('radar-search-clear'));
+    expect(view.getByTestId('radar-project-repo-alpha').getAttribute('aria-expanded')).toBe('false');
+    expect(view.queryByTestId('radar-worktree-wt-alpha-feat')).toBeNull();
+    expect(view.getByTestId('radar-worktree-wt-beta-main')).toBeTruthy();
+  });
+
+  it('searches each parent and child field case-insensitively and retains the matching header', () => {
+    const snapshot = makeRichSnapshot();
+    snapshot.repos[0].name = 'Project Zebra';
+    snapshot.repos[0].rootPath = '/Volumes/Workspaces/Top';
+    snapshot.repos[0].worktrees[1].name = 'Linked folder';
+    snapshot.repos[0].worktrees[1].path = '/Volumes/External/Hotfix';
+    useRadarStore.getState().applySnapshot(snapshot);
+    const matches = (query: string) => buildRadarTreeRows({ ...useRadarStore.getState(), query })
+      .map(row => row.kind === 'worktree' ? row.wt.id : row.repo.id);
+    expect(matches('ZEBRA')).toEqual(['repo-alpha', 'wt-alpha-main', 'wt-alpha-feat']);
+    expect(matches('/WORKSPACES/')).toEqual(['repo-alpha', 'wt-alpha-main', 'wt-alpha-feat']);
+    expect(matches('LINKED FOLDER')).toEqual(['repo-alpha', 'wt-alpha-feat']);
+    expect(matches('FeAt/RADAR')).toEqual(['repo-alpha', 'wt-alpha-feat']);
+    expect(matches('EXTERNAL/HOTFIX')).toEqual(['repo-alpha', 'wt-alpha-feat']);
+    expect(matches('9F8E7D')).toEqual(['repo-beta', 'wt-beta-main']);
+    expect(matches('MOVED')).toEqual(['repo-gamma']);
+  });
+
+  it('excludes clean siblings even on a parent match and reacts to incremental conflict resolution', () => {
+    const snapshot = makeRichSnapshot();
+    const [alpha] = snapshot.repos;
+    alpha.worktrees[0] = makeWorktree({ behind: 2 });
+    const view = renderTree(snapshot);
+    const toggle = view.getByTestId('radar-dirty-only-btn');
+    fireEvent.click(toggle);
+    expect(view.getByTestId('radar-project-repo-alpha')).toBeTruthy();
+    expect(view.queryByTestId('radar-worktree-wt-alpha-main')).toBeNull();
+    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
+    const input = view.getByTestId('radar-search-input');
+    fireEvent.input(input, { target: { value: 'alpha' } });
+    expect(view.getAllByTestId(/^radar-worktree-/)).toHaveLength(1);
+    fireEvent.input(input, { target: { value: 'main' } });
+    expect(view.queryByTestId('radar-project-repo-alpha')).toBeNull();
+    fireEvent.click(view.getByTestId('radar-search-clear'));
+    const linked = { ...alpha.worktrees[1], dirtyFileCount: 0, insertions: 0, deletions: 0 };
+    const clear = makeWorktree().conflictState;
+    act(() => useRadarStore.getState().applyWorktreeUpdate({
+      ...linked, conflictState: { ...clear, readyToComplete: true },
+    }));
+    expect(view.getByTestId('radar-conflict-badge-wt-alpha-feat').title).toContain('等待完成');
+    act(() => useRadarStore.getState().applyWorktreeUpdate({ ...linked, conflictState: clear }));
+    expect(view.queryByTestId('radar-project-repo-alpha')).toBeNull();
+    expect(view.getByTestId('radar-repo-missing-repo-gamma')).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
+    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
+  });
+
+  it('shows a distinct empty filter message for clean projects without changing the selected worktree', () => {
+    const snapshot = makeRichSnapshot();
+    snapshot.repos = [snapshot.repos[0]];
+    snapshot.repos[0].worktrees = [makeWorktree()];
+    const view = renderTree(snapshot);
+    fireEvent.click(view.getByTestId('radar-dirty-only-btn'));
+    expect(view.getByTestId('radar-empty-filter').textContent).toBe('暂无有改动的仓库');
+    expect(view.queryByTestId('radar-project-repo-alpha')).toBeNull();
+    act(() => useRadarStore.getState().toggleDirtyOnly());
+    expect(view.getByTestId('radar-worktree-wt-alpha-main').getAttribute('aria-current')).toBe('true');
+    expect(view.select).not.toHaveBeenCalled();
+  });
+
+  it('uses repo IDs to break equal-name ties and orders linked children alphabetically after main', () => {
+    const snapshot = makeRichSnapshot();
+    const [alpha, beta] = snapshot.repos;
+    beta.name = alpha.name;
+    const [main, linked] = alpha.worktrees;
+    main.name = 'zz-main';
+    alpha.worktrees = [
+      { ...linked, id: 'tail', name: 'Zulu' },
+      { ...linked, id: 'head', name: 'Alpha' },
+      main,
+    ];
+    snapshot.repos = [beta, alpha];
+    useRadarStore.getState().applySnapshot(snapshot);
+    const rows = buildRadarTreeRows(useRadarStore.getState());
+    expect(rows.map(row => row.kind === 'worktree' ? row.wt.id : row.repo.id)).toEqual([
+      alpha.id, main.id, 'head', 'tail', beta.id, 'wt-beta-main',
+    ]);
+    expect(alpha.worktrees.map(wt => wt.id)).toEqual(['tail', 'head', main.id]);
+  });
+
+  it('orders children by attention, flags missing linked worktrees and prevents their selection', () => {
+    const snapshot = makeRichSnapshot();
+    const [alpha] = snapshot.repos;
+    const linked = alpha.worktrees[1];
+    alpha.worktrees.push(
+      makeWorktree({ id: 'lost', name: 'lost', isMain: false, missingOnDisk: true }),
+      makeWorktree({ id: 'ahead', name: 'ahead', isMain: false, ahead: 1 }),
+      makeWorktree({ id: 'notes', name: 'aa-notes', isMain: false, outdatedNoteCount: 1 }),
+    );
+    const view = renderTree(snapshot);
+    fireEvent.click(view.getByTestId('radar-dirty-only-btn'));
+    const rows = buildRadarTreeRows(useRadarStore.getState());
+    expect(rows[0]).toMatchObject({ kind: 'project', tier: 0 });
+    expect(rows.flatMap(row => row.kind === 'worktree' ? [row.wt.id] : [])).toEqual([
+      linked.id, 'lost', 'notes', 'wt-alpha-main', 'ahead',
+    ]);
+    const missing = view.getByTestId('radar-worktree-lost') as HTMLButtonElement;
+    expect(missing.disabled).toBe(true);
+    fireEvent.click(missing);
+    expect(view.select).not.toHaveBeenCalled();
+  });
+
+  it('removes missing projects through the existing menu while the filter is active', async () => {
+    const snapshot = makeRichSnapshot();
+    activeMock = installTauriMock(cmd => cmd === 'remove_repo'
+      ? { ...snapshot, repos: snapshot.repos.slice(0, 2) } : null);
+    const view = renderTree(snapshot);
+    fireEvent.click(view.getByTestId('radar-dirty-only-btn'));
+    fireEvent.click(view.getByTestId('radar-relocate-open-repo-gamma'));
+    expect(view.getByTestId('radar-relocate-submit-repo-gamma').textContent).toContain('重新定位');
+    await act(async () => { fireEvent.click(view.getByTestId('radar-remove-missing-repo-gamma')); });
+    expect(activeMock.calls).toEqual([{ cmd: 'remove_repo', args: { repoId: 'repo-gamma' } }]);
+    expect(view.queryByTestId('radar-repo-missing-repo-gamma')).toBeNull();
+    expect(view.select).not.toHaveBeenCalled();
+  });
+
+  it('keeps virtual row offsets in sync through collapse, status updates and search', () => {
+    const snapshot = makeRichSnapshot();
+    const repo = snapshot.repos[0];
+    const view = renderTree({ ...snapshot, repos: [] });
+    const list = view.getByTestId('radar-virtual-list');
+    Object.defineProperty(list, 'clientHeight', { value: 140 });
+    const repos = Array.from({ length: 36 }, (_, i) => {
+      const id = String(i).padStart(2, '0');
+      return {
+        ...repo, id, name: id,
+        worktrees: [makeWorktree({ id, repoId: id, ahead: i === 0 ? 1 : 0 })],
+      };
+    });
+    act(() => useRadarStore.getState().applySnapshot({ ...snapshot, repos }));
+    expect(view.getAllByTestId(/^radar-project-/).length).toBeLessThan(repos.length);
+    const offset = (id: string) => view.getByTestId(id).closest<HTMLElement>('[style*="absolute"]')!.style.top;
+    expect(offset('radar-worktree-00')).toBe('30px');
+    expect(offset('radar-project-01')).toBe('74px');
+    fireEvent.click(view.getByTestId('radar-project-00'));
+    expect(offset('radar-project-01')).toBe('30px');
+    expect(view.queryByTestId('radar-worktree-00')).toBeNull();
+    fireEvent.click(view.getByTestId('radar-project-00'));
+    act(() => useRadarStore.getState().applyWorktreeUpdate({ ...repos[0].worktrees[0], ahead: 0 }));
+    expect(offset('radar-project-01')).toBe('60px');
+    act(() => useRadarStore.getState().applyWorktreeUpdate({
+      ...repos[0].worktrees[0], isMain: false, manualRefreshOnly: true,
+      insertions: 567890, deletions: 432198, ahead: 987, behind: 999,
+    }));
+    expect(offset('radar-project-01')).toBe('90px');
+    expect(view.getByTitle('+567890').textContent).toBe('+568K');
+    expect(view.getByTestId('radar-manual-refresh-00')).toBeTruthy();
+    fireEvent.input(view.getByTestId('radar-search-input'), { target: { value: '35' } });
+    expect(view.getByTestId('radar-worktree-35')).toBeTruthy();
+    fireEvent.click(view.getByTestId('radar-search-clear'));
+    expect(offset('radar-project-01')).toBe('90px');
+  });
+});
+
+describe('Target worktree selection', () => {
+  it('restores a persisted selection regardless of filter, collapse state and search', () => {
+    const store = useRadarStore.getState();
+    store.setLastSelectedWorktreeId('wt-beta-main');
+    store.toggleDirtyOnly();
+    store.toggleRepoCollapsed('repo-beta');
+    expect(readUiPrefs().lastSelectedWorktreeId).toBe('wt-beta-main');
+    store.reset();
+    store.applySnapshot(makeRichSnapshot());
+    store.setQuery('alpha');
+    const state = useRadarStore.getState();
+    expect(state.dirtyOnly).toBe(true);
+    expect(state.collapsedRepoIds).toEqual(['repo-beta']);
+    expect(buildRadarTreeRows(state).some(row => row.repo.id === 'repo-beta')).toBe(false);
+    expect(resolveTargetWorktree(state)).toBe(state.byWorktreeId['wt-beta-main']);
+  });
+
+  it('falls back to the first available main, then linked worktree, ignoring snapshot order', () => {
+    const snapshot = makeRichSnapshot();
+    const [alpha, beta, missing] = snapshot.repos;
+    const [main, linked] = alpha.worktrees;
+    alpha.worktrees.reverse();
+    snapshot.repos = [missing, beta, alpha];
+    const store = useRadarStore.getState();
+    store.setLastSelectedWorktreeId('wt-gamma-main');
+    store.applySnapshot(snapshot);
+    expect(resolveTargetWorktree(useRadarStore.getState())?.id).toBe(main.id);
+    store.setLastSelectedWorktreeId(main.id);
+    store.applyWorktreeUpdate({ ...main, missingOnDisk: true });
+    expect(resolveTargetWorktree(useRadarStore.getState())?.id).toBe(linked.id);
+    store.applyWorktreeUpdate({ ...linked, missingOnDisk: true });
+    expect(resolveTargetWorktree(useRadarStore.getState())?.id).toBe(beta.worktrees[0].id);
+  });
+
+  it('returns null for empty roots and missing projects even with stale child data', () => {
+    const snapshot = makeRichSnapshot();
+    const store = useRadarStore.getState();
+    store.applySnapshot({ ...snapshot, repos: [] });
+    expect(resolveTargetWorktree(useRadarStore.getState())).toBeNull();
+    snapshot.repos.forEach(repo => { repo.missingOnDisk = true; });
+    store.setLastSelectedWorktreeId('wt-alpha-main');
+    const select = mock((_wt: WorktreeSummary) => {});
+    render(<RadarOverlays onSelectWorktree={select} />);
+    act(() => store.handleDropIntake({
+      kind: 'committed', addedRepoIds: ['repo-alpha', 'repo-beta'], addedRootIds: [], skippedItems: [], snapshot,
+    }));
+    expect(resolveTargetWorktree(useRadarStore.getState())).toBeNull();
+    expect(select).not.toHaveBeenCalled();
+    expect(useRadarStore.getState().intakeNavigation).toBeNull();
+  });
+
+  it('honors single-repo focus only within that repository and skips a missing main', () => {
+    const snapshot = makeRichSnapshot();
+    const select = mock((_wt: WorktreeSummary) => {});
+    render(<RadarOverlays onSelectWorktree={select} />);
+    const drop = (focusWorktreeId?: string) => act(() => useRadarStore.getState().handleDropIntake({
+      kind: 'committed', addedRepoIds: ['repo-alpha'], addedRootIds: [], skippedItems: [], snapshot, focusWorktreeId,
+    }));
+    drop('wt-alpha-feat');
+    drop('wt-beta-main');
+    drop('not-registered');
+    snapshot.repos[0].worktrees[0].missingOnDisk = true;
+    drop('wt-alpha-main');
+    expect(select.mock.calls.map(([wt]) => wt.id)).toEqual([
+      'wt-alpha-feat', 'wt-alpha-main', 'wt-alpha-main', 'wt-alpha-feat',
+    ]);
+  });
+
+  it('uses current selection, persisted selection, then startup order when added repositories are unavailable', () => {
+    useRadarStore.getState().applySnapshot(makeRichSnapshot());
+    useRadarStore.getState().setLastSelectedWorktreeId('wt-beta-main');
+    const state = useRadarStore.getState();
+    const addedRepoIds = ['repo-gamma', 'not-in-snapshot'];
+    expect(resolveTargetWorktree(state, {
+      addedRepoIds, selectedWorktreeId: 'wt-alpha-feat',
+    })?.id).toBe('wt-alpha-feat');
+    expect(resolveTargetWorktree(state, {
+      addedRepoIds, selectedWorktreeId: 'wt-gamma-main',
+    })?.id).toBe('wt-beta-main');
+    expect(resolveTargetWorktree({ ...state, lastSelectedWorktreeId: 'unknown' }, {
+      addedRepoIds, selectedWorktreeId: null,
+    })?.id).toBe('wt-alpha-main');
+  });
+
+  for (const source of ['parent confirmation', 'standalone drop', 'standalone picker'] as const) {
+    it(`routes ${source} by new dirty files, then new availability, independently of display order`, async () => {
+      const snapshot = makeRichSnapshot();
+      const [alpha, beta, gamma] = snapshot.repos;
+      alpha.worktrees[0] = makeWorktree({ openNoteCount: 1, ahead: 2 });
+      beta.worktrees[0].dirtyFileCount = 2;
+      gamma.name = 'already-registered';
+      gamma.missingOnDisk = false;
+      gamma.worktrees[0].missingOnDisk = false;
+      gamma.worktrees[0].dirtyFileCount = 3;
+      snapshot.repos = [gamma, beta, alpha];
+      const result = {
+        kind: 'committed' as const, snapshot, addedRepoIds: [beta.id, alpha.id], addedRootIds: [],
+        focusWorktreeId: 'wt-beta-main', skippedItems: [],
+      };
+      activeMock = installTauriMock(cmd =>
+        cmd === 'pick_folders_for_intake' || cmd === 'confirm_workspace_intake' ? result : null
+      );
+      const store = useRadarStore.getState();
+      store.toggleDirtyOnly();
+      store.toggleRepoCollapsed(alpha.id);
+      store.setLastSelectedWorktreeId('wt-gamma-main');
+      const select = mock((_wt: WorktreeSummary) => {});
+      render(<RadarOverlays selectedWorktreeId="wt-gamma-main" onSelectWorktree={select} />);
+      const intake = () => act(async () => {
+        store.setQuery('no matches');
+        if (source === 'parent confirmation') {
+          store.handleDropIntake({ ...preview, autoCommittedRepoIds: [] });
+          await store.confirmWorkspaceIntake([{ parentIndex: 0, addAsRoot: true }]);
+        } else if (source === 'standalone picker') {
+          await store.pickFoldersForIntake();
+        } else {
+          store.handleDropIntake(result);
+        }
+      });
+
+      await intake();
+      expect(select.mock.calls[0][0].id).toBe('wt-alpha-feat');
+      alpha.worktrees[1].missingOnDisk = true;
+      await intake();
+      expect(select.mock.calls[1][0].id).toBe('wt-beta-main');
+      beta.worktrees[0].dirtyFileCount = 0;
+      await intake();
+      expect(select.mock.calls[2][0].id).toBe('wt-alpha-main');
+      expect(select).toHaveBeenCalledTimes(3);
+      expect(useRadarStore.getState().intakeNavigation).toBeNull();
+      expect(useRadarStore.getState().query).toBe('');
+      expect(readUiPrefs().collapsedRepoIds).toEqual(['repo-alpha']);
+      expect(readUiPrefs().dirtyOnly).toBe(true);
+      // A draft guard in the shell may still decline navigation.
+      expect(readUiPrefs().lastSelectedWorktreeId).toBe('wt-gamma-main');
+    });
+  }
 });

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T091038Z-e68401",
+  "ticket": "wa-diff-ux-v3",
+  "type": "branch",
+  "at": "2026-12-29T09:10:38Z",
+  "seq": 1798535438174793000,
+  "branch": "feat/ux-v3-task-002-project-tree-sidebar",
+  "data": {
+    "branch": "feat/ux-v3-task-002-project-tree-sidebar",
+    "base": "main@30647a88",
+    "tasks": [
+      "TASK-002"
+    ],
+    "purpose": "Implement approved TASK-002"
+  }
+}

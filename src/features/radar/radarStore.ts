@@ -14,10 +14,8 @@ import type {
   WorkspaceSnapshot,
   WorktreeSummary,
 } from '../../types/ipc';
-import { readUiPrefs, patchUiPrefs, type UiPrefs } from '../../utils/uiPrefs';
+import { readUiPrefs, patchUiPrefs } from '../../utils/uiPrefs';
 import { formatAppErrorSummary } from '../../i18n/zhCN';
-
-export type RadarFilter = UiPrefs['sidebarFilter'];
 
 export interface NormalizedRepo {
   id: string;
@@ -89,46 +87,91 @@ export function attentionTier(wt: WorktreeSummary): number {
   return wt.ahead > 0 ? 3 : 4;
 }
 
-export type RadarRow =
+type RadarWorkspace = Pick<RadarState, 'repoIds' | 'reposById' | 'byWorktreeId'>;
+type IntakeNavigation = Pick<IntakeCommitResult, 'addedRepoIds' | 'focusWorktreeId'>;
+type ProjectRow =
   | { kind: 'missing'; repo: NormalizedRepo; tier: number }
-  | { kind: 'worktree'; repo: NormalizedRepo; wt: WorktreeSummary; tier: number };
+  | {
+      kind: 'project';
+      repo: NormalizedRepo;
+      tier: number;
+      collapsed: boolean;
+      conflicts: number;
+      notes: number;
+      dirtyFiles: number;
+    };
+type WorktreeRow = { kind: 'worktree'; repo: NormalizedRepo; wt: WorktreeSummary; tier: number };
+export type RadarTreeRow = ProjectRow | WorktreeRow;
 
 const alphabetical = new Intl.Collator('zh-CN', { sensitivity: 'base' });
 
-export function buildRadarRows(
-  { repoIds, reposById, byWorktreeId }: Pick<RadarState, 'repoIds' | 'reposById' | 'byWorktreeId'>,
-  filter: RadarFilter,
-  query: string,
-): RadarRow[] {
+export function buildRadarTreeRows({
+  repoIds, reposById, byWorktreeId, dirtyOnly, query, collapsedRepoIds,
+}: RadarWorkspace & Pick<RadarState, 'dirtyOnly' | 'query' | 'collapsedRepoIds'>): RadarTreeRow[] {
   const needle = query.trim().toLowerCase();
   const matches = (value?: string) => value?.toLowerCase().includes(needle);
-  const rows: RadarRow[] = [];
+  const collapsed = new Set(needle ? [] : collapsedRepoIds);
+  const groups: { parent: ProjectRow; children: WorktreeRow[] }[] = [];
   for (const id of repoIds) {
     const repo = reposById[id];
-    const trees = repo.worktreeIds.map((wtId) => byWorktreeId[wtId]);
     const matchRepo = !needle || matches(repo.name) || matches(repo.rootPath);
     if (repo.missingOnDisk) {
-      if (matchRepo) rows.push({ kind: 'missing', repo, tier: 1 });
+      if (matchRepo) groups.push({ parent: { kind: 'missing', repo, tier: 1 }, children: [] });
       continue;
     }
-    for (const wt of trees) {
+    const parent: ProjectRow = {
+      kind: 'project', repo, tier: 4, collapsed: collapsed.has(id), conflicts: 0, notes: 0, dirtyFiles: 0,
+    };
+    const children: WorktreeRow[] = [];
+    for (const wtId of repo.worktreeIds) {
+      const wt = byWorktreeId[wtId];
       const tier = attentionTier(wt);
-      if (filter === 'pending' && tier === 4) continue;
-      if (matchRepo || [wt.name, wt.branch, wt.headShortSha, wt.path].some(matches)) {
-        rows.push({ kind: 'worktree', wt, repo, tier });
-      }
+      if (dirtyOnly && tier === 4) continue;
+      if (!matchRepo && ![wt.name, wt.branch, wt.headShortSha, wt.path].some(matches)) continue;
+      parent.tier = Math.min(parent.tier, tier);
+      parent.conflicts += Number(tier === 0);
+      parent.notes += wt.openNoteCount + wt.outdatedNoteCount;
+      parent.dirtyFiles += wt.dirtyFileCount;
+      children.push({ kind: 'worktree', wt, repo, tier });
     }
+    if (!children.length && (dirtyOnly || !matchRepo)) continue;
+    children.sort((a, b) =>
+      (dirtyOnly ? a.tier - b.tier : Number(b.wt.isMain) - Number(a.wt.isMain)) ||
+      alphabetical.compare(a.wt.name, b.wt.name) || a.wt.id.localeCompare(b.wt.id)
+    );
+    groups.push({ parent, children });
   }
 
-  return rows.sort((a, b) =>
-    (filter === 'pending' ? a.tier - b.tier : 0) ||
-    alphabetical.compare(a.repo.name, b.repo.name) ||
-    a.repo.id.localeCompare(b.repo.id) ||
-    (a.kind === 'worktree' && b.kind === 'worktree'
-      ? Number(b.wt.isMain) - Number(a.wt.isMain) ||
-        alphabetical.compare(a.wt.name, b.wt.name) || a.wt.id.localeCompare(b.wt.id)
-      : 0)
+  groups.sort(({ parent: a }, { parent: b }) =>
+    (dirtyOnly ? a.tier - b.tier : 0) ||
+    alphabetical.compare(a.repo.name, b.repo.name) || a.repo.id.localeCompare(b.repo.id)
   );
+  return groups.flatMap<RadarTreeRow>(({ parent, children }) =>
+    parent.kind === 'project' && !parent.collapsed ? [parent, ...children] : [parent]
+  );
+}
+
+// Navigation always uses the full tree, independent of visible search results or collapsed projects.
+export function resolveTargetWorktree(
+  state: RadarWorkspace & Pick<RadarState, 'lastSelectedWorktreeId'>,
+  intake?: IntakeNavigation & { selectedWorktreeId?: string | null },
+): WorktreeSummary | null {
+  const last = state.lastSelectedWorktreeId && state.byWorktreeId[state.lastSelectedWorktreeId];
+  if (!intake && last && !last.missingOnDisk && state.reposById[last.repoId]?.missingOnDisk === false) {
+    return last;
+  }
+  const rows = buildRadarTreeRows({ ...state, dirtyOnly: false, collapsedRepoIds: [], query: '' });
+  const available = rows.flatMap(row => row.kind === 'worktree' && !row.wt.missingOnDisk ? [row.wt] : []);
+  if (intake) {
+    const ids = new Set(intake.addedRepoIds);
+    const added = available.filter(wt => ids.has(wt.repoId));
+    const preferred = ids.size === 1
+      ? added.find(wt => wt.id === intake.focusWorktreeId)
+      : added.find(wt => wt.dirtyFileCount > 0);
+    const target = preferred ?? added[0] ?? available.find(wt => wt.id === intake.selectedWorktreeId);
+    if (target) return target;
+  }
+  return available.find(wt => wt.id === state.lastSelectedWorktreeId) ?? available[0] ?? null;
 }
 
 function normalizeSnapshot(snapshot: WorkspaceSnapshot): {
@@ -191,11 +234,13 @@ export interface RadarState {
   loading: boolean;
   refreshing: boolean;
   error: string | null;
-  filter: RadarFilter;
+  dirtyOnly: boolean;
+  collapsedRepoIds: string[];
+  lastSelectedWorktreeId: string | null;
   query: string;
   intakePreview: IntakePreview | null;
   intakeBusy: boolean;
-  intakeNavigation: { worktreeId?: string } | null;
+  intakeNavigation: IntakeNavigation | null;
   skippedItems: SkippedItem[];
   allDirtyBundle: DiffBundle | null;
   allDirtyLoading: boolean;
@@ -205,7 +250,9 @@ export interface RadarState {
 
   applySnapshot: (snapshot: WorkspaceSnapshot) => void;
   applyWorktreeUpdate: (worktree: WorktreeSummary) => void;
-  setFilter: (filter: RadarFilter) => void;
+  toggleDirtyOnly: () => void;
+  toggleRepoCollapsed: (repoId: string) => void;
+  setLastSelectedWorktreeId: (id: string | null) => void;
   setQuery: (query: string) => void;
   setEditors: (editors: ExternalEditor[]) => void;
   setDefaultEditorId: (editorId: string | undefined) => void;
@@ -229,6 +276,11 @@ export interface RadarState {
   reset: () => void;
 }
 
+function radarPreferences() {
+  const { dirtyOnly, collapsedRepoIds, lastSelectedWorktreeId } = readUiPrefs();
+  return { dirtyOnly, collapsedRepoIds, lastSelectedWorktreeId };
+}
+
 const initialState = {
   roots: [] as WorkspaceRoot[],
   repoIds: [] as string[],
@@ -242,7 +294,7 @@ const initialState = {
   loading: false,
   refreshing: false,
   error: null as string | null,
-  filter: readUiPrefs().sidebarFilter,
+  ...radarPreferences(),
   query: '',
   intakePreview: null as IntakePreview | null,
   intakeBusy: false,
@@ -307,9 +359,21 @@ export const useRadarStore = create<RadarState>((set, get) => ({
       };
     }),
 
-  setFilter: (filter) => {
-    patchUiPrefs({ sidebarFilter: filter });
-    set({ filter });
+  toggleDirtyOnly: () => {
+    const dirtyOnly = !get().dirtyOnly;
+    patchUiPrefs({ dirtyOnly });
+    set({ dirtyOnly });
+  },
+  toggleRepoCollapsed: (repoId) => {
+    const ids = get().collapsedRepoIds;
+    const { collapsedRepoIds } = patchUiPrefs({
+      collapsedRepoIds: ids.includes(repoId) ? ids.filter(id => id !== repoId) : [...ids, repoId],
+    });
+    set({ collapsedRepoIds });
+  },
+  setLastSelectedWorktreeId: (lastSelectedWorktreeId) => {
+    patchUiPrefs({ lastSelectedWorktreeId });
+    set({ lastSelectedWorktreeId });
   },
   setQuery: (query) => set({ query }),
   setEditors: (editors) => set({ editors }),
@@ -382,10 +446,8 @@ export const useRadarStore = create<RadarState>((set, get) => ({
       return;
     }
     get().applySnapshot(outcome.snapshot);
-    const single = outcome.addedRepoIds.length === 1;
-    const main = single && outcome.snapshot.repos.find((repo) => repo.id === outcome.addedRepoIds[0]);
-    const worktreeId = main ? outcome.focusWorktreeId ?? main.worktrees.find((wt) => wt.isMain)?.id : undefined;
-    set({ intakeNavigation: { worktreeId }, query: '', allDirtyRepoFilter: null });
+    const { addedRepoIds, focusWorktreeId } = outcome;
+    set({ intakeNavigation: { addedRepoIds, focusWorktreeId }, query: '', allDirtyRepoFilter: null });
   },
 
   confirmWorkspaceIntake: async (choices) => {
@@ -396,7 +458,11 @@ export const useRadarStore = create<RadarState>((set, get) => ({
     try {
       const result = await invoke<IntakeCommitResult>('confirm_workspace_intake', { intakeToken, choices });
       get().applySnapshot(result.snapshot);
-      set({ intakeNavigation: {}, query: '', allDirtyRepoFilter: null });
+      const addedRepoIds = [...intakePreview.autoCommittedRepoIds, ...result.addedRepoIds];
+      set({
+        intakeNavigation: { addedRepoIds, focusWorktreeId: result.focusWorktreeId },
+        query: '', allDirtyRepoFilter: null,
+      });
     } catch (err) {
       // Tokens are consumed even on validation failure. A new picker must issue a fresh one.
       get().reportError(err);
@@ -491,6 +557,6 @@ export const useRadarStore = create<RadarState>((set, get) => ({
   reset: () => {
     ++workspaceRequest;
     ++diffRequest;
-    set({ ...initialState, filter: readUiPrefs().sidebarFilter });
+    set({ ...initialState, ...radarPreferences() });
   },
 }));
