@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "20261229T040221Z-58449b",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T04:02:21Z",
+  "seq": 1798516941646720000,
+  "branch": "fix/ux-task-004-context",
+  "data": {
+    "branch": "fix/ux-task-004-context",
+    "base": "main@fd2b1be7",
+    "tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-004"
+    ],
+    "purpose": "Supply optional bounded full file contents on demand and prevent resize feedback for partial Git diffs"
+  }
+}

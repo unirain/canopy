@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T040545Z-a6b084",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T04:05:45Z",
+  "seq": 1798517145985602000,
+  "branch": "fix/ux-task-004-context",
+  "data": {
+    "task": "TASK-004",
+    "status": "Done",
+    "commit": "",
+    "note": "Right-side thread regression fixed. Patch-only expansion uses existing validated IPC, checks file identity and materializes bounded content near the viewport. Retained tests passed 29/29 including all three prior failures, 136 Rust and 72 frontend; separate real 60-line repository across five scopes retained SHA."
+  }
+}

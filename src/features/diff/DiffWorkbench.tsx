@@ -154,6 +154,9 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
     }));
   }, [file, controls]);
   if (!controls || !file.hunks.length) return <DiffRendererAdapter file={file} {...options} />;
+  // Expanded context is one whole file. Keep the exact staging patches for
+  // every Hunk while displaying the complete before and after sides only once.
+  const expanded = options.collapseUnchanged === false && file.kind === 'text';
   return (
     <div data-testid={`hunk-controls-bar-${file.path}`}>
       {parts.map((part) => {
@@ -162,9 +165,10 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
           data-testid={`hunk-stage-slot-${file.path}-${hunk.index}`}
           data-hunk-index={hunk.index} data-hunk-staged={hunk.staged}>
           <HunkStageControls file={file} hunk={hunk} onMutated={onMutated} blocked={blocked} />
-          <DiffRendererAdapter file={part} {...options} />
+          {!expanded && <DiffRendererAdapter file={part} {...options} />}
         </div>;
       })}
+      {expanded && <DiffRendererAdapter file={file} {...options} />}
     </div>
   );
 }
@@ -1069,6 +1073,7 @@ function DiffWorkbenchInner({
                         ) : (
                           <FilePatch
                             file={file}
+                            scope={effectiveScope}
                             controls={isUncommittedContext}
                             blocked={!!worktree?.conflictState.conflictedFiles.length}
                             onMutated={handleRequestRefresh}

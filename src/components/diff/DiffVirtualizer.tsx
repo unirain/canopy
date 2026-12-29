@@ -20,7 +20,9 @@ export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof 
     const sync = () => {
       const { clientHeight, scrollHeight } = viewport;
       const max = Math.max(0, scrollHeight - clientHeight);
-      slider.hidden = !max;
+      // Keep the column width constant: toggling display from a ResizeObserver
+      // would resize the same wrapping code surface being observed.
+      slider.style.visibility = max ? 'visible' : 'hidden';
       slider.max = String(max);
       position();
       const size = Math.max(24, clientHeight * clientHeight / (scrollHeight || 1));
@@ -45,7 +47,7 @@ export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof 
     <div ref={host} className="diff-viewport" style={{ flex, height, width }}>
       <Virtualizer {...props} style={{ ...viewportStyle, minWidth: 0, flex: 1, height: '100%', scrollbarWidth: 'none' }} />
       <input ref={rail} className="diff-scroll-rail" type="range" aria-label="滚动 Diff"
-        aria-orientation="vertical" hidden min={0} defaultValue={0} />
+        aria-orientation="vertical" min={0} defaultValue={0} />
     </div>
   );
 }

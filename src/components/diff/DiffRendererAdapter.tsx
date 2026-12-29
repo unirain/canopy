@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import type { CSSProperties, ReactNode } from 'react';
 import { parsePatchFiles } from '@pierre/diffs';
 import type {
@@ -19,11 +20,12 @@ import type {
   WorkerPoolOptions,
 } from '@pierre/diffs/react';
 import { DiffVirtualizer } from './DiffVirtualizer';
-import type { DiffFileEntry } from '../../types/ipc';
+import type { DiffFileEntry, DiffScope } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
 
 export interface DiffRendererAdapterProps {
   file: DiffFileEntry;
+  scope?: DiffScope;
   layout: DiffViewLayout;
   showWhitespace?: boolean;
   wordWrap?: boolean;
@@ -602,7 +604,8 @@ function PierreDiffRendererInner({
       diffStyle: layout,
       diffIndicators: 'bars',
       overflow: wordWrap ? 'wrap' : 'scroll',
-      expandUnchanged: !collapseUnchanged,
+      // FileDiff must never expand a partial patch without its original sides.
+      expandUnchanged: !collapseUnchanged && hasFullContents,
       stickyHeader: false,
       disableFileHeader: hideFileHeader,
       hunkSeparators: hasFullContents ? 'line-info' : 'simple',
@@ -701,6 +704,47 @@ function PierreDiffRendererInner({
   );
 }
 
+function ExpandedFile(props: DiffRendererAdapterProps & { scope: DiffScope }) {
+  const { file, scope } = props;
+  const host = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState<DiffFileEntry | null>();
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const loaded = await invoke<DiffFileEntry>('load_oversized_file_diff', {
+          worktreePath: file.worktreePath, filePath: file.path, scope,
+        });
+        if (!active) return;
+        const complete = loaded?.diffSha256 === file.diffSha256 &&
+          loaded.path === file.path && loaded.worktreePath === file.worktreePath &&
+          typeof loaded.oldContent === 'string' && typeof loaded.newContent === 'string';
+        setFull(complete ? loaded : null);
+      } catch {
+        if (active) setFull(null);
+      }
+    };
+    // Avoid eagerly materializing both sides of every file in a multi-repo Inbox.
+    const observer = new IntersectionObserver(entries => {
+      if (active && entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect();
+        void load();
+      }
+    }, { rootMargin: '280px' });
+    if (host.current) observer.observe(host.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [file.diffSha256, file.path, file.worktreePath, scope]);
+
+  return (
+    <div ref={host}>
+      {full === null && <div role="status" style={{ padding: 8, color: 'var(--text-muted)' }}>
+        无法载入完整上下文，仍可查看改动。请刷新后重试。
+      </div>}
+      <PierreDiffRendererInner {...props} file={full ?? file} />
+    </div>
+  );
+}
+
 export function DiffRendererAdapter(props: DiffRendererAdapterProps) {
   const existingPool = useWorkerPool();
   const existingVirtualizer = useVirtualizer();
@@ -709,7 +753,13 @@ export function DiffRendererAdapter(props: DiffRendererAdapterProps) {
     return <FallbackDiffRenderer {...props} />;
   }
 
-  let content: ReactNode = <PierreDiffRendererInner {...props} />;
+  const { file, scope } = props;
+  const expand = props.collapseUnchanged === false && scope && file.kind === 'text' &&
+    (file.status === 'modified' || file.status === 'renamed') &&
+    file.oldContent === undefined && file.newContent === undefined;
+  let content: ReactNode = expand && scope
+    ? <ExpandedFile key={file.diffSha256} {...props} scope={scope} />
+    : <PierreDiffRendererInner {...props} />;
 
   if (props.virtualized && existingVirtualizer == null) {
     content = (

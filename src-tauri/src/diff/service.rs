@@ -1377,6 +1377,26 @@ fn build_untracked_file_entry(
     })
 }
 
+// Only an explicit single-file load needs complete sides for expanding context.
+// Resolve to an immutable blob before checking its size, even when HEAD moves.
+async fn text_blob(executor: &GitExecutor, root: &Path, spec: &str) -> Option<String> {
+    let resolved = executor
+        .run_read(root, &["rev-parse", "--verify", "--end-of-options", spec])
+        .await
+        .ok()?;
+    let id = resolved.stdout_lossy();
+    let oid = id.trim();
+    let size = executor.run_read(root, &["cat-file", "-s", oid]).await.ok()?;
+    if size.stdout_lossy().trim().parse::<u64>().ok()? > LARGE_FILE_BYTES {
+        return None;
+    }
+    let blob = executor.run_read(root, &["cat-file", "blob", oid]).await.ok()?;
+    if blob.stdout.contains(&0) {
+        return None;
+    }
+    String::from_utf8(blob.stdout).ok()
+}
+
 async fn build_tracked_uncommitted_entry(
     executor: &GitExecutor,
     ctx: &WorktreeContext,
@@ -1816,6 +1836,17 @@ async fn build_tracked_uncommitted_entry(
 
     let line_count = hunks.iter().map(|h| h.lines.len()).sum::<usize>().max(patch_hunk_lines);
 
+    let mut context = None;
+    if include_oversized && classification.kind == DiffFileKind::Text
+        && matches!(status, DiffChangeStatus::Modified | DiffChangeStatus::Renamed)
+    {
+        let original = entry.orig_path.as_deref().unwrap_or(&entry.path);
+        let before = text_blob(executor, &ctx.worktree_path, &format!("{base_ref}:{original}")).await;
+        let after = crate::git::files::read_repo_file(&ctx.worktree_path, &entry.path).ok();
+        context = before.zip(after);
+    }
+    let (old_content, new_content) = context.unzip();
+
     Ok(DiffFileEntry {
         repo_id: ctx.repo_id.clone(),
         repo_common_git_dir: ctx.repo_common_git_dir.clone(),
@@ -1840,8 +1871,8 @@ async fn build_tracked_uncommitted_entry(
         } else {
             Some(display_patch)
         },
-        old_content: None,
-        new_content: None,
+        old_content,
+        new_content,
         hunks,
         symlink_target: classification.symlink_target,
         submodule_status: classification.submodule_status,
@@ -2290,6 +2321,19 @@ async fn compute_tree_diff(
             )
         };
 
+        let context = if include_oversized && classification.kind == DiffFileKind::Text
+            && matches!(status, DiffChangeStatus::Modified | DiffChangeStatus::Renamed)
+        {
+            let (before, after) = tokio::join!(
+                text_blob(executor, &ctx.worktree_path, &rec.old_oid),
+                text_blob(executor, &ctx.worktree_path, &rec.new_oid),
+            );
+            before.zip(after)
+        } else {
+            None
+        };
+        let (old_content, new_content) = context.unzip();
+
         files.push(DiffFileEntry {
             repo_id: ctx.repo_id.clone(),
             repo_common_git_dir: ctx.repo_common_git_dir.clone(),
@@ -2310,8 +2354,8 @@ async fn compute_tree_diff(
             line_count,
             diff_sha256,
             patch_text,
-            old_content: None,
-            new_content: None,
+            old_content,
+            new_content,
             hunks,
             symlink_target: classification.symlink_target,
             submodule_status: classification.submodule_status,

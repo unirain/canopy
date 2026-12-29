@@ -50,7 +50,8 @@ export interface GroupedWorktreeFiles {
   viewedCount: number;
 }
 
-const UNCOMMITTED_SCOPE_KEY = canonicalScopeKey({ kind: 'uncommitted' });
+const inboxScope = { kind: 'uncommitted' } as const;
+const UNCOMMITTED_SCOPE_KEY = canonicalScopeKey(inboxScope);
 
 function fileKeyOf(file: DiffFileEntry): string {
   return `${file.worktreeId}:${file.path}`;
@@ -516,7 +517,7 @@ export function AllDirtyAggregator({
                         </button>
                       </ReviewCardHeader>
                       {file.kind === 'text' ? (
-                        <DiffRendererAdapter file={file} layout={layout} wordWrap={wordWrap} showWhitespace={showWhitespace}
+                        <DiffRendererAdapter file={file} scope={inboxScope} layout={layout} wordWrap={wordWrap} showWhitespace={showWhitespace}
                           collapseUnchanged={collapseUnchanged} hideFileHeader
                           onSelectLineRange={(side, startLine, endLine, snippetText) =>
                             useReviewStore.getState().openComposerForFile(file, UNCOMMITTED_SCOPE_KEY, {
