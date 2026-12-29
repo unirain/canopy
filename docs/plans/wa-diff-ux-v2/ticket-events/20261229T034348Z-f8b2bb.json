@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T034348Z-f8b2bb",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T03:43:48Z",
+  "seq": 1798515828070669000,
+  "branch": "main",
+  "data": {
+    "text": "Delegated checkpoint decision, 2026-12-29. The owner explicitly assigned approvals to Codex in the request approving plan v0.2. Automatic rework stopped on round 3. Reviewed the complete independent reports 395061a8, 95e00593 and 6962ce1b. Reject 64d4db40. Authorize one supervised resource optimization and full independent verification under the existing plan, unchanged test workload, AC and performance limits. Preserve all test evidence and repros. No waiver, no installation unless independent testing and audit pass."
+  }
+}
