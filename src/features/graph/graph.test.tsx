@@ -5,6 +5,9 @@ import type {
   CommitGraphFilter,
   CommitGraphNode,
   CommitGraphPage,
+  DiffBundle,
+  DiffFileEntry,
+  DiffScope,
   WorktreeSummary,
 } from '../../types/ipc';
 
@@ -30,13 +33,18 @@ Object.assign(globalThis, {
   InputEvent: activeWin.InputEvent,
   MouseEvent: activeWin.MouseEvent,
   KeyboardEvent: activeWin.KeyboardEvent,
+  PointerEvent: activeWin.PointerEvent,
+  localStorage: activeWin.localStorage,
   customElements: activeWin.customElements,
 });
 
-const { cleanup, fireEvent, render, waitFor } = await import(
+const { act, cleanup, fireEvent, render, waitFor, within } = await import(
   '@testing-library/react'
 );
 
+const { readUiPrefs, patchUiPrefs, UI_PREFS_KEY } = await import('../../utils/uiPrefs');
+const { useBlameStore } = await import('../../components/diff/blameStore');
+const { useDiffStore } = await import('../diff/diffStore');
 const { computeGraphLayout } = await import('./laneLayout');
 import type { ComputedGraphLayout } from './laneLayout';
 const { CommitGraphView } = await import('./CommitGraphView');
@@ -181,9 +189,14 @@ const invokeSpy = mock((cmd: string, args?: Record<string, unknown>) =>
 );
 
 let prevTauriInternals: unknown;
+let previousPrefs: string | null;
 
 beforeEach(() => {
   invokeSpy.mockClear();
+  previousPrefs = localStorage.getItem(UI_PREFS_KEY);
+  localStorage.removeItem(UI_PREFS_KEY);
+  useDiffStore.getState().reset();
+  useBlameStore.getState().evictAll();
   const winRecord = window as unknown as Record<string, unknown>;
   prevTauriInternals = winRecord.__TAURI_INTERNALS__;
   winRecord.__TAURI_INTERNALS__ = {
@@ -232,6 +245,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  if (previousPrefs === null) localStorage.removeItem(UI_PREFS_KEY);
+  else localStorage.setItem(UI_PREFS_KEY, previousPrefs);
+  useDiffStore.getState().reset();
+  useBlameStore.getState().evictAll();
   const winRecord = window as unknown as Record<string, unknown>;
   if (prevTauriInternals === undefined) {
     delete winRecord.__TAURI_INTERNALS__;
@@ -493,7 +510,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
       filter: { skip: 200, limit: 200 },
     });
 
-    // Clicking a regular commit invokes `onSelectCommit(sha)` (`AC-010`)
+    // Revert must still open the existing confirmation flow without expanding.
     const requests: unknown[] = [];
     const request = (event: Event) => requests.push((event as CustomEvent).detail);
     window.addEventListener('wa-diff:git-op', request);
@@ -513,13 +530,17 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
       window.removeEventListener('wa-diff:git-op', request);
     }
     fireEvent.click(view.getByTestId(`graph-row-${headSha}`));
+    expect(selectedCommits).toEqual([]);
+    fireEvent.doubleClick(view.getByTestId(`graph-row-${headSha}`));
     expect(selectedCommits).toEqual([headSha]);
 
-    // Clicking WIP does NOT emit invalid "WIP" SHA, and exposes Inspect HEAD action
+    // With an older host, WIP can still inspect its parent in place.
     fireEvent.click(view.getByTestId('graph-row-WIP'));
     expect(selectedCommits).toEqual([headSha]);
-    fireEvent.click(view.getByTestId('graph-inspect-wip-parent'));
-    expect(selectedCommits).toEqual([headSha, headSha]);
+    expect(view.getByTestId('commit-detail-expand').hasAttribute('disabled')).toBe(true);
+    fireEvent.click(view.getByTestId('commit-detail-parent-' + headSha));
+    expect(view.getByTestId('graph-row-' + headSha).dataset.selected).toBe('true');
+    expect(selectedCommits).toEqual([headSha]);
   });
 
   it('forwards all 5 filter controls accurately to get_commit_graph and clears cleanly', async () => {
@@ -579,7 +600,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
       });
     });
 
-    // Selected commit summary bar actions: Copy SHA & Inspect Commit Diff
+    // Copy and expand use the selected commit
     fireEvent.click(view.getByTestId('graph-copy-sha'));
     await waitFor(() => {
       const copyCall = invokeSpy.mock.calls.find(
@@ -588,7 +609,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
       expect(copyCall?.[1]).toEqual({ text: targetSha });
     });
 
-    fireEvent.click(view.getByTestId('graph-inspect-commit'));
+    fireEvent.click(view.getByTestId('commit-detail-expand'));
     expect(onSelect).toHaveBeenCalledWith(targetSha);
 
     // Clear Filters resets all 5 controls back to default unfiltered query
@@ -623,5 +644,343 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     await waitFor(() => {
       expect(view.getByText(/没有匹配的提交/i)).toBeTruthy();
     });
+  });
+});
+
+const HEAD = '1'.repeat(40);
+const BASE = '2'.repeat(40);
+const REMOTE = '3'.repeat(40);
+const HISTORY = '4'.repeat(40);
+const merge = makeNode(HEAD, [BASE, REMOTE], { isHead: true, subject: 'Merge topic' });
+const base = makeNode(BASE, [], { subject: 'Base' });
+const wip = makeNode('WIP', [HEAD], { isWip: true, refs: ['WIP'] });
+
+function fileFor(path: string, overrides: Partial<DiffFileEntry> = {}): DiffFileEntry {
+  const wt = makeWorktree();
+  return {
+    repoId: wt.repoId, repoCommonGitDir: wt.repoCommonGitDir, repoName: wt.repoName,
+    worktreeId: wt.id, worktreePath: wt.path, worktreeName: wt.name, branchOrSha: 'main',
+    path, status: 'modified', kind: 'text', staged: false, unstaged: false,
+    insertions: 1, deletions: 1, byteSize: 100, lineCount: 2, diffSha256: path,
+    patchText: '@@ -1,2 +1,2 @@\n context\n-old line\n+new line\n',
+    hunks: [], viewedStatus: 'unviewed', editable: true, ...overrides,
+  };
+}
+
+function bundleFor(node: CommitGraphNode, files = [fileFor(node.shortSha + '.ts')]): DiffBundle {
+  return {
+    scopeKey: node.isWip ? 'uncommitted' : 'commit:' + node.sha,
+    oldRef: node.parents[0] ?? null, newRef: node.isWip ? null : node.sha,
+    commitMeta: node.isWip ? null : {
+      ...node, subject: '详情 ' + node.subject, body: '第一段\n\n第二段',
+    },
+    files, totalFiles: files.length, totalInsertions: 1, totalDeletions: 1, viewedCount: 0,
+  };
+}
+
+function loadedBlame(sha: string) {
+  return {
+    kind: 'loaded', isShallow: false, hasShallowBoundary: false,
+    lines: [{
+      lineNumber: 1, sha, shortSha: sha.slice(0, 7), author: 'Bob', timestamp: 1_700_000_000,
+      summary: 'Older change', isUncommitted: false, content: 'context',
+    }],
+  };
+}
+
+function renderGraph(options: {
+  nodes?: CommitGraphNode[];
+  resolve?: (node: CommitGraphNode) => DiffBundle | Promise<DiffBundle>;
+  blame?: (path: string) => Promise<unknown>;
+} = {}) {
+  const nodes = options.nodes ?? [wip, merge, base];
+  const expand = mock((_sha: string) => {});
+  const expandWip = mock(() => {});
+  const requests: DiffScope[] = [];
+  mockInvokeImpl = async (cmd, args) => {
+    if (cmd === 'list_branches') return [];
+    if (cmd === 'get_commit_graph') return { nodes, hasMore: false, nextSkip: nodes.length };
+    if (cmd === 'get_worktree_diff') {
+      const scope = args?.scope as DiffScope;
+      requests.push(scope);
+      const sha = scope.kind === 'commit' ? scope.sha : 'WIP';
+      const node = nodes.find(item => item.sha === sha) ?? makeNode(sha, [], { subject: 'Older commit' });
+      return (options.resolve ?? bundleFor)(node);
+    }
+    if (cmd === 'get_diff_file_blame') return options.blame?.(String(args?.filePath)) ?? loadedBlame(HISTORY);
+    if (cmd === 'copy_to_clipboard') return null;
+    return null;
+  };
+  const view = render(<CommitGraphView worktree={makeWorktree()} onSelectCommit={expand} onExpandWip={expandWip} />);
+  const detail = within(view.getByTestId('commit-detail-pane'));
+  return { view, detail, expand, expandWip, requests };
+}
+
+describe('Commit Graph split and read-only detail', () => {
+  it('uses the available pane width, clamps pointer and keyboard changes, and restores the saved ratio', async () => {
+    const original = window.innerWidth;
+    const setWidth = (width: number) => {
+      act(() => activeWin.happyDOM.setInnerWidth(width));
+      fireEvent(window, new Event('resize'));
+    };
+    try {
+      patchUiPrefs({ graphSplitRatio: 0.4 });
+      const { view } = renderGraph();
+      const host = view.getByTestId('commit-graph-view');
+      const separator = view.getByRole('separator');
+      const left = () => parseFloat(view.getByTestId('graph-master-pane').style.width);
+      const drag = (clientX: number) => {
+        fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 400 });
+        fireEvent.pointerMove(separator, { pointerId: 1, clientX });
+        fireEvent.pointerUp(separator, { pointerId: 1, clientX });
+      };
+      let available = 800;
+      host.getBoundingClientRect = () => ({ width: available + 7 } as DOMRect);
+      setWidth(1024);
+      await view.findByTestId('graph-row-' + HEAD);
+      expect(separator.getAttribute('aria-orientation')).toBe('vertical');
+      expect(left()).toBe(320);
+      fireEvent.keyDown(separator, { key: 'ArrowRight' });
+      expect(left()).toBe(336);
+      fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+      expect(left()).toBe(320);
+      drag(-1000);
+      expect(left()).toBe(240);
+      fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+      expect(left()).toBe(240);
+      drag(2000);
+      expect(available - left()).toBe(320);
+      expect(readUiPrefs().graphSplitRatio).toBe(0.6);
+
+      setWidth(1280);
+      drag(-1000);
+      expect(left()).toBe(260);
+      drag(2000);
+      expect(available - left()).toBe(360);
+      available = 1200;
+      setWidth(1440);
+      drag(-1000);
+      expect(readUiPrefs().graphSplitRatio).toBeCloseTo(0.28);
+      drag(2000);
+      expect(readUiPrefs().graphSplitRatio).toBeCloseTo(0.68);
+      expect(separator.getAttribute('aria-valuenow')).toBe(String(left()));
+      view.unmount();
+      const second = renderGraph();
+      await second.view.findByTestId('graph-row-' + HEAD);
+      expect(second.view.getByRole('separator').getAttribute('aria-valuenow')).toBe(String(Math.round((1440 - 7) * 0.68)));
+    } finally {
+      setWidth(original);
+    }
+  });
+
+  it('uses compactable matching columns and retains the full lane viewBox on wide merges', async () => {
+    const parents = Array.from({ length: 24 }, (_, i) => 'parent-' + i);
+    const { view } = renderGraph({ nodes: [makeNode(HEAD, parents, { subject: '多分支合并' })] });
+    const row = await view.findByTestId('graph-row-' + HEAD);
+    const columns = view.container.querySelector('.graph-columns')!;
+    for (const selector of ['.graph-author', '.graph-date', '.graph-sha', '.graph-lanes']) {
+      expect((row.querySelector(selector) as HTMLElement).style.flexShrink).toBe('');
+      expect(columns.querySelector(selector)).toBeTruthy();
+    }
+    const svg = row.querySelector('svg')!;
+    expect(svg.getAttribute('width')).toBe('100%');
+    expect(Number(svg.getAttribute('viewBox')?.split(' ')[2])).toBeGreaterThan(24 * 16);
+    expect(row.querySelector('.graph-message')?.textContent).toContain('多分支合并');
+  });
+
+  it('selects the first file, shows merge metadata, and fetches Blame only for the active file', async () => {
+    const files = [fileFor('after.ts', { status: 'renamed', oldPath: 'before.ts' }), fileFor('other.ts')];
+    const { view, detail, requests } = renderGraph({ resolve: node => bundleFor(node, files) });
+    const renderer = await detail.findByTestId('blame-diff-renderer');
+    expect(requests).toEqual([{ kind: 'commit', sha: HEAD }]);
+    expect(detail.getByText('详情 Merge topic')).toBeTruthy();
+    expect(detail.getByText(/Alice Engineer <alice@wa-diff.local>/)).toBeTruthy();
+    expect(detail.getByText('提交说明').parentElement?.textContent).toContain('第一段\n\n第二段');
+    expect(detail.getByTestId('commit-detail-parent-' + BASE)).toBeTruthy();
+    expect(detail.getByTestId('commit-detail-parent-' + REMOTE)).toBeTruthy();
+    expect(detail.getByTestId('graph-copy-sha').textContent).toBe('复制 SHA');
+    expect(detail.getByTestId('graph-revert-commit').textContent).toContain('Revert');
+    expect(detail.getByTestId('commit-detail-file-0').getAttribute('aria-pressed')).toBe('true');
+    expect(detail.getByTestId('commit-detail-file-0').textContent).toContain('before.ts → after.ts+1−1');
+    const calls = () => invokeSpy.mock.calls.filter(([cmd]) => cmd === 'get_diff_file_blame');
+    await waitFor(() => expect(calls()).toHaveLength(2));
+    expect(calls().map(([, args]) => [args?.filePath, args?.rev])).toEqual([['before.ts', BASE], ['after.ts', HEAD]]);
+    expect(renderer.dataset.layout).toBe('split');
+    expect(renderer.dataset.compact).toBe('true');
+    expect(detail.getByTestId('commit-detail-blame-toggle').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(detail.getByTestId('commit-detail-unified'));
+    fireEvent.click(detail.getByTestId('commit-detail-wrap'));
+    fireEvent.click(detail.getByTestId('commit-detail-whitespace'));
+    expect(renderer.dataset.layout).toBe('unified');
+    expect(renderer.dataset.wrap).toBe('false');
+    expect(renderer.textContent).toContain('new·line');
+    fireEvent.click(detail.getByTestId('commit-detail-file-1'));
+    await waitFor(() => expect(calls()).toHaveLength(4));
+    expect(calls()[2][1]?.filePath).toBe('other.ts');
+    fireEvent.click(detail.getByTestId('commit-detail-collapse'));
+    await waitFor(() => expect(invokeSpy.mock.calls).toContainEqual(['load_oversized_file_diff', {
+      worktreePath: makeWorktree().path, filePath: 'other.ts', scope: { kind: 'commit', sha: HEAD },
+    }]));
+    fireEvent.click(detail.getByTestId('commit-detail-blame-toggle'));
+    expect(detail.getByTestId('diff-renderer-fallback')).toBeTruthy();
+    expect(readUiPrefs().commitDetailBlameEnabled).toBe(false);
+    expect(readUiPrefs().diffBlameEnabled).toBe(false);
+    fireEvent.click(view.getByTestId('graph-row-' + BASE));
+    expect((await detail.findByTestId('commit-detail-blame-toggle')).getAttribute('aria-pressed')).toBe('false');
+    expect(detail.getByTestId('commit-detail-file-0').getAttribute('aria-pressed')).toBe('true');
+    expect(calls()).toHaveLength(4);
+  });
+
+  it('navigates on entry and after a row click, keeping the scroll and filters until explicit expansion', async () => {
+    const { view, detail, expand, expandWip, requests } = renderGraph();
+    const head = await view.findByTestId('graph-row-' + HEAD);
+    expect(view.getByTestId('commit-graph-view').contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(view.getByTestId('graph-row-' + BASE).dataset.selected).toBe('true');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+    expect(head.dataset.selected).toBe('true');
+
+    const viewport = view.getByTestId('graph-scroll-viewport');
+    const filter = view.getByTestId('graph-filter-author') as HTMLInputElement;
+    typeIntoInput(filter, 'Alice');
+    fireEvent.submit(view.getByTestId('graph-filter-form'));
+    await waitFor(() => expect(invokeSpy.mock.calls.filter(([cmd]) => cmd === 'get_commit_graph')).toHaveLength(2));
+    viewport.scrollTop = 40;
+    fireEvent.click(head);
+    act(() => head.focus());
+    fireEvent.keyDown(head, { key: 'j' });
+    await detail.findByText('详情 Base');
+    expect(detail.queryByText('详情 Merge topic')).toBeNull();
+    expect(document.activeElement).toBe(view.getByTestId('graph-row-' + BASE));
+    fireEvent.keyDown(document.activeElement!, { key: 'k' });
+    await detail.findByText('详情 Merge topic');
+    expect(requests.slice(-2)).toEqual([{ kind: 'commit', sha: BASE }, { kind: 'commit', sha: HEAD }]);
+    expect(filter.value).toBe('Alice');
+    expect(viewport.scrollTop).toBe(40);
+    expect(expand).not.toHaveBeenCalled();
+    expect(expandWip).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    fireEvent.doubleClick(head);
+    fireEvent.click(detail.getByTestId('commit-detail-expand'));
+    expect(expand.mock.calls).toEqual([[HEAD], [HEAD], [HEAD]]);
+  });
+
+  it('navigates loaded and detached parents, then follows a Blame link without changing filters or expanding', async () => {
+    const { view, detail, expand, requests } = renderGraph();
+    fireEvent.click(view.getByTestId('graph-scope-worktree'));
+    await detail.findByText('详情 Merge topic');
+    fireEvent.click(detail.getByTestId('commit-detail-parent-' + BASE));
+    await detail.findByText('详情 Base');
+    expect(view.getByTestId('graph-row-' + BASE).dataset.selected).toBe('true');
+    expect(detail.queryByTestId('commit-detail-detached')).toBeNull();
+    fireEvent.click(view.getByTestId('graph-row-' + HEAD));
+    fireEvent.click(detail.getByTestId('commit-detail-parent-' + REMOTE));
+    await detail.findByText('详情 Older commit');
+    const banner = detail.getByTestId('commit-detail-detached');
+    expect(banner.textContent).toContain('此提交不在当前提交图视图中');
+    expect(banner.textContent).toContain('清空筛选');
+    expect(detail.getByTestId('graph-copy-sha')).toBeTruthy();
+    expect(requests.at(-1)).toEqual({ kind: 'commit', sha: REMOTE });
+    expect(view.getByTestId('graph-row-' + HEAD).dataset.selected).toBe('true');
+    fireEvent.click(detail.getByTestId('commit-detail-return'));
+    await detail.findByText('详情 Merge topic');
+    expect(detail.queryByTestId('commit-detail-detached')).toBeNull();
+
+    const cell = detail.getByTestId('blame-diff-renderer').querySelector('button[data-sha]')!;
+    fireEvent.click(cell);
+    fireEvent.click(within(view.getByTestId('commit-blame-popover')).getByText('查看此提交'));
+    await detail.findByText('详情 Older commit');
+    expect(requests.at(-1)).toEqual({ kind: 'commit', sha: HISTORY });
+    expect(view.getByTestId('graph-scope-worktree').getAttribute('aria-pressed')).toBe('true');
+    expect(expand).not.toHaveBeenCalled();
+    fireEvent.click(within(detail.getByTestId('commit-detail-detached')).getByText('清空筛选'));
+    await waitFor(() => expect(view.getByTestId('graph-scope-all').getAttribute('aria-pressed')).toBe('true'));
+    expect(detail.getByTestId('commit-detail-detached').textContent).not.toContain('清空筛选');
+    fireEvent.click(detail.getByTestId('commit-detail-expand'));
+    expect(expand).toHaveBeenCalledWith(HISTORY);
+  });
+
+  it('shows the combined working patch with no write controls for staged modifications, additions and renames', async () => {
+    const mixed = (['modified', 'added', 'renamed'] as const).map(status => fileFor(status + '.ts', {
+      status, staged: true, unstaged: true,
+      patchText: '@@ -3 +3 @@\n-before\n+working_' + status + '\n',
+      hunks: [{
+        index: 0, staged: true, header: '@@ -1 +1 @@', oldStart: 1, newStart: 1, oldLines: 1, newLines: 1,
+        lines: [{ kind: 'add', content: 'index_only', newLine: 1 }],
+      }],
+    }));
+    const { view, detail, expand, expandWip, requests } = renderGraph({ resolve: node => bundleFor(node, mixed) });
+    const row = await view.findByTestId('graph-row-WIP');
+    fireEvent.click(row);
+    await detail.findByTestId('blame-diff-renderer');
+    expect(requests).toEqual([{ kind: 'uncommitted' }]);
+    expect(detail.queryByTestId('graph-revert-commit')).toBeNull();
+    expect(detail.queryByTestId('graph-copy-sha')).toBeNull();
+    expect(detail.getByText('未提交改动')).toBeTruthy();
+    for (const [index, file] of mixed.entries()) {
+      fireEvent.click(detail.getByTestId('commit-detail-file-' + index));
+      const preview = detail.getByTestId('commit-detail-preview');
+      expect(preview.textContent).toContain('working_' + file.status);
+      expect(preview.textContent).toContain('未提交');
+      expect(preview.textContent).not.toContain('index_only');
+      fireEvent.click(preview.querySelector('code')!);
+      expect(preview.querySelector('[data-selected=true]')).toBeNull();
+      expect(detail.queryByRole('textbox')).toBeNull();
+      expect(detail.queryByText(/Stage|Unstage|Discard|Commit|暂存|丢弃|批注|编辑/)).toBeNull();
+    }
+    fireEvent.click(detail.getByTestId('commit-detail-blame-toggle'));
+    expect(detail.getByTestId('diff-renderer-fallback').textContent).toContain('working_renamed');
+    expect(expandWip).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.doubleClick(row);
+    fireEvent.click(detail.getByTestId('commit-detail-expand'));
+    expect(expandWip).toHaveBeenCalledTimes(3);
+    expect(expand).not.toHaveBeenCalled();
+  });
+
+  it('debounces successive selections, hides obsolete rows immediately and ignores late Diff and Blame', async () => {
+    let resolveHead!: (bundle: DiffBundle) => void;
+    const pendingHead = new Promise<DiffBundle>(resolve => { resolveHead = resolve; });
+    let resolveBlame!: (blame: unknown) => void;
+    const pendingBlame = new Promise(resolve => { resolveBlame = resolve; });
+    const { view, detail, requests } = renderGraph({
+      resolve: node => node === merge ? pendingHead : bundleFor(node),
+      blame: async path => path === base.shortSha + '.ts' ? pendingBlame : loadedBlame(HISTORY),
+    });
+    await waitFor(() => expect(requests).toEqual([{ kind: 'commit', sha: HEAD }]));
+    const select = (sha: string) => fireEvent.click(view.getByTestId('graph-row-' + sha));
+    select(BASE);
+    select('WIP');
+    select(BASE);
+    await detail.findByText('详情 Base');
+    expect(requests).toEqual([{ kind: 'commit', sha: HEAD }, { kind: 'commit', sha: BASE }]);
+    await act(async () => { resolveHead(bundleFor(merge)); });
+    expect(detail.getByText('详情 Base')).toBeTruthy();
+    expect(detail.queryByText('详情 Merge topic')).toBeNull();
+    select('WIP');
+    expect(detail.queryByTestId('commit-detail-files')).toBeNull();
+    expect(detail.queryByTestId('blame-diff-renderer')).toBeNull();
+    const renderer = await detail.findByTestId('blame-diff-renderer');
+    await act(async () => { resolveBlame(loadedBlame(REMOTE)); });
+    await waitFor(() => expect(renderer.querySelector('button[data-sha="' + HISTORY + '"]')).toBeTruthy());
+    expect(renderer.querySelector('button[data-sha="' + REMOTE + '"]')).toBeNull();
+    expect(detail.getByTestId('commit-detail-file-0').textContent).toContain('WIP.ts');
+  });
+
+  it('redacts raw errors and retries only the detail request', async () => {
+    let fail = true;
+    const { view, detail, requests } = renderGraph({ resolve: node => {
+      if (fail) throw { code: 'GIT_ERROR', message: '失败 /private/secret.ts FR-007', stderr: 'private' };
+      return bundleFor(node);
+    } });
+    const error = await detail.findByRole('alert');
+    expect(error.textContent).toBe('Git 操作失败重试');
+    expect(view.getByTestId('graph-row-' + HEAD).dataset.selected).toBe('true');
+    fail = false;
+    fireEvent.click(detail.getByTestId('commit-detail-retry'));
+    await detail.findByText('详情 Merge topic');
+    expect(detail.queryByRole('alert')).toBeNull();
+    expect(requests).toEqual([{ kind: 'commit', sha: HEAD }, { kind: 'commit', sha: HEAD }]);
+    expect(invokeSpy.mock.calls.filter(([cmd]) => cmd === 'get_commit_graph')).toHaveLength(1);
   });
 });
