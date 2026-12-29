@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "20261229T041307Z-6c3d79",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:13:07Z",
+  "seq": 1798517587484816000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "b1ad5b721fd576bb054e356711b223ecd4d8744d",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-test-b1ad5b72.md",
+    "note": "Signed 6c44c66b passed smoke and five-run performance checks. Rust 141, frontend 72, WebKit 29, 139 fresh PNGs, role clean. Read-only audit pending.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ]
+  }
+}
