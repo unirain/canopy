@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tauri_plugin_dialog::DialogExt;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::ipc::types::{AppResult, WorkspaceSnapshot};
 use crate::workspace::{sync_global_workspace_watcher, WorkspaceRegistry};
-use crate::AppState;
+use crate::{AppState, StartupScan};
 
 fn build_registry(state: &AppState) -> WorkspaceRegistry {
     WorkspaceRegistry::new(state.db_path.clone(), Some(Arc::clone(&state.diagnostics)))
@@ -24,6 +24,17 @@ fn attach_watchers_best_effort(app: &AppHandle, state: &AppState, snapshot: &Wor
     }
 }
 
+pub(crate) fn start_scan(app: &AppHandle) {
+    let handle = app.clone();
+    StartupScan::start(
+        app,
+        tauri::async_runtime::spawn(async move {
+            let state = handle.state::<AppState>();
+            build_registry(&state).scan_workspace().await
+        }),
+    );
+}
+
 #[tauri::command]
 pub async fn get_workspace_snapshot(
     app: AppHandle,
@@ -34,7 +45,12 @@ pub async fn get_workspace_snapshot(
     if cached_only.unwrap_or(false) {
         return registry.load_cached_snapshot();
     }
-    let snapshot = registry.scan_workspace().await?;
+    let snapshot = match StartupScan::<WorkspaceSnapshot>::take(&app) {
+        Some(job) => job
+            .await
+            .map_err(|_| AppError::new(AppErrorCode::IoError, "工作区扫描中断"))??,
+        None => registry.scan_workspace().await?,
+    };
     attach_watchers_best_effort(&app, &state, &snapshot);
     Ok(snapshot)
 }

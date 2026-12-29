@@ -19,7 +19,7 @@ use crate::ipc::types::{
     DiffFileKind, RepoGroup, ViewedStatus, WorktreeSummary,
 };
 use crate::watcher::{default_is_local_volume, FsWatcher, WorktreeWatchEvent};
-use crate::AppState;
+use crate::{AppState, StartupScan};
 
 const BENCH_DIFF_500_REL: &str = "src/bench_diff_500.ts";
 const BENCH_DIFF_2000_REL: &str = "src/bench_diff_2000.ts";
@@ -603,6 +603,14 @@ pub(super) fn validate_bench_root(state: &AppState, requested: &Path, fixture: O
     Ok(root)
 }
 
+pub(crate) fn start_scan(app: &AppHandle) {
+    let handle = app.clone();
+    StartupScan::start(app, tauri::async_runtime::spawn(async move {
+        let state = handle.state::<AppState>();
+        prepare_payload(&handle, &state, String::new()).await
+    }));
+}
+
 #[tauri::command]
 pub async fn run_bench_scan(
     app: AppHandle,
@@ -615,7 +623,6 @@ pub async fn run_bench_scan(
         return handle_bench_signal(&app, &state, sig, report_json).await;
     }
 
-    let scan_started = Instant::now();
     let automated_mode = std::env::var_os("WA_DIFF_BENCH_ROOT").is_some();
 
     if automated_mode {
@@ -626,6 +633,45 @@ pub async fn run_bench_scan(
         }
     }
 
+    // An explicit path must always go through root validation. The startup job
+    // receives only the OS-provided fixture and uses exactly the same scanner.
+    let startup = if automated_mode && root_path.trim().is_empty() {
+        StartupScan::<BenchPayloadEvent>::take(&app)
+    } else {
+        None
+    };
+    let payload = match startup {
+        Some(job) => job.await.map_err(|_| AppError::new(AppErrorCode::IoError, "工作区扫描中断"))??,
+        None => prepare_payload(&app, &state, root_path).await?,
+    };
+    let BenchPayloadEvent {
+        repo_count, worktree_count, dirty_repo_count, watched_count, backend_scan_ms, ..
+    } = payload;
+
+    let _ = app.emit("bench:payload", &payload);
+
+    let memory = footprint::measure_wa_diff_footprint();
+    state.diagnostics.log_info(
+        "bench_scan",
+        &format!(
+            "repos={} worktrees={} dirty_repos={} watched={} scan_ms={} mem_mb={:.2}",
+            repo_count, worktree_count, dirty_repo_count, watched_count, backend_scan_ms, memory.total_mb
+        ),
+    );
+
+    Ok(BenchResult {
+        cold_start_ms: backend_scan_ms,
+        refresh_ms: 0,
+        memory,
+        repo_count,
+        worktree_count,
+        dirty_repo_count,
+    })
+}
+
+async fn prepare_payload(app: &AppHandle, state: &AppState, root_path: String) -> AppResult<BenchPayloadEvent> {
+    let scan_started = Instant::now();
+    let automated_mode = std::env::var_os("WA_DIFF_BENCH_ROOT").is_some();
     let resolved_root_str = if !root_path.trim().is_empty() {
         root_path.trim().to_string()
     } else {
@@ -638,7 +684,7 @@ pub async fn run_bench_scan(
     };
 
     let fixture = std::env::var_os("WA_DIFF_BENCH_ROOT").map(PathBuf::from);
-    let root_dir = validate_bench_root(&state, Path::new(&resolved_root_str), fixture.as_deref())?;
+    let root_dir = validate_bench_root(state, Path::new(&resolved_root_str), fixture.as_deref())?;
     let discovered_paths = tokio::task::spawn_blocking(move || discover_repos_under_root(&root_dir))
         .await
         .map_err(|e| AppError::new(AppErrorCode::IoError, format!("Repo discovery join error: {e}")))??;
@@ -986,7 +1032,7 @@ pub async fn run_bench_scan(
         .map(|v| !v.trim().is_empty())
         .unwrap_or(false);
 
-    let payload = BenchPayloadEvent {
+    Ok(BenchPayloadEvent {
         root_path: resolved_root_str,
         repos,
         repo_count,
@@ -1002,25 +1048,5 @@ pub async fn run_bench_scan(
         diff_2000,
         target_edit_file,
         target_edit_worktree,
-    };
-
-    let _ = app.emit("bench:payload", &payload);
-
-    let memory = footprint::measure_wa_diff_footprint();
-    state.diagnostics.log_info(
-        "bench_scan",
-        &format!(
-            "repos={} worktrees={} dirty_repos={} watched={} scan_ms={} mem_mb={:.2}",
-            repo_count, worktree_count, dirty_repo_count, watched_count, backend_scan_ms, memory.total_mb
-        ),
-    );
-
-    Ok(BenchResult {
-        cold_start_ms: backend_scan_ms,
-        refresh_ms: 0,
-        memory,
-        repo_count,
-        worktree_count,
-        dirty_repo_count,
     })
 }

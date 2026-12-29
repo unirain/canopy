@@ -95,6 +95,22 @@ impl AppState {
     }
 }
 
+// Start the first real workspace scan while WebKit loads. Hand off its result once,
+// after the webview has subscribed to events. Explicit refreshes always scan anew.
+type ScanJob<T> = tauri::async_runtime::JoinHandle<ipc::types::AppResult<T>>;
+
+struct StartupScan<T>(Mutex<Option<ScanJob<T>>>);
+
+impl<T: Send + 'static> StartupScan<T> {
+    fn start(app: &tauri::AppHandle, job: ScanJob<T>) {
+        app.manage(Self(Mutex::new(Some(job))));
+    }
+
+    fn take(app: &tauri::AppHandle) -> Option<ScanJob<T>> {
+        app.try_state::<Self>()?.0.lock().ok()?.take()
+    }
+}
+
 /// Enforces `SEC-004`: blocks arbitrary external URL navigation inside the Tauri WKWebView window.
 pub fn is_navigation_allowed(url_str: &str) -> bool {
     let lower = url_str.to_ascii_lowercase();
@@ -256,6 +272,9 @@ pub fn run() {
                 }
                 if std::env::var_os("WA_DIFF_BENCH_ROOT").is_some() {
                     cfg.url = WebviewUrl::App("index.html?mode=prototype".into());
+                    commands::bench::start_scan(app.handle());
+                } else if app.state::<AppState>().db_path.exists() {
+                    commands::workspace::start_scan(app.handle());
                 }
                 WebviewWindowBuilder::from_config(app.handle(), &cfg)?
                     .on_navigation(|url| is_navigation_allowed(url.as_str()))
