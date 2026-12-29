@@ -1,845 +1,281 @@
 import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
-  ArrowLeftRight,
-  ChevronDown,
-  ChevronUp,
-  ChevronsDownUp,
-  Columns2,
-  FileCode2,
-  FolderTree,
-  GitBranch,
-  GitCommitHorizontal,
-  GitGraph,
-  Layers,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Pencil,
-  RefreshCw,
-  Rows2,
-  ScrollText,
-  Space,
-  WrapText,
+  Archive, ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, FolderOpen, GitBranch,
+  MessageSquare, RefreshCw, Settings2, ShieldAlert, Terminal,
 } from 'lucide-react';
-import type { DiffFileEntry, DiffScope, WorktreeSummary } from '../../types/ipc';
-import type { ActiveWorkbenchMode, DiffViewLayout } from '../../types/slots';
-import type { DiffViewMode } from './diffStore';
+import type { BranchInfo, DiffScope, StashEntry, WorktreeSummary } from '../../types/ipc';
+import type { WorkbenchTopbarProps } from '../../types/slots';
+import { zhCN } from '../../i18n/zhCN';
+import { normalizeAppError } from '../commit-drawer/commitStore';
+import { BranchWorktreeControls } from '../git-ops/BranchWorktreeControls';
+import { StashPanel } from '../git-ops/StashPanel';
+import {
+  openExternal, refreshAfterMutation, reportError, requestConfirm, showNotice,
+} from '../git-ops/gitActions';
+import { useRadarStore } from '../radar/radarStore';
+import { useDiffStore } from './diffStore';
+import { Popover } from './Popover';
+import './workbench.css';
 
-export interface ScopeBarProps {
-  mode: ActiveWorkbenchMode;
-  worktree: WorktreeSummary | null;
-  scope: DiffScope;
-  layout: DiffViewLayout;
-  viewMode: DiffViewMode;
-  collapseUnchanged: boolean;
-  showWhitespace: boolean;
-  wordWrap: boolean;
-  fileTreeCollapsed: boolean;
-  activeFile: DiffFileEntry | null;
-  activeFileIndex: number;
-  totalFiles: number;
-  viewedCount: number;
-  totalInsertions: number;
-  totalDeletions: number;
-  activeHunkIndex: number;
-  totalHunks: number;
-  isEditing: boolean;
-  isLoading: boolean;
-  availableBranches?: string[];
-  onModeChange: (mode: ActiveWorkbenchMode) => void;
-  onScopeChange: (scope: DiffScope) => void;
-  onLayoutChange: (layout: DiffViewLayout) => void;
-  onViewModeChange: (viewMode: DiffViewMode) => void;
-  onToggleCollapseUnchanged: () => void;
-  onToggleShowWhitespace: () => void;
-  onToggleWordWrap: () => void;
-  onToggleFileTree: () => void;
-  onPrevHunk: () => void;
-  onNextHunk: () => void;
-  onPrevFile: () => void;
-  onNextFile: () => void;
-  onToggleEdit: () => void;
-  onRequestRefresh: () => void;
+export function ViewOptions() {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const store = useDiffStore();
+  return (
+    <>
+      <button className="wb-button" aria-expanded={!!anchor} title="视图选项" aria-label="视图选项"
+        data-testid="view-options-btn" onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+        <Settings2 size={16} />
+      </button>
+      {anchor && <Popover label="视图选项" align="end" anchor={anchor} onClose={() => setAnchor(null)}>
+        <div className="wb-segment">
+          {(['split', 'unified'] as const).map((layout) => (
+            <button key={layout} data-testid={`layout-btn-${layout}`} aria-pressed={store.layout === layout}
+              onClick={() => store.setLayout(layout)}>{layout === 'split' ? 'Split' : 'Unified'}</button>
+          ))}
+        </div>
+        <div className="wb-segment">
+          {(['continuous', 'single'] as const).map((view) => (
+            <button key={view} data-testid={`viewmode-btn-${view}`} aria-pressed={store.viewMode === view}
+              onClick={() => store.setViewMode(view)}>{view === 'single' ? '单文件' : '连续滚动'}</button>
+          ))}
+        </div>
+        <hr />
+        {([
+          ['collapse-unchanged', '折叠未改动上下文', store.collapseUnchanged, store.toggleCollapseUnchanged],
+          ['word-wrap', '自动换行', store.wordWrap, store.toggleWordWrap],
+          ['whitespace', '显示空白符', store.showWhitespace, store.toggleShowWhitespace],
+          ['file-tree', '折叠文件列表', store.fileTreeCollapsed, store.toggleFileTreeCollapsed],
+        ] as const).map(([id, title, value, change]) => (
+          <button key={id} data-testid={`toggle-${id}`} aria-pressed={value} onClick={change}>
+            <Check size={14} opacity={value ? 1 : 0} />{title}
+          </button>
+        ))}
+      </Popover>}
+    </>
+  );
 }
 
-type ScopeTab = 'uncommitted' | 'branch_base' | 'commits' | 'refs';
-
-function activeScopeTab(scope: DiffScope): ScopeTab {
-  switch (scope.kind) {
-    case 'uncommitted':
-      return 'uncommitted';
-    case 'branch_base':
-      return 'branch_base';
-    case 'commit':
-    case 'range':
-      return 'commits';
-    case 'refs':
-      return 'refs';
-  }
-}
-
-const INPUT_STYLE: React.CSSProperties = {
-  padding: '2px 6px',
-  height: 22,
-  borderRadius: 5,
-  border: '1px solid var(--border-strong)',
-  background: 'var(--bg-app)',
-  color: 'var(--text-primary)',
-  fontSize: 11,
-  fontFamily: 'var(--font-mono)',
-};
-
-const SEGMENT_GROUP_STYLE: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  padding: 2,
-  borderRadius: 6,
-  background: 'var(--bg-surface-elevated)',
-  border: '1px solid var(--border-subtle)',
-  gap: 1,
-};
-
-function segmentBtnStyle(active: boolean): React.CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 4,
-    padding: '2px 7px',
-    height: 22,
-    borderRadius: 4,
-    border: 'none',
-    background: active ? 'var(--accent-hover)' : 'transparent',
-    color: active ? '#ffffff' : 'var(--text-secondary)',
-    fontSize: 11,
-    fontWeight: active ? 600 : 500,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  };
-}
-
-function toolBtnStyle(active = false): React.CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 3,
-    padding: '2px 6px',
-    height: 24,
-    borderRadius: 5,
-    border: `1px solid ${active ? 'transparent' : 'var(--border-subtle)'}`,
-    background: active ? 'var(--bg-selected)' : 'var(--bg-surface)',
-    color: active ? 'var(--accent)' : 'var(--text-primary)',
-    fontSize: 11,
-    fontWeight: active ? 600 : 500,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-  };
-}
-
-export function ScopeBar({
-  mode,
-  worktree,
-  scope,
-  layout,
-  viewMode,
-  collapseUnchanged,
-  showWhitespace,
-  wordWrap,
-  fileTreeCollapsed,
-  activeFile,
-  activeFileIndex,
-  totalFiles,
-  viewedCount,
-  totalInsertions,
-  totalDeletions,
-  activeHunkIndex,
-  totalHunks,
-  isEditing,
-  isLoading,
-  availableBranches = [],
-  onModeChange,
-  onScopeChange,
-  onLayoutChange,
-  onViewModeChange,
-  onToggleCollapseUnchanged,
-  onToggleShowWhitespace,
-  onToggleWordWrap,
-  onToggleFileTree,
-  onPrevHunk,
-  onNextHunk,
-  onPrevFile,
-  onNextFile,
-  onToggleEdit,
-  onRequestRefresh,
-}: ScopeBarProps) {
-  const currentTab = activeScopeTab(scope);
-  const [baseRefInput, setBaseRefInput] = useState(
-    scope.kind === 'branch_base' ? scope.baseRef : 'main'
-  );
-  const [commitMode, setCommitMode] = useState<'single' | 'range'>(
-    scope.kind === 'range' ? 'range' : 'single'
-  );
-  const [commitShaInput, setCommitShaInput] = useState(
-    scope.kind === 'commit' ? scope.sha : worktree?.headShortSha || 'HEAD'
-  );
-  const [rangeFromInput, setRangeFromInput] = useState(
-    scope.kind === 'range' ? scope.fromSha : 'HEAD~1'
-  );
-  const [rangeToInput, setRangeToInput] = useState(
-    scope.kind === 'range' ? scope.toSha : 'HEAD'
-  );
-  const [refAInput, setRefAInput] = useState(
-    scope.kind === 'refs' ? scope.refA : 'main'
-  );
-  const [refBInput, setRefBInput] = useState(
-    scope.kind === 'refs' ? scope.refB : 'HEAD'
-  );
+function ScopeDropdown({ scope, worktree, onScopeChange, onModeChange }: WorkbenchTopbarProps) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [branches, setBranches] = useState<string[]>([]);
+  const [base, setBase] = useState(scope.kind === 'branch_base' ? scope.baseRef : 'main');
+  const [commits, setCommits] = useState(scope.kind === 'commit' ? scope.sha :
+    scope.kind === 'range' ? `${scope.fromSha}..${scope.toSha}` : worktree?.headShortSha || 'HEAD');
+  const [a, setA] = useState(scope.kind === 'refs' ? scope.refA : 'main');
+  const [b, setB] = useState(scope.kind === 'refs' ? scope.refB : 'HEAD');
+  const path = worktree?.path;
 
   useEffect(() => {
-    if (scope.kind === 'branch_base') {
-      setBaseRefInput(scope.baseRef);
-    } else if (scope.kind === 'commit') {
-      setCommitMode('single');
-      setCommitShaInput(scope.sha);
-    } else if (scope.kind === 'range') {
-      setCommitMode('range');
-      setRangeFromInput(scope.fromSha);
-      setRangeToInput(scope.toSha);
-    } else if (scope.kind === 'refs') {
-      setRefAInput(scope.refA);
-      setRefBInput(scope.refB);
+    if (!anchor || !path || scope.kind !== 'branch_base') return;
+    let current = true;
+    void invoke<BranchInfo[]>('list_branches', { worktreePath: path }).then((list) => {
+      if (current) setBranches((list ?? []).map((branch) => branch.name));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [path, anchor, scope.kind]);
+
+  useEffect(() => {
+    switch (scope.kind) {
+      case 'branch_base': setBase(scope.baseRef); break;
+      case 'commit': setCommits(scope.sha); break;
+      case 'range': setCommits(`${scope.fromSha}..${scope.toSha}`); break;
+      case 'refs': setA(scope.refA); setB(scope.refB); break;
     }
   }, [scope]);
 
-  const branchSuggestions = Array.from(
-    new Set([...availableBranches, 'main', 'master', 'develop', 'origin/main'])
+  const choices: [string, string, DiffScope][] = [
+    ['uncommitted', zhCN.uncommitted, { kind: 'uncommitted' }],
+    ['branch-base', '当前分支 vs Base', { kind: 'branch_base', baseRef: base.trim() || 'main' }],
+    ['commits', '指定提交 / 区间', { kind: 'commit', sha: worktree?.headShortSha || 'HEAD' }],
+    ['refs', '任意两 Ref 对比', { kind: 'refs', refA: a.trim() || 'main', refB: b.trim() || 'HEAD' }],
+  ];
+  const label = scope.kind === 'branch_base' ? `vs ${scope.baseRef}`
+    : scope.kind === 'refs' ? `${scope.refA} ↔ ${scope.refB}`
+    : scope.kind === 'commit' ? `Commit ${scope.sha.slice(0, 8)}`
+    : scope.kind === 'range' ? `${scope.fromSha.slice(0, 7)}..${scope.toSha.slice(0, 7)}`
+    : zhCN.uncommitted;
+  const apply = (next: DiffScope) => {
+    onScopeChange(next);
+    setAnchor(null);
+  };
+  const [from, to, extra] = commits.split('..').map((value) => value.trim());
+  const validCommits = !!from && to !== '' && extra === undefined;
+  return (
+    <>
+      <button className="wb-button" data-testid="scope-dropdown" aria-expanded={!!anchor} title={label}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+        <span className="wb-truncate">{label}</span><ChevronDown size={13} />
+      </button>
+      {anchor && <Popover label="对比范围" anchor={anchor} onClose={() => setAnchor(null)}>
+        {choices.map(([id, title, value]) => {
+          const current = value.kind === scope.kind || (scope.kind === 'range' && id === 'commits');
+          return <button key={id} data-testid={`scope-btn-${id}`} aria-pressed={current}
+            onClick={() => value.kind === 'uncommitted' ? apply(value) : !current && onScopeChange(value)}>
+            <Check size={14} opacity={current ? 1 : 0} />{title}
+          </button>;
+        })}
+        {scope.kind === 'branch_base' && <form data-testid="scope-branch-base-form"
+          onSubmit={(e) => { e.preventDefault(); if (base.trim()) apply({ kind: 'branch_base', baseRef: base.trim() }); }}>
+          <input list="wb-branches" data-testid="input-base-ref" aria-label="Base 分支" value={base}
+            onChange={(e) => setBase(e.target.value)} />
+          <datalist id="wb-branches">{branches.map((name) => <option key={name} value={name} />)}</datalist>
+          <button className="btn" disabled={!base.trim()}>对比</button>
+        </form>}
+        {(scope.kind === 'commit' || scope.kind === 'range') && <form data-testid="scope-commits-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (validCommits) apply(to ? { kind: 'range', fromSha: from, toSha: to } : { kind: 'commit', sha: from });
+          }}>
+          <input placeholder="SHA 或 A..B" aria-label="提交或区间" data-testid="input-commit-sha"
+            value={commits} onChange={(e) => setCommits(e.target.value)} />
+          <button className="btn" disabled={!validCommits}>查看</button>
+        </form>}
+        {scope.kind === 'refs' && <form data-testid="scope-refs-form" onSubmit={(e) => {
+          e.preventDefault();
+          if (a.trim() && b.trim()) apply({ kind: 'refs', refA: a.trim(), refB: b.trim() });
+        }}>
+          <input data-testid="input-ref-a" aria-label="起始 Ref" value={a} onChange={(e) => setA(e.target.value)} />
+          <input data-testid="input-ref-b" aria-label="目标 Ref" value={b} onChange={(e) => setB(e.target.value)} />
+          <button className="btn" disabled={!a.trim() || !b.trim()}>对比</button>
+        </form>}
+        <hr />
+        <button data-testid="mode-tab-files" onClick={() => { setAnchor(null); onModeChange('files'); }}>
+          <FolderOpen size={14} />浏览仓库全部文件 <kbd>⌘P</kbd>
+        </button>
+      </Popover>}
+    </>
   );
+}
 
-  const handleSelectScopeTab = (tab: ScopeTab) => {
-    if (tab === 'uncommitted') {
-      onScopeChange({ kind: 'uncommitted' });
-    } else if (tab === 'branch_base') {
-      onScopeChange({ kind: 'branch_base', baseRef: baseRefInput.trim() || 'main' });
-    } else if (tab === 'commits') {
-      if (commitMode === 'range') {
-        onScopeChange({
-          kind: 'range',
-          fromSha: rangeFromInput.trim() || 'HEAD~1',
-          toSha: rangeToInput.trim() || 'HEAD',
-        });
-      } else {
-        onScopeChange({
-          kind: 'commit',
-          sha: commitShaInput.trim() || worktree?.headShortSha || 'HEAD',
-        });
-      }
-    } else if (tab === 'refs') {
-      onScopeChange({
-        kind: 'refs',
-        refA: refAInput.trim() || 'main',
-        refB: refBInput.trim() || 'HEAD',
-      });
-    }
+function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; onRequestRefresh: () => void}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [stashOpen, setStashOpen] = useState(false);
+  const [stashCount, setStashCount] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const { path: worktreePath, ahead, behind, repoName } = worktree;
+  const branch = worktree.branch || worktree.headShortSha || 'HEAD';
+  const blocked = worktree.conflictState.conflictedFiles.length > 0;
+  const primary = ahead > 0 ? 'git_push' : behind > 0 ? 'git_pull' : 'git_fetch';
+  const title = ahead > 0 ? `↑ Push ${ahead}` : behind > 0 ? `↓ Pull ${behind}` : 'Fetch';
+  const close = () => { setAnchor(null); setStashOpen(false); };
+  const mutated = () => refreshAfterMutation(worktree, onRequestRefresh);
+  useEffect(() => {
+    if (!anchor || stashOpen) return;
+    let current = true;
+    void invoke<StashEntry[]>('list_stashes', { worktreePath }).then((list) => {
+      if (current) setStashCount(list?.length || 0);
+    }).catch(() => { if (current) setStashCount(0); });
+    return () => { current = false; };
+  }, [anchor, stashOpen, worktreePath]);
+
+  const sync = async (command: 'git_fetch' | 'git_push' | 'git_pull') => {
+    if (busy || blocked) return;
+    close();
+    setBusy(true);
+    try {
+      await invoke(command, command === 'git_push' ? { worktreePath, forceWithLease: false } : { worktreePath });
+      mutated();
+      showNotice(command === 'git_push' ? `已 Push 到远端 · ${branch}`
+        : command === 'git_pull' ? `已 Pull · ${branch}` : `已 Fetch · ${repoName}`);
+    } catch (err) {
+      const error = normalizeAppError(err);
+      if (error.code === 'MERGE_CONFLICT') mutated();
+      else reportError(error, () => sync(command));
+    } finally { setBusy(false); }
   };
-
-  const applyBranchBase = () => {
-    const trimmed = baseRefInput.trim();
-    if (trimmed) {
-      onScopeChange({ kind: 'branch_base', baseRef: trimmed });
-    }
+  const forcePush = () => {
+    close();
+    requestConfirm({
+      kind: 'force_push_lease', worktreePath, repoName, branch,
+      remoteBranch: `origin/${branch}`, ahead, behind,
+    }, async () => {
+      await invoke('git_push', { worktreePath, forceWithLease: true });
+      mutated();
+      showNotice(`已安全强推 · ${branch}`);
+    });
   };
-
-  const applyCommits = () => {
-    if (commitMode === 'range') {
-      const fromSha = rangeFromInput.trim();
-      const toSha = rangeToInput.trim();
-      if (fromSha && toSha) {
-        onScopeChange({ kind: 'range', fromSha, toSha });
-      }
-      return;
-    }
-    const raw = commitShaInput.trim();
-    if (!raw) return;
-    if (raw.includes('..')) {
-      const [fromSha, toSha] = raw.split('..').map((s) => s.trim());
-      if (fromSha && toSha) {
-        setCommitMode('range');
-        setRangeFromInput(fromSha);
-        setRangeToInput(toSha);
-        onScopeChange({ kind: 'range', fromSha, toSha });
-        return;
-      }
-    }
-    onScopeChange({ kind: 'commit', sha: raw });
-  };
-
-  const applyRefs = () => {
-    const a = refAInput.trim();
-    const b = refBInput.trim();
-    if (a && b) {
-      onScopeChange({ kind: 'refs', refA: a, refB: b });
-    }
-  };
-
-  const canEditActive = Boolean(activeFile?.editable);
-  const editDisabledReason = activeFile
-    ? activeFile.readOnlyReason ?? 'File is read-only'
-    : 'Select an editable working-tree file';
 
   return (
-    <div
-      data-testid="diff-scope-bar"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 5,
-        padding: '6px 10px',
-        background: 'var(--bg-surface)',
-        borderBottom: '1px solid var(--border-subtle)',
-        flexShrink: 0,
-      }}
-    >
-      {/* Row 1: Workbench Mode Switcher + 4-Scope Selector + Inline Ref Inputs + Summary Stats */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-          {/* Mode Switcher: Diff / Graph / Files */}
-          <div role="tablist" aria-label="Workbench mode" style={SEGMENT_GROUP_STYLE}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'diff' || mode === 'all_dirty'}
-              data-testid="mode-tab-diff"
-              style={segmentBtnStyle(mode === 'diff' || mode === 'all_dirty')}
-              onClick={() => onModeChange(mode === 'all_dirty' ? 'all_dirty' : 'diff')}
-            >
-              <Layers size={12} />
-              Diff
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'graph'}
-              data-testid="mode-tab-graph"
-              disabled={!worktree}
-              title={!worktree ? 'Select a worktree to open Commit Graph' : 'Commit Graph'}
-              style={{
-                ...segmentBtnStyle(mode === 'graph'),
-                opacity: !worktree ? 0.45 : 1,
-                cursor: !worktree ? 'not-allowed' : 'pointer',
-              }}
-              onClick={() => onModeChange('graph')}
-            >
-              <GitGraph size={12} />
-              Graph
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === 'files'}
-              data-testid="mode-tab-files"
-              disabled={!worktree}
-              title={!worktree ? 'Select a worktree to browse repository files' : 'Repository Files'}
-              style={{
-                ...segmentBtnStyle(mode === 'files'),
-                opacity: !worktree ? 0.45 : 1,
-                cursor: !worktree ? 'not-allowed' : 'pointer',
-              }}
-              onClick={() => onModeChange('files')}
-            >
-              <FolderTree size={12} />
-              Files
-            </button>
-          </div>
-
-          {/* 4-Scope Selector (Single Worktree) or All-Dirty Badge */}
-          {mode === 'all_dirty' ? (
-            <span
-              className="badge mono"
-              data-testid="scope-all-dirty-badge"
-              style={{
-                padding: '2px 8px',
-                background: 'var(--bg-selected)',
-                color: 'var(--accent)',
-                borderColor: 'transparent',
-                fontWeight: 600,
-              }}
-            >
-              All Dirty Overview · uncommitted
-            </span>
-          ) : (
-            <div role="group" aria-label="Diff scope" style={SEGMENT_GROUP_STYLE}>
-              <button
-                type="button"
-                data-testid="scope-btn-uncommitted"
-                aria-pressed={currentTab === 'uncommitted'}
-                style={segmentBtnStyle(currentTab === 'uncommitted')}
-                onClick={() => handleSelectScopeTab('uncommitted')}
-              >
-                Uncommitted
-              </button>
-              <button
-                type="button"
-                data-testid="scope-btn-branch-base"
-                aria-pressed={currentTab === 'branch_base'}
-                style={segmentBtnStyle(currentTab === 'branch_base')}
-                onClick={() => handleSelectScopeTab('branch_base')}
-              >
-                <GitBranch size={11} />
-                Branch vs Base
-              </button>
-              <button
-                type="button"
-                data-testid="scope-btn-commits"
-                aria-pressed={currentTab === 'commits'}
-                style={segmentBtnStyle(currentTab === 'commits')}
-                onClick={() => handleSelectScopeTab('commits')}
-              >
-                <GitCommitHorizontal size={11} />
-                Commits
-              </button>
-              <button
-                type="button"
-                data-testid="scope-btn-refs"
-                aria-pressed={currentTab === 'refs'}
-                style={segmentBtnStyle(currentTab === 'refs')}
-                onClick={() => handleSelectScopeTab('refs')}
-              >
-                <ArrowLeftRight size={11} />
-                Compare Refs
-              </button>
-            </div>
-          )}
-
-          {/* Contextual Scope Parameter Inputs */}
-          {mode !== 'all_dirty' && currentTab === 'branch_base' && (
-            <form
-              data-testid="scope-branch-base-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyBranchBase();
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Base:</span>
-              <input
-                type="text"
-                list="wa-diff-branch-suggestions"
-                aria-label="Base branch ref"
-                data-testid="input-base-ref"
-                value={baseRefInput}
-                onChange={(e) => setBaseRefInput(e.target.value)}
-                placeholder="main"
-                style={{ ...INPUT_STYLE, width: 88 }}
-              />
-              <datalist id="wa-diff-branch-suggestions">
-                {branchSuggestions.map((b) => (
-                  <option key={b} value={b} />
-                ))}
-              </datalist>
-              <button type="submit" className="btn" style={{ padding: '1px 7px', height: 22, fontSize: 11 }}>
-                Apply
-              </button>
-            </form>
-          )}
-
-          {mode !== 'all_dirty' && currentTab === 'commits' && (
-            <form
-              data-testid="scope-commits-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyCommits();
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <select
-                aria-label="Commit scope mode"
-                data-testid="select-commit-mode"
-                value={commitMode}
-                onChange={(e) => {
-                  const next = e.target.value as 'single' | 'range';
-                  setCommitMode(next);
-                  if (next === 'range') {
-                    onScopeChange({
-                      kind: 'range',
-                      fromSha: rangeFromInput.trim() || 'HEAD~1',
-                      toSha: rangeToInput.trim() || 'HEAD',
-                    });
-                  } else {
-                    onScopeChange({
-                      kind: 'commit',
-                      sha: commitShaInput.trim() || 'HEAD',
-                    });
-                  }
-                }}
-                style={{ ...INPUT_STYLE, fontFamily: 'var(--font-ui)', padding: '1px 4px' }}
-              >
-                <option value="single">Single</option>
-                <option value="range">Range</option>
-              </select>
-              {commitMode === 'single' ? (
-                <input
-                  type="text"
-                  aria-label="Commit SHA"
-                  data-testid="input-commit-sha"
-                  value={commitShaInput}
-                  onChange={(e) => setCommitShaInput(e.target.value)}
-                  placeholder="SHA or a..b"
-                  style={{ ...INPUT_STYLE, width: 100 }}
-                />
-              ) : (
-                <>
-                  <input
-                    type="text"
-                    aria-label="From commit SHA"
-                    data-testid="input-range-from"
-                    value={rangeFromInput}
-                    onChange={(e) => setRangeFromInput(e.target.value)}
-                    placeholder="from"
-                    style={{ ...INPUT_STYLE, width: 72 }}
-                  />
-                  <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>..</span>
-                  <input
-                    type="text"
-                    aria-label="To commit SHA"
-                    data-testid="input-range-to"
-                    value={rangeToInput}
-                    onChange={(e) => setRangeToInput(e.target.value)}
-                    placeholder="to"
-                    style={{ ...INPUT_STYLE, width: 72 }}
-                  />
-                </>
-              )}
-              <button type="submit" className="btn" style={{ padding: '1px 7px', height: 22, fontSize: 11 }}>
-                Apply
-              </button>
-            </form>
-          )}
-
-          {mode !== 'all_dirty' && currentTab === 'refs' && (
-            <form
-              data-testid="scope-refs-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                applyRefs();
-              }}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <input
-                type="text"
-                aria-label="Base ref A"
-                data-testid="input-ref-a"
-                value={refAInput}
-                onChange={(e) => setRefAInput(e.target.value)}
-                placeholder="ref A"
-                style={{ ...INPUT_STYLE, width: 70 }}
-              />
-              <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>..</span>
-              <input
-                type="text"
-                aria-label="Target ref B"
-                data-testid="input-ref-b"
-                value={refBInput}
-                onChange={(e) => setRefBInput(e.target.value)}
-                placeholder="ref B"
-                style={{ ...INPUT_STYLE, width: 70 }}
-              />
-              <button type="submit" className="btn" style={{ padding: '1px 7px', height: 22, fontSize: 11 }}>
-                Go
-              </button>
-            </form>
-          )}
-        </div>
-
-        {/* Summary Counters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-          <span className="badge mono" data-testid="diff-summary-files" style={{ fontSize: 10.5 }}>
-            {totalFiles}f
-          </span>
-          <span className="badge badge-add mono" data-testid="diff-summary-insertions" style={{ fontSize: 10.5 }}>
-            +{totalInsertions}
-          </span>
-          <span className="badge badge-del mono" data-testid="diff-summary-deletions" style={{ fontSize: 10.5 }}>
-            -{totalDeletions}
-          </span>
-          <span
-            className={`badge mono ${totalFiles > 0 && viewedCount === totalFiles ? 'badge-add' : ''}`}
-            data-testid="diff-summary-viewed"
-            style={{ fontSize: 10.5 }}
-          >
-            {viewedCount}/{totalFiles} ✓
-          </span>
-        </div>
-      </div>
-
-      {/* Row 2: Diff Layout, Presentation Toggles, Compact Keyboard Navigation & Active File Actions */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-          {/* File Tree Toggle */}
-          <button
-            type="button"
-            data-testid="toggle-file-tree"
-            title={fileTreeCollapsed ? 'Expand file tree' : 'Collapse file tree'}
-            aria-pressed={!fileTreeCollapsed}
-            style={toolBtnStyle(!fileTreeCollapsed)}
-            onClick={onToggleFileTree}
-          >
-            {fileTreeCollapsed ? <PanelLeftOpen size={12} /> : <PanelLeftClose size={12} />}
-            Tree
+    <div className="wb-sync" data-anchor="sync">
+      <button className="wb-button" data-testid="sync-primary" disabled={busy || blocked}
+        title={blocked ? '请先解决文件冲突' : title} onClick={() => void sync(primary)}>
+        {busy ? '同步中…' : title}
+      </button>
+      <button className="wb-button" data-testid="sync-dropdown" aria-label="同步与外部工具"
+        aria-expanded={!!anchor} onClick={(e) => anchor ? close() : setAnchor(e.currentTarget)}>
+        <ChevronDown size={13} />
+      </button>
+      {anchor && <Popover anchor={anchor} align="end" onClose={close} panel={stashOpen}
+        label={stashOpen ? 'Stash 暂存管理' : '同步与外部工具'}>
+        {stashOpen ? <StashPanel worktree={worktree} onMutated={mutated} onError={reportError}
+          onNotice={showNotice} onClose={close} onRequestDropConfirm={(entry, action) => requestConfirm({
+            kind: 'stash_drop', worktreePath, repoName, index: entry.index, refName: entry.refName, message: entry.message,
+          }, action)} /> : <>
+          {([['git_fetch', 'Fetch', RefreshCw], ['git_pull', 'Pull', ArrowDown], ['git_push', 'Push', ArrowUp]] as const)
+            .map(([command, name, Icon]) => <button key={command} data-testid={`git-op-${name.toLowerCase()}`}
+              disabled={busy || blocked} onClick={() => void sync(command)}><Icon size={14} />{name}</button>)}
+          <hr />
+          <button data-testid="git-op-stashes-btn" onClick={() => setStashOpen(true)}>
+            <Archive size={14} />Stash 暂存管理…{stashCount > 0 && <span className="badge">{stashCount}</span>}
           </button>
-
-          {/* Split / Unified */}
-          <div role="group" aria-label="Diff layout" style={SEGMENT_GROUP_STYLE}>
-            <button
-              type="button"
-              data-testid="layout-btn-split"
-              aria-pressed={layout === 'split'}
-              style={segmentBtnStyle(layout === 'split')}
-              onClick={() => onLayoutChange('split')}
-            >
-              <Columns2 size={11} />
-              Split
+          {([['editor', zhCN.externalEditor, ExternalLink], ['terminal', zhCN.terminal, Terminal],
+            ['finder', zhCN.finder, FolderOpen]] as const).map(([kind, name, Icon]) => (
+            <button key={kind} data-testid={`sync-open-${kind}`} onClick={() => { close(); void openExternal(worktreePath, kind); }}>
+              <Icon size={14} />{name}
             </button>
-            <button
-              type="button"
-              data-testid="layout-btn-unified"
-              aria-pressed={layout === 'unified'}
-              style={segmentBtnStyle(layout === 'unified')}
-              onClick={() => onLayoutChange('unified')}
-            >
-              <Rows2 size={11} />
-              Unified
-            </button>
-          </div>
-
-          {/* Continuous / Single */}
-          <div role="group" aria-label="File stream mode" style={SEGMENT_GROUP_STYLE}>
-            <button
-              type="button"
-              data-testid="viewmode-btn-continuous"
-              aria-pressed={viewMode === 'continuous'}
-              style={segmentBtnStyle(viewMode === 'continuous')}
-              onClick={() => onViewModeChange('continuous')}
-            >
-              <ScrollText size={11} />
-              Continuous
-            </button>
-            <button
-              type="button"
-              data-testid="viewmode-btn-single"
-              aria-pressed={viewMode === 'single'}
-              style={segmentBtnStyle(viewMode === 'single')}
-              onClick={() => onViewModeChange('single')}
-            >
-              <FileCode2 size={11} />
-              Single
-            </button>
-          </div>
-
-          {/* Collapse Unchanged / Whitespace / Wrap */}
-          <button
-            type="button"
-            data-testid="toggle-collapse-unchanged"
-            aria-pressed={collapseUnchanged}
-            title="Collapse unchanged context regions"
-            style={toolBtnStyle(collapseUnchanged)}
-            onClick={onToggleCollapseUnchanged}
-          >
-            <ChevronsDownUp size={11} />
-            Collapse
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-whitespace"
-            aria-label="Whitespace"
-            aria-pressed={showWhitespace}
-            title="Toggle whitespace visibility"
-            style={toolBtnStyle(showWhitespace)}
-            onClick={onToggleShowWhitespace}
-          >
-            <Space size={11} />
-            WS
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-word-wrap"
-            aria-pressed={wordWrap}
-            title="Toggle line wrapping (enabled by default for low memory)"
-            style={toolBtnStyle(wordWrap)}
-            onClick={onToggleWordWrap}
-          >
-            <WrapText size={11} />
-            Wrap
-          </button>
-        </div>
-
-        {/* Compact Navigation + Edit + Refresh (fits single row cleanly at 1280px) */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
-          {/* Prev/Next File (`k` / `j`) */}
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: '1px 4px',
-              borderRadius: 6,
-              background: 'var(--bg-surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              data-testid="nav-prev-file"
-              aria-label="Previous File (k)"
-              disabled={totalFiles === 0}
-              title="Previous File (k)"
-              style={{
-                ...toolBtnStyle(false),
-                height: 20,
-                padding: '0 4px',
-                border: 'none',
-                background: 'transparent',
-                opacity: totalFiles === 0 ? 0.4 : 1,
-                cursor: totalFiles === 0 ? 'not-allowed' : 'pointer',
-              }}
-              onClick={onPrevFile}
-            >
-              <ChevronUp size={12} />
-            </button>
-            <span
-              className="mono"
-              data-testid="nav-file-position"
-              title="Active file (k / j)"
-              style={{ fontSize: 10.5, color: 'var(--text-secondary)', padding: '0 2px', whiteSpace: 'nowrap' }}
-            >
-              {totalFiles > 0 && activeFileIndex >= 0 ? `${activeFileIndex + 1}/${totalFiles}` : '0/0'}
-            </span>
-            <button
-              type="button"
-              data-testid="nav-next-file"
-              aria-label="Next File (j)"
-              disabled={totalFiles === 0}
-              title="Next File (j)"
-              style={{
-                ...toolBtnStyle(false),
-                height: 20,
-                padding: '0 4px',
-                border: 'none',
-                background: 'transparent',
-                opacity: totalFiles === 0 ? 0.4 : 1,
-                cursor: totalFiles === 0 ? 'not-allowed' : 'pointer',
-              }}
-              onClick={onNextFile}
-            >
-              <ChevronDown size={12} />
-            </button>
-          </div>
-
-          {/* Prev/Next Hunk (`Shift+F7` / `F7`) */}
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 2,
-              padding: '1px 4px',
-              borderRadius: 6,
-              background: 'var(--bg-surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <button
-              type="button"
-              data-testid="nav-prev-hunk"
-              aria-label="Previous Hunk (Shift+F7)"
-              disabled={totalFiles === 0}
-              title="Previous Hunk (Shift+F7)"
-              style={{
-                ...toolBtnStyle(false),
-                height: 20,
-                padding: '0 4px',
-                border: 'none',
-                background: 'transparent',
-                opacity: totalFiles === 0 ? 0.4 : 1,
-                cursor: totalFiles === 0 ? 'not-allowed' : 'pointer',
-              }}
-              onClick={onPrevHunk}
-            >
-              <ChevronUp size={12} />
-            </button>
-            <span
-              className="mono"
-              data-testid="nav-hunk-position"
-              title="Active hunk (Shift+F7 / F7)"
-              style={{ fontSize: 10.5, color: 'var(--text-secondary)', padding: '0 2px', whiteSpace: 'nowrap' }}
-            >
-              {totalHunks > 0 ? `H${Math.min(activeHunkIndex + 1, totalHunks)}/${totalHunks}` : 'H0/0'}
-            </span>
-            <button
-              type="button"
-              data-testid="nav-next-hunk"
-              aria-label="Next Hunk (F7)"
-              disabled={totalFiles === 0}
-              title="Next Hunk (F7)"
-              style={{
-                ...toolBtnStyle(false),
-                height: 20,
-                padding: '0 4px',
-                border: 'none',
-                background: 'transparent',
-                opacity: totalFiles === 0 ? 0.4 : 1,
-                cursor: totalFiles === 0 ? 'not-allowed' : 'pointer',
-              }}
-              onClick={onNextHunk}
-            >
-              <ChevronDown size={12} />
-            </button>
-          </div>
-
-          {/* Inline Edit Trigger */}
-          <button
-            type="button"
-            data-testid="scope-edit-btn"
-            disabled={!canEditActive}
-            title={canEditActive ? 'Edit active file inline' : editDisabledReason}
-            aria-pressed={isEditing}
-            style={{
-              ...toolBtnStyle(isEditing),
-              opacity: !canEditActive ? 0.45 : 1,
-              cursor: !canEditActive ? 'not-allowed' : 'pointer',
-            }}
-            onClick={onToggleEdit}
-          >
-            <Pencil size={11} />
-            {isEditing ? 'Editing' : 'Edit'}
-          </button>
-
-          {/* Refresh */}
-          <button
-            type="button"
-            data-testid="scope-refresh-btn"
-            title="Refresh diffs"
-            aria-label="Refresh diffs"
-            disabled={isLoading}
-            style={toolBtnStyle(false)}
-            onClick={onRequestRefresh}
-          >
-            <RefreshCw size={11} />
-          </button>
-        </div>
-      </div>
+          ))}
+          <hr />
+          <button data-testid="git-op-force-push-lease" className="wb-caution" disabled={busy || blocked}
+            onClick={forcePush}><ShieldAlert size={14} />安全强推 (--force-with-lease)…</button>
+        </>}
+      </Popover>}
     </div>
+  );
+}
+
+export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
+  const { mode, worktree, onModeChange, onRequestRefresh, onSelectWorktree, onToggleNotes, notesOpen, openNoteCount } = props;
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const repo = useRadarStore((s) => worktree ? s.reposById[worktree.repoId] : undefined);
+  const byId = useRadarStore((s) => s.byWorktreeId);
+  useEffect(() => { setAnchor(null); }, [worktree?.path, mode]);
+  if (!worktree) return null;
+  const identity = `${worktree.repoName} / ${worktree.branch || worktree.headShortSha || 'HEAD'}`;
+
+  return (
+    <header data-testid="workbench-topbar" className="wb-topbar">
+      <div data-anchor="branch" className="wb-identity">
+        <button className="wb-button" data-testid="git-op-branches-btn" title={identity} aria-expanded={!!anchor}
+          onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
+          <GitBranch size={15} /><span className="wb-truncate">{identity}</span><ChevronDown size={13} />
+        </button>
+        {anchor && <Popover anchor={anchor} panel label="Branch 与 Worktree" onClose={() => setAnchor(null)}>
+          <BranchWorktreeControls worktree={worktree} onError={reportError} onNotice={showNotice}
+            siblingWorktrees={repo?.worktreeIds.map((id) => byId[id]).filter(Boolean) ?? [worktree]}
+            onMutated={() => refreshAfterMutation(worktree, onRequestRefresh)}
+            onRequestConfirm={requestConfirm} onClose={() => setAnchor(null)}
+            onOpenPath={(path) => void openExternal(path, 'finder')}
+            onSelectWorktree={(id) => { setAnchor(null); onSelectWorktree(id); }} />
+        </Popover>}
+      </div>
+      <div data-anchor="mode" className="wb-segment">
+        <button data-testid="mode-tab-diff" aria-pressed={mode === 'diff'} onClick={() => onModeChange('diff')}>改动</button>
+        <button data-testid="mode-tab-graph" aria-pressed={mode === 'graph'} onClick={() => onModeChange('graph')}>提交图</button>
+      </div>
+      {mode !== 'graph' && <div data-anchor="scope" className="wb-scope">
+        {mode === 'files' ? <button className="wb-button" aria-pressed="true" data-testid="files-exit"
+          onClick={() => onModeChange('diff')}>仓库文件 · 返回改动</button>
+          : <ScopeDropdown key={worktree.path} {...props} />}
+      </div>}
+      <div data-anchor="review" className="wb-utilities">
+        {mode === 'diff' && <ViewOptions />}
+        <button className="wb-button" data-testid="toggle-notes" title="审阅批注 (⌘⇧N)"
+          aria-pressed={!!notesOpen} onClick={onToggleNotes}>
+          <MessageSquare size={14} />批注 ({openNoteCount})
+        </button>
+      </div>
+      <SyncButton key={worktree.path} worktree={worktree} onRequestRefresh={onRequestRefresh} />
+    </header>
   );
 }

@@ -390,6 +390,7 @@ export interface CommitStoreState {
   draftsByWorktree: Record<string, CommitDraft>;
   errorsByWorktree: Record<string, AppError | null>;
   lastError: AppError | null;
+  retryByWorktree: Record<string, (() => Promise<void>) | undefined>;
   lastCommitByWorktree: Record<string, CommitSuccessRecord | null>;
 
   getDraft: (worktreePath: string) => CommitDraft;
@@ -397,7 +398,7 @@ export interface CommitStoreState {
   setDescription: (worktreePath: string, description: string) => void;
   setAmend: (worktreePath: string, amend: boolean) => void;
   clearDraft: (worktreePath: string) => void;
-  setLastError: (error: AppError | null, worktreePath?: string) => void;
+  setLastError: (error: AppError | null, worktreePath?: string, retry?: () => Promise<void>) => void;
   clearError: (worktreePath?: string) => void;
   recordCommitSuccess: (worktreePath: string, sha: string, summary: string) => void;
   reset: () => void;
@@ -406,6 +407,7 @@ export interface CommitStoreState {
 export const useCommitStore = create<CommitStoreState>((set, get) => ({
   draftsByWorktree: loadPersistedDrafts(),
   errorsByWorktree: {},
+  retryByWorktree: {},
   lastError: null,
   lastCommitByWorktree: {},
 
@@ -453,9 +455,12 @@ export const useCommitStore = create<CommitStoreState>((set, get) => ({
       return { draftsByWorktree: nextDrafts };
     }),
 
-  setLastError: (error, worktreePath) =>
+  setLastError: (error, worktreePath, retry) =>
     set((state) => ({
       lastError: error,
+      retryByWorktree: worktreePath
+        ? { ...state.retryByWorktree, [worktreePath]: error?.code === 'INDEX_LOCKED' ? retry : undefined }
+        : state.retryByWorktree,
       errorsByWorktree: worktreePath
         ? { ...state.errorsByWorktree, [worktreePath]: error }
         : state.errorsByWorktree,
@@ -464,7 +469,7 @@ export const useCommitStore = create<CommitStoreState>((set, get) => ({
   clearError: (worktreePath) =>
     set((state) => {
       if (!worktreePath) {
-        return { lastError: null, errorsByWorktree: {} };
+        return { lastError: null, errorsByWorktree: {}, retryByWorktree: {} };
       }
       const nextErrors = { ...state.errorsByWorktree };
       delete nextErrors[worktreePath];
@@ -474,6 +479,7 @@ export const useCommitStore = create<CommitStoreState>((set, get) => ({
             ? null
             : state.lastError,
         errorsByWorktree: nextErrors,
+        retryByWorktree: { ...state.retryByWorktree, [worktreePath]: undefined },
       };
     }),
 
@@ -489,6 +495,7 @@ export const useCommitStore = create<CommitStoreState>((set, get) => ({
       return {
         draftsByWorktree: nextDrafts,
         errorsByWorktree: nextErrors,
+        retryByWorktree: { ...state.retryByWorktree, [worktreePath]: undefined },
         lastError: null,
         lastCommitByWorktree: {
           ...state.lastCommitByWorktree,
@@ -512,6 +519,7 @@ export const useCommitStore = create<CommitStoreState>((set, get) => ({
     set({
       draftsByWorktree: {},
       errorsByWorktree: {},
+      retryByWorktree: {},
       lastError: null,
       lastCommitByWorktree: {},
     });

@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  FileCode2,
+  Ellipsis,
+  Trash2,
   Folder,
   FolderOpen,
   GitBranch,
@@ -12,10 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import type { DiffChangeStatus, DiffFileEntry, DiffFileKind } from '../../types/ipc';
+import { invoke } from '@tauri-apps/api/core';
+import { normalizeAppError, useCommitStore } from '../commit-drawer/commitStore';
+import { requestGitOp } from '../git-ops/gitActions';
+import { FileMenu, type FileActions } from './FileActions';
+import { Popover } from './Popover';
 import { makeFileKey } from './diffStore';
 
 export interface DiffFileTreeProps {
   files: DiffFileEntry[];
+  actions?: FileActions;
+  stage?: boolean;
+  untrackedDirs?: string[];
+  children?: ReactNode;
   activeFileKey: string | null;
   searchQuery: string;
   collapsedDirs: Record<string, boolean>;
@@ -50,23 +60,23 @@ const STATUS_BADGE: Record<
   DiffChangeStatus,
   { letter: string; label: string; color: string; bg: string }
 > = {
-  added: { letter: 'A', label: 'Added', color: 'var(--add-fg)', bg: 'var(--add-bg)' },
-  modified: { letter: 'M', label: 'Modified', color: 'var(--accent)', bg: 'var(--bg-selected)' },
-  deleted: { letter: 'D', label: 'Deleted', color: 'var(--del-fg)', bg: 'var(--del-bg)' },
-  renamed: { letter: 'R', label: 'Renamed', color: 'var(--warn-fg)', bg: 'var(--warn-bg)' },
-  untracked: { letter: '?', label: 'Untracked', color: 'var(--add-fg)', bg: 'var(--add-bg)' },
-  conflicted: { letter: 'U', label: 'Conflicted', color: 'var(--danger-fg)', bg: 'var(--danger-bg)' },
+  added: { letter: 'A', label: '新增', color: 'var(--add-fg)', bg: 'var(--add-bg)' },
+  modified: { letter: 'M', label: '修改', color: 'var(--accent)', bg: 'var(--bg-selected)' },
+  deleted: { letter: 'D', label: '删除', color: 'var(--del-fg)', bg: 'var(--del-bg)' },
+  renamed: { letter: 'R', label: '重命名', color: 'var(--warn-fg)', bg: 'var(--warn-bg)' },
+  untracked: { letter: '?', label: '未跟踪', color: 'var(--add-fg)', bg: 'var(--add-bg)' },
+  conflicted: { letter: 'U', label: '冲突', color: 'var(--danger-fg)', bg: 'var(--danger-bg)' },
   submodule: { letter: 'S', label: 'Submodule', color: 'var(--warn-fg)', bg: 'var(--warn-bg)' },
 };
 
 const KIND_TAG: Partial<Record<DiffFileKind, string>> = {
-  large: 'LARGE',
-  minified: 'MIN',
-  binary: 'BIN',
-  image: 'IMG',
-  symlink: 'LINK',
+  large: '大文件',
+  minified: '压缩',
+  binary: '二进制',
+  image: '图像',
+  symlink: 'Symlink',
   lfs: 'LFS',
-  submodule: 'SUB',
+  submodule: 'Submodule',
 };
 
 interface MutableDir {
@@ -78,7 +88,8 @@ interface MutableDir {
 
 function buildNestedDirChildren(
   files: DiffFileEntry[],
-  prefixKey: string
+  prefixKey: string,
+  trashable = new Set<string>()
 ): TreeNode[] {
   const root: MutableDir = {
     key: prefixKey,
@@ -128,7 +139,7 @@ function buildNestedDirChildren(
       // Compact single-child directory chains (e.g., `src/features/diff`).
       let compacted = sub;
       let label = sub.name;
-      while (compacted.files.length === 0 && compacted.dirs.size === 1) {
+      while (compacted.files.length === 0 && compacted.dirs.size === 1 && !trashable.has(compacted.key)) {
         const onlyChild = Array.from(compacted.dirs.values())[0];
         label = `${label}/${onlyChild.name}`;
         compacted = onlyChild;
@@ -154,9 +165,9 @@ function buildNestedDirChildren(
   return finalize(root).nodes;
 }
 
-function buildTree(files: DiffFileEntry[], groupByWorktree: boolean): TreeNode[] {
+function buildTree(files: DiffFileEntry[], groupByWorktree: boolean, trashable: Set<string>): TreeNode[] {
   if (!groupByWorktree) {
-    return buildNestedDirChildren(files, '');
+    return buildNestedDirChildren(files, '', trashable);
   }
 
   const groups = new Map<
@@ -190,387 +201,124 @@ function buildTree(files: DiffFileEntry[], groupByWorktree: boolean): TreeNode[]
 }
 
 export function DiffFileTree({
-  files,
-  activeFileKey,
-  searchQuery,
-  collapsedDirs,
-  groupByWorktree,
-  viewedCount,
-  totalFiles,
-  onSearchChange,
-  onSelectFile,
-  onToggleDir,
+  files, activeFileKey, searchQuery, collapsedDirs, groupByWorktree, viewedCount, totalFiles,
+  onSearchChange, onSelectFile, onToggleDir, stage, actions, untrackedDirs, children,
 }: DiffFileTreeProps) {
-  const treeNodes = useMemo(
-    () => buildTree(files, groupByWorktree),
-    [files, groupByWorktree]
-  );
+  const trashable = useMemo(() => new Set(actions?.canDiscard && !groupByWorktree ? untrackedDirs : []),
+    [actions?.canDiscard, untrackedDirs, groupByWorktree]);
+  const treeNodes = useMemo(() => buildTree(files, groupByWorktree, trashable),
+    [files, groupByWorktree, trashable]);
+  const [menu, setMenu] = useState<{key: string; anchor: HTMLElement} | null>(null);
+  const [busy, setBusy] = useState(false);
+  const staged = files.filter((file) => file.staged && file.kind !== 'submodule');
+  const unstaged = files.filter((file) => (file.unstaged || file.status === 'untracked')
+    && file.kind !== 'submodule' && file.status !== 'conflicted');
 
-  const viewedPct = totalFiles > 0 ? Math.round((viewedCount / totalFiles) * 100) : 0;
+  async function toggleStage(targets: DiffFileEntry[], unstage: boolean) {
+    if (busy || !stage || !targets.length) return;
+    const worktreePath = targets[0].worktreePath;
+    const store = useCommitStore.getState();
+    setBusy(true);
+    store.clearError(worktreePath);
+    try {
+      await invoke(unstage ? 'unstage_files' : 'stage_files', {
+        worktreePath, paths: targets.map((file) => file.path),
+      });
+      actions?.onRefresh();
+    } catch (err) {
+      store.setLastError(normalizeAppError(err), worktreePath, () => toggleStage(targets, unstage));
+    } finally { setBusy(false); }
+  }
 
-  const renderNode = (node: TreeNode, depth: number) => {
+  const renderNode = (node: TreeNode, depth: number): ReactNode => {
+    const style = { paddingInlineStart: 6 + Math.min(depth, 5) * 10 };
     if (node.kind === 'dir') {
-      const isCollapsed = Boolean(collapsedDirs[node.key]);
-      return (
-        <div key={node.key} data-dir-key={node.key}>
-          <button
-            type="button"
-            data-testid={`tree-dir-${node.key}`}
-            aria-expanded={!isCollapsed}
-            onClick={() => onToggleDir(node.key)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 5,
-              width: '100%',
-              padding: `4px 8px 4px ${8 + depth * 12}px`,
-              border: 'none',
-              background: node.isWorktreeGroup ? 'var(--bg-surface-elevated)' : 'transparent',
-              borderRadius: node.isWorktreeGroup ? 6 : 4,
-              marginTop: node.isWorktreeGroup ? 4 : 0,
-              cursor: 'pointer',
-              textAlign: 'left',
-              color: 'var(--text-primary)',
-              fontWeight: node.isWorktreeGroup ? 600 : 500,
-              fontSize: 12,
-            }}
-          >
-            <span style={{ color: 'var(--text-muted)', display: 'inline-flex', flexShrink: 0 }}>
-              {isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-            </span>
-            <span style={{ color: 'var(--text-muted)', display: 'inline-flex', flexShrink: 0 }}>
-              {node.isWorktreeGroup ? (
-                <GitBranch size={13} />
-              ) : isCollapsed ? (
-                <Folder size={13} />
-              ) : (
-                <FolderOpen size={13} />
-              )}
-            </span>
-            <span
-              style={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                flex: 1,
-                minWidth: 0,
-              }}
-              title={node.sublabel ? `${node.label} (${node.sublabel})` : node.label}
-            >
-              {node.label}
-              {node.sublabel && (
-                <span
-                  className="mono"
-                  style={{
-                    marginLeft: 5,
-                    fontSize: 10.5,
-                    fontWeight: 400,
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  {node.sublabel}
-                </span>
-              )}
-            </span>
-            <span
-              className="mono"
-              style={{
-                fontSize: 10.5,
-                color: 'var(--text-muted)',
-                flexShrink: 0,
-              }}
-            >
-              {node.fileCount}
-            </span>
+      const collapsed = !!collapsedDirs[node.key];
+      const trash = trashable.has(node.key);
+      return <div key={node.key} data-dir-key={node.key}>
+        <div className="wb-tree-row" style={style} onContextMenu={(e) => {
+          if (trash) { e.preventDefault(); setMenu({ key: node.key, anchor: e.currentTarget }); }
+        }}>
+          <button className="wb-node wb-folder" data-testid={`tree-dir-${node.key}`} aria-expanded={!collapsed}
+            onClick={() => onToggleDir(node.key)} title={node.key}>
+            {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+            {node.isWorktreeGroup ? <GitBranch size={14} /> : collapsed ? <Folder size={14} /> : <FolderOpen size={14} />}
+            <span className="wb-truncate">{node.label} {node.sublabel}</span>
+            <small>{node.fileCount}</small>
           </button>
-          {!isCollapsed && (
-            <div>{node.children.map((child) => renderNode(child, depth + 1))}</div>
-          )}
+          {trash && <button className="wb-button" data-testid={`directory-menu-${node.key}`}
+            aria-label={`目录操作 · ${node.key}`} onClick={(e) => setMenu({ key: node.key, anchor: e.currentTarget })}>
+            <Ellipsis size={14} />
+          </button>}
+          {trash && menu?.key === node.key && files.length > 0 && <Popover label="目录操作"
+            anchor={menu.anchor} onClose={() => setMenu(null)}>
+            <button className="wb-caution" data-testid={`discard-directory-${node.key}`} onClick={() => {
+              setMenu(null);
+              requestGitOp({ type: 'discard_untracked_path', relPath: node.key, isDirectory: true,
+                worktreePath: files[0].worktreePath, repoName: files[0].repoName });
+            }}><Trash2 size={14} />将未跟踪目录移到废纸篓…</button>
+          </Popover>}
         </div>
-      );
+        {!collapsed && node.children.map((child) => renderNode(child, depth + 1))}
+      </div>;
     }
-
     const { file } = node;
-    const isActive = activeFileKey === node.key;
-    const statusInfo = STATUS_BADGE[file.status] ?? STATUS_BADGE.modified;
-    const kindTag = KIND_TAG[file.kind];
-
-    return (
-      <button
-        key={node.key}
-        type="button"
-        data-testid={`tree-file-${file.path}`}
-        data-file-key={node.key}
-        data-active={isActive ? 'true' : 'false'}
-        data-viewed-status={file.viewedStatus}
-        onClick={() => onSelectFile(node.key)}
-        title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          width: '100%',
-          padding: `4px 8px 4px ${12 + depth * 12}px`,
-          border: 'none',
-          borderLeft: isActive ? '2px solid var(--accent)' : '2px solid transparent',
-          borderRadius: 4,
-          background: isActive ? 'var(--bg-selected)' : 'transparent',
-          cursor: 'pointer',
-          textAlign: 'left',
-          color: 'var(--text-primary)',
-          fontSize: 12,
-        }}
-      >
-        {/* Status Letter Badge */}
-        <span
-          className="mono"
-          aria-label={statusInfo.label}
-          title={statusInfo.label}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 16,
-            height: 16,
-            borderRadius: 4,
-            fontSize: 10,
-            fontWeight: 700,
-            color: statusInfo.color,
-            background: statusInfo.bg,
-            flexShrink: 0,
-          }}
-        >
-          {statusInfo.letter}
-        </span>
-
-        {/* File Name */}
-        <span
-          style={{
-            flex: 1,
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontWeight: isActive ? 600 : 400,
-            textDecoration: file.status === 'deleted' ? 'line-through' : 'none',
-            opacity: file.viewedStatus === 'viewed' ? 0.72 : 1,
-          }}
-        >
-          {node.name}
-        </span>
-
-        {/* Special Kind Tag */}
-        {kindTag && (
-          <span
-            className="mono"
-            style={{
-              fontSize: 9.5,
-              padding: '0 4px',
-              borderRadius: 3,
-              background: 'var(--bg-surface-elevated)',
-              border: '1px solid var(--border-subtle)',
-              color: 'var(--text-muted)',
-              flexShrink: 0,
-            }}
-          >
-            {kindTag}
-          </span>
-        )}
-
-        {/* +ins / -del */}
-        {(file.insertions > 0 || file.deletions > 0) && (
-          <span
-            className="mono"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 3,
-              fontSize: 10.5,
-              flexShrink: 0,
-            }}
-          >
-            {file.insertions > 0 && (
-              <span style={{ color: 'var(--add-fg)' }}>+{file.insertions}</span>
-            )}
-            {file.deletions > 0 && (
-              <span style={{ color: 'var(--del-fg)' }}>-{file.deletions}</span>
-            )}
-          </span>
-        )}
-
-        {/* Viewed / Stale Indicator */}
-        {file.viewedStatus === 'viewed' && (
-          <span
-            title="Viewed"
-            aria-label="Viewed"
-            style={{ color: 'var(--add-fg)', display: 'inline-flex', flexShrink: 0 }}
-          >
-            <CheckCircle2 size={13} />
-          </span>
-        )}
-        {file.viewedStatus === 'stale' && (
-          <span
-            title="Needs Re-review (Stale)"
-            aria-label="Stale"
-            style={{ color: 'var(--warn-fg)', display: 'inline-flex', flexShrink: 0 }}
-          >
-            <AlertCircle size={13} />
-          </span>
-        )}
+    const status = STATUS_BADGE[file.status];
+    const partial = file.staged && file.unstaged;
+    const unstage = file.staged && !partial;
+    const verb = unstage ? 'Unstage' : 'Stage';
+    const locked = file.status === 'conflicted' || file.kind === 'submodule';
+    const title = locked ? '请在外部工具中处理' : partial ? '部分已暂存，点击 Stage 剩余改动' : verb;
+    return <div key={node.key} style={style} className="wb-tree-row" data-selected={activeFileKey === node.key}
+      data-testid={`${file.staged ? 'staged' : 'unstaged'}-file-row-${file.path}`}
+      onContextMenu={(e) => {
+        if (actions) { e.preventDefault(); setMenu({ key: node.key, anchor: e.currentTarget }); }
+      }}>
+      {stage && <input type="checkbox" title={title} aria-label={`${verb} ${file.path}`}
+        data-testid={`${unstage ? 'unstage' : 'stage'}-file-${file.path}`}
+        ref={(el) => { if (el) el.indeterminate = partial; }}
+        checked={unstage} disabled={busy || locked} onChange={() => void toggleStage([file], unstage)} />}
+      <button className="wb-node" data-testid={`tree-file-${file.path}`} data-file-key={node.key}
+        data-active={activeFileKey === node.key} data-viewed-status={file.viewedStatus}
+        onClick={() => onSelectFile(node.key)} title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
+        <span className="wb-truncate">{node.name}</span>
+        {KIND_TAG[file.kind] && <small>{KIND_TAG[file.kind]}</small>}
+        {file.viewedStatus === 'viewed' && <CheckCircle2 size={12} aria-label="已审阅" color="var(--add-fg)" />}
+        {file.viewedStatus === 'stale' && <AlertCircle size={12} aria-label="需重审" color="var(--warn-fg)" />}
+        <strong className="mono" style={{ color: status.color }} title={status.label}>{status.letter}</strong>
       </button>
-    );
+      {actions && menu?.key === node.key && <FileMenu file={file} tree actions={actions} anchor={menu.anchor}
+        onClose={() => setMenu(null)} />}
+    </div>;
   };
 
-  return (
-    <aside
-      aria-label="Changed files tree"
-      data-testid="diff-file-tree"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        width: 248,
-        minWidth: 220,
-        maxWidth: 280,
-        height: '100%',
-        minHeight: 0,
-        borderRight: '1px solid var(--border-subtle)',
-        background: 'var(--bg-sidebar)',
-        flexShrink: 0,
-      }}
-    >
-      {/* Search Filter */}
-      <div
-        style={{
-          padding: '8px 8px 6px',
-          borderBottom: '1px solid var(--border-subtle)',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '4px 8px',
-            borderRadius: 6,
-            border: '1px solid var(--border-strong)',
-            background: 'var(--bg-surface)',
-          }}
-        >
-          <Search size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-          <input
-            type="text"
-            aria-label="Filter changed files"
-            data-testid="file-tree-search"
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Filter files..."
-            style={{
-              flex: 1,
-              minWidth: 0,
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              fontSize: 12,
-              color: 'var(--text-primary)',
-            }}
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              aria-label="Clear file filter"
-              onClick={() => onSearchChange('')}
-              style={{
-                border: 'none',
-                background: 'transparent',
-                padding: 0,
-                cursor: 'pointer',
-                color: 'var(--text-muted)',
-                display: 'inline-flex',
-              }}
-            >
-              <X size={13} />
-            </button>
-          )}
-        </div>
+  return <aside className="wb-tree" data-testid="diff-file-tree" aria-label="改动文件">
+    <div className="wb-tree-head">
+      <div className="wb-row">
+        <strong>文件 · {totalFiles}</strong>
+        {stage && <div>
+          <button className="wb-button" data-testid="stage-all-btn" disabled={busy || !unstaged.length}
+            title={searchQuery ? 'Stage 匹配的文件' : 'Stage 全部文件'}
+            onClick={() => void toggleStage(unstaged, false)}>Stage</button>
+          <button className="wb-button" data-testid="unstage-all-btn" disabled={busy || !staged.length}
+            title={searchQuery ? 'Unstage 匹配的文件' : 'Unstage 全部文件'}
+            onClick={() => void toggleStage(staged, true)}>Unstage</button>
+        </div>}
       </div>
-
-      {/* Tree List */}
-      <div
-        role="tree"
-        aria-label="Diff file tree"
-        style={{
-          flex: 1,
-          minHeight: 0,
-          overflowY: 'auto',
-          padding: '6px 4px',
-        }}
-      >
-        {treeNodes.length === 0 ? (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              padding: '24px 12px',
-              color: 'var(--text-muted)',
-              fontSize: 12,
-              textAlign: 'center',
-            }}
-          >
-            <FileCode2 size={18} />
-            <span>{searchQuery ? 'No matching files' : 'No changed files'}</span>
-          </div>
-        ) : (
-          treeNodes.map((node) => renderNode(node, 0))
-        )}
-      </div>
-
-      {/* Review Progress Footer */}
-      <div
-        data-testid="file-tree-progress"
-        style={{
-          padding: '8px 10px',
-          borderTop: '1px solid var(--border-subtle)',
-          background: 'var(--bg-surface-elevated)',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 11,
-            color: 'var(--text-secondary)',
-            marginBottom: 4,
-          }}
-        >
-          <span>Review progress</span>
-          <span className="mono">
-            {viewedCount}/{totalFiles} ({viewedPct}%)
-          </span>
-        </div>
-        <div
-          style={{
-            height: 4,
-            borderRadius: 999,
-            background: 'var(--border-subtle)',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              width: `${viewedPct}%`,
-              height: '100%',
-              background: viewedPct === 100 && totalFiles > 0 ? 'var(--add-fg)' : 'var(--accent)',
-              transition: 'width 150ms ease',
-            }}
-          />
-        </div>
-      </div>
-    </aside>
-  );
+      <label className="wb-search">
+        <Search size={13} />
+        <input type="text" aria-label="筛选文件" placeholder="筛选文件" data-testid="file-tree-search"
+          value={searchQuery} onChange={(e) => onSearchChange(e.target.value)} />
+        {searchQuery && <button className="wb-button" aria-label="清除筛选" onClick={() => onSearchChange('')}><X size={12} /></button>}
+      </label>
+    </div>
+    <div className="wb-tree-list" role="tree" aria-label="改动文件树">
+      {treeNodes.length ? treeNodes.map((node) => renderNode(node, 0))
+        : <div className="wb-empty">{searchQuery ? '没有匹配的文件' : '没有改动'}</div>}
+    </div>
+    <div className="wb-progress" data-testid="file-tree-progress">
+      已审阅 <progress value={viewedCount} max={totalFiles || 1} />{viewedCount}/{totalFiles}
+    </div>
+    {children}
+  </aside>;
 }

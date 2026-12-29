@@ -29,6 +29,7 @@ export interface BranchWorktreeControlsProps {
   ) => void;
   onOpenPath: (dirPath: string) => void;
   onClose: () => void;
+  onSelectWorktree: (id: string) => void;
 }
 
 export function BranchWorktreeControls({
@@ -41,6 +42,7 @@ export function BranchWorktreeControls({
   onRequestConfirm,
   onOpenPath,
   onClose,
+  onSelectWorktree,
 }: BranchWorktreeControlsProps) {
   const [tab, setTab] = useState<'branches' | 'worktrees'>(initialTab);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
@@ -49,6 +51,7 @@ export function BranchWorktreeControls({
   const [newBranchName, setNewBranchName] = useState('');
   const [newBranchStart, setNewBranchStart] = useState('');
 
+  const [worktreeQuery, setWorktreeQuery] = useState('');
   const [newWtPath, setNewWtPath] = useState('');
   const [newWtBranch, setNewWtBranch] = useState('');
   const [newWtCreateBranch, setNewWtCreateBranch] = useState(true);
@@ -117,7 +120,7 @@ export function BranchWorktreeControls({
       setNewBranchStart('');
       await loadBranches();
       onMutated();
-      onNotice(`Created branch '${name}'`);
+      onNotice(`已创建 Branch ${name}`);
     };
     try {
       await run();
@@ -138,7 +141,7 @@ export function BranchWorktreeControls({
       });
       await loadBranches();
       onMutated();
-      onNotice(`Switched to branch '${branchName}'`);
+      onNotice(`已切换到 ${branchName}`);
     };
     try {
       await run();
@@ -169,7 +172,7 @@ export function BranchWorktreeControls({
           });
           await loadBranches();
           onMutated();
-          onNotice(`Deleted branch '${branch.name}'`);
+          onNotice(`已删除 Branch ${branch.name}`);
         } finally {
           setBusy(false);
         }
@@ -193,7 +196,7 @@ export function BranchWorktreeControls({
       setNewWtPath('');
       setNewWtBranch('');
       onMutated();
-      onNotice(`Created linked worktree at ${cleanPath}`);
+      onNotice(`已创建 Worktree · ${cleanPath}`);
     };
     try {
       await run();
@@ -242,12 +245,12 @@ export function BranchWorktreeControls({
             forceConfirmed: false,
           });
           onMutated();
-          onNotice(`Removed worktree '${wt.name}'`);
+          onNotice(`已移除 Worktree · ${wt.name}`);
         } catch (err) {
           const appErr = normalizeAppError(err);
           if (appErr.code === 'DIRTY_WORKTREE_BLOCKED' && appErr.dirtySummary) {
             const summary = appErr.dirtySummary;
-            // Escalate seamlessly to BR-004 Strong Confirmation Modal!
+            // Require explicit acknowledgment before removing a dirty Worktree.
             onRequestConfirm(
               {
                 kind: 'remove_worktree_dirty',
@@ -264,7 +267,7 @@ export function BranchWorktreeControls({
                     forceConfirmed: true,
                   });
                   onMutated();
-                  onNotice(`Force-removed linked worktree '${wt.name}'`);
+                  onNotice(`已强制移除 Worktree · ${wt.name}`);
                 } finally {
                   setBusy(false);
                 }
@@ -315,7 +318,7 @@ export function BranchWorktreeControls({
             style={{ padding: '3px 9px', fontSize: 11.5 }}
           >
             <GitBranch size={12} />
-            Branches ({branches.length})
+            Branch ({branches.length})
           </button>
           <button
             type="button"
@@ -325,7 +328,7 @@ export function BranchWorktreeControls({
             style={{ padding: '3px 9px', fontSize: 11.5 }}
           >
             <GitFork size={12} />
-            Worktrees ({allWorktrees.length})
+            Worktree ({allWorktrees.length})
           </button>
         </div>
 
@@ -333,7 +336,7 @@ export function BranchWorktreeControls({
           <button
             type="button"
             className="btn"
-            aria-label="Refresh branches"
+            aria-label="刷新分支"
             disabled={loadingBranches || busy}
             onClick={() => void loadBranches()}
             style={{ padding: '2px 6px' }}
@@ -343,7 +346,7 @@ export function BranchWorktreeControls({
           <button
             type="button"
             className="btn"
-            aria-label="Close Branches and Worktrees panel"
+            aria-label="关闭分支与 Worktree"
             onClick={onClose}
             style={{ padding: '2px 6px' }}
           >
@@ -369,7 +372,7 @@ export function BranchWorktreeControls({
               <input
                 type="text"
                 data-testid="branch-create-name"
-                placeholder="New branch name (e.g. feat/my-change)"
+                placeholder="新分支名称"
                 value={newBranchName}
                 onChange={(e) => setNewBranchName(e.target.value)}
                 onInput={(e) => setNewBranchName(e.currentTarget.value)}
@@ -386,7 +389,7 @@ export function BranchWorktreeControls({
               <input
                 type="text"
                 data-testid="branch-create-start"
-                placeholder="Start ref (HEAD)"
+                placeholder="起始 Ref (HEAD)"
                 value={newBranchStart}
                 onChange={(e) => setNewBranchStart(e.target.value)}
                 onInput={(e) => setNewBranchStart(e.currentTarget.value)}
@@ -407,13 +410,13 @@ export function BranchWorktreeControls({
                 style={{ padding: '5px 9px', fontSize: 11.5 }}
               >
                 <Plus size={12} />
-                Create
+                创建
               </button>
             </div>
             <input
               type="text"
               data-testid="branch-search-input"
-              placeholder="Filter branches…"
+              placeholder="搜索本地或远端分支…"
               value={branchQuery}
               onChange={(e) => setBranchQuery(e.target.value)}
               onInput={(e) => setBranchQuery(e.currentTarget.value)}
@@ -430,7 +433,7 @@ export function BranchWorktreeControls({
           <div style={{ overflowY: 'auto', flex: 1 }}>
             {filteredBranches.length === 0 ? (
               <div style={{ padding: 14, fontSize: 12, color: 'var(--text-muted)' }}>
-                {loadingBranches ? 'Loading branches…' : 'No matching branches.'}
+                {loadingBranches ? '正在加载分支…' : '没有匹配的分支'}
               </div>
             ) : (
               filteredBranches.map((b) => (
@@ -460,12 +463,12 @@ export function BranchWorktreeControls({
                       </span>
                       {b.isRemote && (
                         <span className="badge" style={{ fontSize: 10 }}>
-                          remote
+                          远端
                         </span>
                       )}
                       {b.merged && !b.isCurrent && (
                         <span className="badge badge-add" style={{ fontSize: 10 }}>
-                          merged
+                          已合并
                         </span>
                       )}
                       {b.ahead > 0 && (
@@ -494,19 +497,20 @@ export function BranchWorktreeControls({
                         disabled={busy || hasConflictBlock}
                         title={
                           hasConflictBlock
-                            ? 'Resolve active conflicts before switching branches'
-                            : `Switch to ${b.name}`
+                            ? '请先解决文件冲突'
+                            : `切换到 ${b.name}`
                         }
                         onClick={() => void handleSwitchBranch(b.name)}
                         style={{ padding: '2px 8px', fontSize: 11 }}
                       >
-                        Switch
+                        切换
                       </button>
                     )}
                     {!b.isCurrent && !b.isRemote && (
                       <button
                         type="button"
                         className="btn"
+                        aria-label={`删除 Branch ${b.name}`}
                         data-testid={`branch-delete-${b.name}`}
                         disabled={busy}
                         onClick={() => handleRequestDeleteBranch(b)}
@@ -537,7 +541,7 @@ export function BranchWorktreeControls({
             <input
               type="text"
               data-testid="worktree-create-path"
-              placeholder="New worktree path (e.g. ../repo-wt-feat)"
+              placeholder="新 Worktree 的绝对路径"
               value={newWtPath}
               onChange={(e) => setNewWtPath(e.target.value)}
               onInput={(e) => setNewWtPath(e.currentTarget.value)}
@@ -553,7 +557,7 @@ export function BranchWorktreeControls({
               <input
                 type="text"
                 data-testid="worktree-create-branch"
-                placeholder="Branch name"
+                placeholder="分支名称"
                 value={newWtBranch}
                 onChange={(e) => setNewWtBranch(e.target.value)}
                 onInput={(e) => setNewWtBranch(e.currentTarget.value)}
@@ -575,7 +579,7 @@ export function BranchWorktreeControls({
                 style={{ padding: '5px 9px', fontSize: 11.5 }}
               >
                 <Plus size={12} />
-                Add Worktree
+                新建 Worktree
               </button>
             </div>
             <label
@@ -595,13 +599,17 @@ export function BranchWorktreeControls({
                 onChange={(e) => setNewWtCreateBranch(e.target.checked)}
               />
               <span>
-                Create new branch (<code className="mono">-b</code>)
+                创建新分支 (<code className="mono">-b</code>)
               </span>
             </label>
           </form>
 
+          <input aria-label="搜索 Worktree" placeholder="搜索 Worktree…" value={worktreeQuery}
+            onChange={(e) => setWorktreeQuery(e.target.value)}
+            style={{margin: '8px 12px', padding: 6, borderRadius: 6, border: '1px solid var(--border-strong)'}} />
           <div style={{ overflowY: 'auto', flex: 1 }}>
-            {allWorktrees.map((wt) => (
+            {allWorktrees.filter((item) => [item.branch, item.name, item.path].some((text) =>
+              text?.toLowerCase().includes(worktreeQuery.toLowerCase()))).map((wt) => (
               <div
                 key={wt.id}
                 data-testid={`worktree-row-${wt.id}`}
@@ -621,11 +629,11 @@ export function BranchWorktreeControls({
                       {wt.branch ?? wt.headShortSha ?? wt.name}
                     </span>
                     <span className={`badge ${wt.isMain ? '' : 'badge-add'}`} style={{ fontSize: 10 }}>
-                      {wt.isMain ? 'Main' : 'Linked'}
+                      {wt.isMain ? '主目录' : '关联'}
                     </span>
                     {wt.dirtyFileCount > 0 && (
                       <span className="badge badge-warn mono" style={{ fontSize: 10 }}>
-                        {wt.dirtyFileCount} dirty
+                        {wt.dirtyFileCount} 个改动
                       </span>
                     )}
                   </div>
@@ -648,10 +656,16 @@ export function BranchWorktreeControls({
                   <button
                     type="button"
                     className="btn"
+                    data-testid={`worktree-select-${wt.id}`}
+                    disabled={worktree.id === wt.id || wt.missingOnDisk}
+                    onClick={() => onSelectWorktree(wt.id)}
+                    style={{ padding: '2px 7px', fontSize: 11 }}
+                  >{worktree.id === wt.id ? '当前' : '切换'}</button>
+                  <button type="button" className="btn"
                     data-testid={`worktree-open-${wt.id}`}
                     onClick={() => onOpenPath(wt.path)}
                     style={{ padding: '2px 7px', fontSize: 11 }}
-                    title="Open worktree directory"
+                    title="在 Finder 中显示"
                   >
                     <FolderOpen size={11} />
                   </button>
@@ -662,8 +676,8 @@ export function BranchWorktreeControls({
                     disabled={busy || wt.isMain}
                     title={
                       wt.isMain
-                        ? 'Main repository worktree cannot be deleted (BR-004)'
-                        : `Remove linked worktree ${wt.name}`
+                        ? '无法移除主 Worktree'
+                        : `移除 Worktree · ${wt.name}`
                     }
                     onClick={() => handleRequestRemoveWorktree(wt)}
                     style={{
@@ -673,7 +687,7 @@ export function BranchWorktreeControls({
                     }}
                   >
                     {wt.isMain ? <Shield size={11} /> : <Trash2 size={11} />}
-                    {wt.isMain ? 'Protected' : 'Remove'}
+                    {wt.isMain ? '已保护' : '移除'}
                   </button>
                 </div>
               </div>

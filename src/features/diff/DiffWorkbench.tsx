@@ -2,34 +2,29 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
-  AlertCircle,
   AlertTriangle,
-  CheckCircle2,
   Clock,
   ExternalLink,
   FileCode2,
   FileDiff,
-  GitBranch,
-  History,
-  Lock,
+  Ellipsis,
+  PanelLeftOpen,
   Pencil,
   RefreshCw,
   X,
 } from 'lucide-react';
 import type {
   Annotation,
-  AppError,
-  BranchInfo,
   DiffBundle,
   DiffFileEntry,
   DiffScope,
-  ExternalEditor,
 } from '../../types/ipc';
 import { canonicalScopeKey } from '../../types/ipc';
 import type { DiffWorkbenchProps } from '../../types/slots';
 import {
   COMPACT_VIRTUALIZER_CONFIG,
   DiffRendererAdapter,
+  type DiffRendererAdapterProps,
   DiffVirtualizer,
   DiffWorkerPoolProvider,
   supportsPierreWorkerRuntime,
@@ -38,7 +33,11 @@ import { ReviewOverlaySlot } from '../review/ReviewOverlaySlot';
 import { HunkStageControls } from '../commit-drawer/HunkStageControls';
 import { FilesBlameSlot } from '../files-blame/FilesBlameSlot';
 import { InlineEditSlot } from '../inline-edit/InlineEditSlot';
-import { ScopeBar } from './ScopeBar';
+import { zhCN, formatAppErrorSummary as formatErrorMessage } from '../../i18n/zhCN';
+import { EmbeddedCommitBox } from '../commit-drawer/CommitDrawer';
+import { openExternal } from '../git-ops/gitActions';
+import { FileMenu, type FileActions } from './FileActions';
+import { WorkbenchTopbar } from './ScopeBar';
 import { DiffFileTree } from './DiffFileTree';
 import { FallbackCards } from './FallbackCards';
 import type { ExternalToolKind } from './FallbackCards';
@@ -66,20 +65,13 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-function formatErrorMessage(err: unknown): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object') {
-    const maybeAppErr = err as Partial<AppError>;
-    if (maybeAppErr.message) {
-      return maybeAppErr.code
-        ? `[${maybeAppErr.code}] ${maybeAppErr.message}`
-        : maybeAppErr.message;
-    }
-    if (err instanceof Error) {
-      return err.message;
-    }
-  }
-  return 'Unexpected error loading diff';
+type Navigation = (action: () => void) => void;
+let activeGuard: Navigation | undefined;
+
+// App-level mode, scope and Worktree actions share the editor's discard gate.
+export function guardDiffNavigation(action: () => void) {
+  if (activeGuard) activeGuard(action);
+  else action();
 }
 
 function buildBundleFromFiles(scopeKey: string, files: DiffFileEntry[]): DiffBundle {
@@ -143,8 +135,43 @@ function DiffScrollSurface({
   );
 }
 
+function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRendererAdapterProps & {
+  controls: boolean;
+  blocked: boolean;
+  onMutated: () => void;
+}) {
+  // Git delivers staged and unstaged patches separately. Show the exact patch
+  // targeted by each button, but retain the original file as the review identity.
+  const parts = useMemo(() => {
+    if (!controls || file.hunks.length < 2) return [file];
+    return file.hunks.map((hunk) => ({
+      ...file,
+      diffSha256: `${file.diffSha256}:${hunk.index}:${hunk.staged}`,
+      patchText: undefined,
+      oldContent: undefined,
+      newContent: undefined,
+      hunks: [hunk],
+    }));
+  }, [file, controls]);
+  if (!controls || !file.hunks.length) return <DiffRendererAdapter file={file} {...options} />;
+  return (
+    <div data-testid={`hunk-controls-bar-${file.path}`}>
+      {parts.map((part) => {
+        const hunk = part.hunks[0];
+        return <div key={`${part.diffSha256}:${hunk.staged}`}
+          data-testid={`hunk-stage-slot-${file.path}-${hunk.index}`}
+          data-hunk-index={hunk.index} data-hunk-staged={hunk.staged}>
+          <HunkStageControls file={file} hunk={hunk} onMutated={onMutated} blocked={blocked} />
+          <DiffRendererAdapter file={part} {...options} />
+        </div>;
+      })}
+    </div>
+  );
+}
+
 function DiffWorkbenchInner({
   mode,
+  hideInternalTopbar,
   worktree,
   allDirtyFiles,
   scope,
@@ -165,11 +192,7 @@ function DiffWorkbenchInner({
   const cachedBundlesByRepo = useDiffStore((s) => s.cachedBundlesByRepo);
   const oversizedOverridesByRepo = useDiffStore((s) => s.oversizedOverridesByRepo);
 
-  const setLayout = useDiffStore((s) => s.setLayout);
-  const setViewMode = useDiffStore((s) => s.setViewMode);
-  const toggleCollapseUnchanged = useDiffStore((s) => s.toggleCollapseUnchanged);
-  const toggleShowWhitespace = useDiffStore((s) => s.toggleShowWhitespace);
-  const toggleWordWrap = useDiffStore((s) => s.toggleWordWrap);
+  const refreshVersion = useDiffStore((s) => s.refreshVersion);
   const toggleFileTreeCollapsed = useDiffStore((s) => s.toggleFileTreeCollapsed);
   const setFileSearchQuery = useDiffStore((s) => s.setFileSearchQuery);
   const setActiveFileKey = useDiffStore((s) => s.setActiveFileKey);
@@ -196,17 +219,35 @@ function DiffWorkbenchInner({
 
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [localRefreshTick, setLocalRefreshTick] = useState(0);
+
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
-  const [availableBranches, setAvailableBranches] = useState<string[]>([]);
+
   const [loadingOversizedKeys, setLoadingOversizedKeys] = useState<Record<string, boolean>>({});
   const [oversizedErrors, setOversizedErrors] = useState<Record<string, string>>({});
   const [editingFileKey, setEditingFileKey] = useState<string | null>(null);
   const [inlineEditDirty, setInlineEditDirty] = useState(false);
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
   const [blameDrawer, setBlameDrawer] = useState<BlameDrawerState | null>(null);
-  const [actionToast, setActionToast] = useState<string | null>(null);
-  const cachedEditorsRef = useRef<ExternalEditor[] | null>(null);
+  const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
+  const [editingSnapshot, setEditingSnapshot] = useState<DiffFileEntry | null>(null);
+  useEffect(() => {
+    if (!editingFileKey) setEditingSnapshot(null);
+  }, [editingFileKey]);
+  const [lastBundle, setLastBundle] = useState<{ key: string; value: DiffBundle } | null>(null);
+  const ready = worktree?.conflictState.readyToComplete &&
+    (worktree.conflictState.kind === 'merge' || worktree.conflictState.kind === 'revert');
+
+  useEffect(() => {
+    if (ready) useDiffStore.getState().setFileTreeCollapsed(false);
+  }, [ready, worktree?.path]);
+
+  useEffect(() => {
+    setMenu(null);
+    setBlameDrawer(null);
+    setEditingFileKey(null);
+    setInlineEditDirty(false);
+    setFileSearchQuery('');
+  }, [bundleKey, setFileSearchQuery]);
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
 
   const guardedAction = useCallback(
@@ -220,6 +261,11 @@ function DiffWorkbenchInner({
     [editingFileKey, inlineEditDirty]
   );
 
+  useEffect(() => {
+    activeGuard = guardedAction;
+    return () => { if (activeGuard === guardedAction) activeGuard = undefined; };
+  }, [guardedAction]);
+
   const handleConfirmDiscardDraft = useCallback(() => {
     const next = pendingNavAction;
     setPendingNavAction(null);
@@ -231,6 +277,18 @@ function DiffWorkbenchInner({
   const handleCancelDiscardDraft = useCallback(() => {
     setPendingNavAction(null);
   }, []);
+
+  useEffect(() => {
+    if (!pendingNavAction && !blameDrawer) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      if (pendingNavAction) handleCancelDiscardDraft();
+      else setBlameDrawer(null);
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [pendingNavAction, blameDrawer, handleCancelDiscardDraft]);
 
   // Load diff bundle from IPC (or use `allDirtyFiles` prop when provided).
   useEffect(() => {
@@ -260,6 +318,7 @@ function DiffWorkbenchInner({
               });
         if (cancelled) return;
         putCachedBundle(repoKey, bundleKey, bundle);
+        setLastBundle({ key: bundleKey, value: bundle });
         setIsLoading(false);
       } catch (err) {
         if (cancelled) return;
@@ -277,7 +336,7 @@ function DiffWorkbenchInner({
     allDirtyFiles,
     bundleKey,
     effectiveScope,
-    localRefreshTick,
+    refreshVersion,
     mode,
     putCachedBundle,
     repoKey,
@@ -291,7 +350,7 @@ function DiffWorkbenchInner({
     }
   }, [repoKey, touchRepoCache]);
 
-  // Fetch annotations for current scope (non-blocking; gracefully ignores NOT_IMPLEMENTED before TASK-007).
+  // Fetch annotations independently so review metadata never blocks rendering.
   useEffect(() => {
     if (mode !== 'all_dirty' && !worktree) {
       setAnnotations([]);
@@ -316,30 +375,7 @@ function DiffWorkbenchInner({
     return () => {
       cancelled = true;
     };
-  }, [localRefreshTick, mode, scopeKey, worktree]);
-
-  // Optionally populate branch suggestions for Branch vs Base (gracefully ignores NOT_IMPLEMENTED before TASK-009).
-  useEffect(() => {
-    if (!worktree) {
-      setAvailableBranches([]);
-      return;
-    }
-    let cancelled = false;
-    void invoke<BranchInfo[]>('list_branches', { worktreePath: worktree.path })
-      .then((branches) => {
-        if (!cancelled && Array.isArray(branches)) {
-          setAvailableBranches(branches.map((b) => b.name));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAvailableBranches([]);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [worktree]);
+  }, [refreshVersion, mode, scopeKey, worktree]);
 
   const rawBundle: DiffBundle = useMemo(() => {
     if (mode === 'all_dirty' && allDirtyFiles !== undefined) {
@@ -349,20 +385,24 @@ function DiffWorkbenchInner({
     if (cached) {
       return cached;
     }
+    // Keep the editor and scroll surface mounted during cache invalidation.
+    if (lastBundle?.key === bundleKey) return lastBundle.value;
     return buildBundleFromFiles(scopeKey, []);
-  }, [allDirtyFiles, bundleKey, cachedBundlesByRepo, mode, repoKey, scopeKey]);
+  }, [allDirtyFiles, bundleKey, cachedBundlesByRepo, mode, repoKey, scopeKey, lastBundle]);
 
   // Overlay any `Load Anyway` oversized file entries onto the active bundle.
   const effectiveFiles: DiffFileEntry[] = useMemo(() => {
     const repoOverrides = oversizedOverridesByRepo[repoKey];
-    if (!repoOverrides) {
-      return rawBundle.files;
-    }
-    return rawBundle.files.map((f) => {
-      const key = makeFileKey(f);
-      return repoOverrides[key] ?? f;
-    });
-  }, [oversizedOverridesByRepo, rawBundle.files, repoKey]);
+    const files = repoOverrides ? rawBundle.files.map((file) => {
+      const loaded = repoOverrides[makeFileKey(file)];
+      return loaded && loaded.diffSha256 === file.diffSha256 ? loaded : file;
+    }) : rawBundle.files;
+    // External changes must not unmount a live CodeMirror draft. The save path
+    // still checks the original fingerprint and offers the conflict dialog.
+    if (!editingFileKey || !editingSnapshot) return files;
+    if (!files.some((file) => makeFileKey(file) === editingFileKey)) return [editingSnapshot, ...files];
+    return files.map((file) => makeFileKey(file) === editingFileKey ? editingSnapshot : file);
+  }, [oversizedOverridesByRepo, rawBundle.files, repoKey, editingFileKey, editingSnapshot]);
 
   const filteredFiles: DiffFileEntry[] = useMemo(() => {
     const q = fileSearchQuery.trim().toLowerCase();
@@ -525,10 +565,11 @@ function DiffWorkbenchInner({
     setActiveHunkIndex,
   ]);
 
-  // Global keyboard navigation (`F7` / `Shift+F7` / `j` / `k` per `FR-006`).
+  // Global keyboard navigation (F7 / Shift+F7 / j / k).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(event.target)) {
+      if (event.defaultPrevented || isEditableKeyboardTarget(event.target) ||
+        document.querySelector('[aria-modal="true"], .wb-popover')) {
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey) {
@@ -583,46 +624,14 @@ function DiffWorkbenchInner({
     [effectiveScope, repoKey, setOversizedOverride]
   );
 
-  const handleOpenExternal = useCallback(
-    async (file: DiffFileEntry, kind: ExternalToolKind) => {
-      try {
-        if (!cachedEditorsRef.current) {
-          cachedEditorsRef.current = await invoke<ExternalEditor[]>('detect_external_editors');
-        }
-        const editors = cachedEditorsRef.current ?? [];
-        const preferred =
-          editors.find((e) => e.available && e.kind === kind) ??
-          editors.find((e) => e.available);
-
-        if (!preferred) {
-          setActionToast(`No available external ${kind} detected on this Mac.`);
-          return;
-        }
-
-        const normalizedRoot = file.worktreePath.replace(/\/+$/, '');
-        const targetPath =
-          kind === 'terminal'
-            ? file.kind === 'submodule'
-              ? `${normalizedRoot}/${file.path}`
-              : normalizedRoot
-            : `${normalizedRoot}/${file.path}`;
-
-        await invoke('open_in_external_tool', {
-          editorId: preferred.id,
-          targetPath,
-          line: null,
-        });
-        setActionToast(`Opened in ${preferred.name}`);
-      } catch (err) {
-        setActionToast(formatErrorMessage(err));
-      }
-    },
-    []
-  );
+  const handleOpenExternal = (file: DiffFileEntry, kind: ExternalToolKind) => {
+    const target = kind === 'terminal' && file.kind !== 'submodule'
+      ? file.worktreePath : `${file.worktreePath}/${file.path}`;
+    return openExternal(target, kind);
+  };
 
   const handleRequestRefresh = useCallback(() => {
     invalidateRepoCache(repoKey);
-    setLocalRefreshTick((n) => n + 1);
     onRequestRefresh();
   }, [invalidateRepoCache, onRequestRefresh, repoKey]);
 
@@ -663,6 +672,7 @@ function DiffWorkbenchInner({
       if (!file.editable) return;
       guardedAction(() => {
         setActiveFileKey(key);
+        setEditingSnapshot(file);
         setEditingFileKey(key);
         setInlineEditDirty(false);
       });
@@ -683,7 +693,21 @@ function DiffWorkbenchInner({
     return distinctWorktrees.size > 1;
   }, [effectiveFiles, mode]);
 
-  const isUncommittedContext = mode === 'all_dirty' || scope.kind === 'uncommitted';
+  const isUncommittedContext = mode === 'diff' && scope.kind === 'uncommitted' && !!worktree;
+  const currentFiles = isUncommittedContext && (cachedBundlesByRepo[repoKey]?.[bundleKey] || lastBundle?.key === bundleKey)
+    ? rawBundle.files : null;
+  const stagedCount = currentFiles ? currentFiles.filter((file) => file.staged).length : worktree?.stagedCount ?? 0;
+  const fileActions: FileActions = {
+    scopeKey: rawBundle.scopeKey,
+    canDiscard: isUncommittedContext && !worktree.conflictState.conflictedFiles.length,
+    onRefresh: handleRequestRefresh,
+    onEdit: (file) => {
+      setBlameDrawer(null);
+      handleToggleEditForFile(file);
+      scrollToFileKey(makeFileKey(file));
+    },
+    onInspect: (filePath, mode) => setBlameDrawer({ filePath, mode }),
+  };
 
   return (
     <div
@@ -703,52 +727,17 @@ function DiffWorkbenchInner({
         background: 'var(--bg-app)',
       }}
     >
-      <ScopeBar
-        mode={mode}
-        worktree={worktree}
-        scope={effectiveScope}
-        layout={layout}
-        viewMode={viewMode}
-        collapseUnchanged={collapseUnchanged}
-        showWhitespace={showWhitespace}
-        wordWrap={wordWrap}
-        fileTreeCollapsed={fileTreeCollapsed}
-        activeFile={activeFile}
-        activeFileIndex={resolvedActiveFileIndex}
-        totalFiles={filteredFiles.length}
-        viewedCount={rawBundle.viewedCount}
-        totalInsertions={rawBundle.totalInsertions}
-        totalDeletions={rawBundle.totalDeletions}
-        activeHunkIndex={activeHunkIndex}
-        totalHunks={activeFile?.hunks.length ?? 0}
-        isEditing={editingFileKey !== null && editingFileKey === resolvedActiveFileKey}
-        isLoading={isLoading}
-        availableBranches={availableBranches}
-        onModeChange={handleModeChangeGuarded}
-        onScopeChange={handleScopeChangeGuarded}
-        onLayoutChange={setLayout}
-        onViewModeChange={setViewMode}
-        onToggleCollapseUnchanged={toggleCollapseUnchanged}
-        onToggleShowWhitespace={toggleShowWhitespace}
-        onToggleWordWrap={toggleWordWrap}
-        onToggleFileTree={toggleFileTreeCollapsed}
-        onPrevHunk={handlePrevHunk}
-        onNextHunk={handleNextHunk}
-        onPrevFile={handlePrevFile}
-        onNextFile={handleNextFile}
-        onToggleEdit={() => {
-          if (activeFile) {
-            handleToggleEditForFile(activeFile);
-          }
-        }}
-        onRequestRefresh={handleRequestRefresh}
-      />
-
-      {/* Unsaved Inline-Edit Draft Guard Banner (`FR-026`, `BR-001`) */}
+      {!hideInternalTopbar && mode !== 'all_dirty' && <WorkbenchTopbar
+        mode={mode} worktree={worktree} scope={effectiveScope}
+        onModeChange={handleModeChangeGuarded} onScopeChange={handleScopeChangeGuarded}
+        onRequestRefresh={handleRequestRefresh} openNoteCount={worktree?.openNoteCount ?? 0}
+        onToggleNotes={() => window.dispatchEvent(new window.Event('wa-diff:toggle-notes'))}
+        onSelectWorktree={(id) => window.dispatchEvent(new window.CustomEvent('wa-diff:select-worktree', {detail: id}))}
+      />}
       {pendingNavAction && (
         <div
           role="alertdialog"
-          aria-label="Unsaved inline edits confirmation"
+          aria-label="确认放弃编辑草稿"
           data-testid="unsaved-draft-guard"
           style={{
             display: 'flex',
@@ -766,7 +755,7 @@ function DiffWorkbenchInner({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <AlertTriangle size={15} style={{ color: 'var(--warn-fg)', flexShrink: 0 }} />
             <span>
-              You have unsaved inline edits. Discard your draft and continue navigating?
+              有尚未保存的改动，放弃草稿并继续？
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -776,7 +765,7 @@ function DiffWorkbenchInner({
               data-testid="unsaved-draft-keep"
               onClick={handleCancelDiscardDraft}
             >
-              Keep Editing
+              继续编辑
             </button>
             <button
               type="button"
@@ -784,16 +773,16 @@ function DiffWorkbenchInner({
               data-testid="unsaved-draft-discard"
               onClick={handleConfirmDiscardDraft}
             >
-              Discard Draft
+              放弃草稿
             </button>
           </div>
         </div>
       )}
 
       {/* Non-blocking Error / Toast Strip */}
-      {(loadError || actionToast) && (
+      {loadError && (
         <div
-          data-testid={loadError ? 'diff-load-error' : 'diff-action-toast'}
+          data-testid="diff-load-error"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -807,7 +796,7 @@ function DiffWorkbenchInner({
             flexShrink: 0,
           }}
         >
-          <span>{loadError ?? actionToast}</span>
+          <span>{loadError}</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {loadError && (
               <button
@@ -816,15 +805,14 @@ function DiffWorkbenchInner({
                 style={{ padding: '2px 8px' }}
                 onClick={handleRequestRefresh}
               >
-                <RefreshCw size={12} /> Retry
+                <RefreshCw size={12} /> 重试
               </button>
             )}
             <button
               type="button"
-              aria-label="Dismiss notification"
+              aria-label="关闭提示"
               onClick={() => {
                 setLoadError(null);
-                setActionToast(null);
               }}
               style={{
                 border: 'none',
@@ -858,18 +846,17 @@ function DiffWorkbenchInner({
         >
           <FileDiff size={32} style={{ color: 'var(--text-muted)' }} />
           <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>
-            No repository or worktree selected
+            请选择仓库或 Worktree
           </strong>
           <p style={{ margin: 0, maxWidth: 400, fontSize: 12.5, color: 'var(--text-muted)' }}>
-            Select a repository or linked worktree from the Radar sidebar to review changes, or
-            open All Dirty Overview to inspect every dirty worktree at once.
+            从侧栏选择 Worktree，或返回收件箱查看所有改动。
           </p>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => onModeChange('all_dirty')}
           >
-            Open All Dirty Overview
+            返回收件箱
           </button>
         </div>
       ) : (
@@ -892,16 +879,26 @@ function DiffWorkbenchInner({
               groupByWorktree={groupByWorktree}
               viewedCount={rawBundle.viewedCount}
               totalFiles={rawBundle.totalFiles}
-              onSearchChange={setFileSearchQuery}
-              onSelectFile={handleSelectFile}
+              onSearchChange={(text) => guardedAction(() => {
+                setEditingFileKey(null);
+                setFileSearchQuery(text);
+              })}
+              actions={worktree ? fileActions : undefined}
+              stage={isUncommittedContext && !worktree.conflictState.conflictedFiles.length}
+              untrackedDirs={rawBundle.untrackedDirs}
+              onSelectFile={(key) => { setBlameDrawer(null); handleSelectFile(key); }}
               onToggleDir={toggleDirCollapsed}
-            />
+            >
+              {worktree && (isUncommittedContext || ready) && <EmbeddedCommitBox
+                worktree={{ ...worktree, stagedCount, dirtyFileCount: currentFiles?.length ?? worktree.dirtyFileCount }}
+                onMutated={handleRequestRefresh} />}
+            </DiffFileTree>
           )}
 
           {/* Center Virtualized Diff Stream */}
           <section
             ref={scrollAreaRef}
-            aria-label="Diff viewer content"
+            className="wb-canvas" aria-label="Diff 正文" hidden={!!blameDrawer}
             style={{
               flex: 1,
               display: 'flex',
@@ -912,6 +909,11 @@ function DiffWorkbenchInner({
               background: 'var(--bg-app)',
             }}
           >
+            {fileTreeCollapsed && <div className="wb-expand">
+              <button className="wb-button" data-testid="expand-file-tree" onClick={toggleFileTreeCollapsed}>
+                <PanelLeftOpen size={14} />展开文件与 Commit{stagedCount > 0 && ` · 已暂存 ${stagedCount}`}
+              </button>
+            </div>}
             {isLoading && renderedFiles.length === 0 ? (
               <div
                 data-testid="diff-loading"
@@ -926,7 +928,7 @@ function DiffWorkbenchInner({
                 }}
               >
                 <Clock size={15} />
-                <span>Computing diff for {rawBundle.scopeKey}…</span>
+                <span>正在加载 Diff…</span>
               </div>
             ) : renderedFiles.length === 0 ? (
               <div
@@ -946,14 +948,12 @@ function DiffWorkbenchInner({
                 <FileCode2 size={28} />
                 <strong style={{ color: 'var(--text-primary)', fontSize: 13.5 }}>
                   {fileSearchQuery
-                    ? 'No files match your filter'
+                    ? '没有匹配的文件'
                     : effectiveScope.kind === 'uncommitted'
-                      ? 'Working tree is clean'
-                      : 'No differences in selected scope'}
+                      ? '工作区干净'
+                      : '当前范围内没有差异'}
                 </strong>
-                <span className="mono" style={{ fontSize: 11.5 }}>
-                  scope: {rawBundle.scopeKey}
-                </span>
+
               </div>
             ) : (
               <DiffScrollSurface
@@ -963,7 +963,7 @@ function DiffWorkbenchInner({
                   minHeight: 0,
                   overflowY: 'auto',
                   overflowX: 'hidden',
-                  padding: '10px 12px',
+                  padding: '10px',
                 }}
               >
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -983,247 +983,58 @@ function DiffWorkbenchInner({
                         data-file-card-key={fileKey}
                         data-active-card={isActive ? 'true' : 'false'}
                         onClick={() => {
-                          if (!isActive) {
-                            setActiveFileKey(fileKey);
-                          }
+                          if (!isActive) guardedAction(() => setActiveFileKey(fileKey));
                         }}
                         style={{
                           borderRadius: 8,
-                          border: `1px solid ${isActive ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                          border: '1px solid var(--border-subtle)',
                           background: 'var(--bg-surface)',
                           overflow: 'hidden',
-                          boxShadow: isActive ? '0 0 0 1px var(--bg-selected)' : 'none',
+                          boxShadow: '0 1px 2px rgba(0,0,0,.025)',
                           scrollMarginTop: 10,
                         }}
                       >
-                        {/* File Card Header */}
-                        <header
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '6px 10px',
-                            background: 'var(--bg-surface-elevated)',
-                            borderBottom: '1px solid var(--border-subtle)',
-                            flexWrap: 'nowrap',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              minWidth: 0,
-                              flex: 1,
-                              overflow: 'hidden',
-                            }}
-                          >
-                            {groupByWorktree && (
-                              <span className="badge mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                <GitBranch size={10} />
-                                {file.repoName}/{file.worktreeName}
-                              </span>
-                            )}
-
-                            <strong
-                              className="mono"
-                              style={{
-                                fontSize: 11.5,
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                                minWidth: 0,
-                              }}
-                              title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-                            >
+                        <header className="wb-file-header">
+                          <div className="wb-filename">
+                            <strong className="mono wb-truncate" title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}>
+                              {groupByWorktree && `${file.repoName}/${file.worktreeName} · `}
                               {file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
                             </strong>
-
-                            {file.insertions > 0 && (
-                              <span className="badge badge-add mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                +{file.insertions}
-                              </span>
-                            )}
-                            {file.deletions > 0 && (
-                              <span className="badge badge-del mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                -{file.deletions}
-                              </span>
-                            )}
-
-                            {file.staged && file.unstaged ? (
-                              <span className="badge badge-warn mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                Partial
-                              </span>
-                            ) : file.staged ? (
-                              <span className="badge badge-add mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                Staged
-                              </span>
-                            ) : file.unstaged ? (
-                              <span className="badge mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                Unstaged
-                              </span>
-                            ) : null}
-
-                            {file.viewedStatus === 'viewed' && (
-                              <span className="badge badge-add" style={{ fontSize: 10, flexShrink: 0 }}>
-                                <CheckCircle2 size={10} /> Viewed
-                              </span>
-                            )}
-                            {file.viewedStatus === 'stale' && (
-                              <span className="badge badge-warn" style={{ fontSize: 10, flexShrink: 0 }}>
-                                <AlertCircle size={10} /> Stale
-                              </span>
-                            )}
-                            {isOversizedLoaded && (
-                              <span className="badge badge-warn mono" style={{ fontSize: 10, flexShrink: 0 }}>
-                                Oversized Loaded
-                              </span>
-                            )}
-                            {isActive && file.hunks.length > 0 && (
-                              <span
-                                className="badge mono"
-                                data-testid={`active-hunk-badge-${file.path}`}
-                                style={{ fontSize: 10, flexShrink: 0 }}
-                              >
+                            <span className="mono" style={{color: 'var(--add-fg)'}}>+{file.insertions}</span>
+                            <span className="mono" style={{color: 'var(--del-fg)'}}>−{file.deletions}</span>
+                            {isOversizedLoaded && <span className="badge">已加载大文件</span>}
+                            {isActive && <span className="wb-position mono">
+                              <span title="文件 (j / k)" data-testid="nav-file-position">{resolvedActiveFileIndex + 1}/{filteredFiles.length}</span>
+                              {file.hunks.length > 0 && <span title="Hunk (F7 / ⇧F7)" data-testid="nav-hunk-position">
                                 H{Math.min(activeHunkIndex + 1, file.hunks.length)}/{file.hunks.length}
-                              </span>
-                            )}
+                              </span>}
+                            </span>}
                           </div>
-
-                          {/* Header Actions & Pre-Wired ReviewOverlaySlot */}
-                          <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              flexShrink: 0,
-                            }}
-                          >
-                            <div
-                              data-testid={`review-overlay-slot-${file.path}`}
-                              style={{ display: 'inline-flex', alignItems: 'center' }}
-                            >
-                              <ReviewOverlaySlot
-                                file={file}
-                                scopeKey={rawBundle.scopeKey}
-                                annotations={fileAnnotations}
-                                onRefreshRequested={handleRequestRefresh}
-                              />
+                          <div className="wb-file-actions">
+                            <div data-testid={`review-overlay-slot-${file.path}`}>
+                              <ReviewOverlaySlot file={file} scopeKey={rawBundle.scopeKey} annotations={fileAnnotations}
+                                onRefreshRequested={handleRequestRefresh} />
                             </div>
-
-                            {worktree && file.status !== 'untracked' && file.kind === 'text' && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="btn"
-                                  data-testid={`file-blame-btn-${file.path}`}
-                                  style={{ padding: '2px 7px', fontSize: 11 }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setBlameDrawer({ filePath: file.path, mode: 'blame_drawer' });
-                                  }}
-                                >
-                                  Blame
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn"
-                                  data-testid={`file-history-btn-${file.path}`}
-                                  style={{ padding: '2px 7px', fontSize: 11 }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setBlameDrawer({
-                                      filePath: file.path,
-                                      mode: 'history_drawer',
-                                    });
-                                  }}
-                                >
-                                  <History size={11} />
-                                  History
-                                </button>
-                              </>
-                            )}
-
-                            {file.editable ? (
-                              <button
-                                type="button"
-                                className={`btn ${isFileEditing ? 'btn-primary' : ''}`}
-                                data-testid={`file-edit-btn-${file.path}`}
-                                style={{ padding: '2px 7px', fontSize: 11 }}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleEditForFile(file);
-                                }}
-                              >
-                                <Pencil size={11} />
-                                {isFileEditing ? 'Done' : 'Edit'}
-                              </button>
-                            ) : (
-                              file.readOnlyReason && (
-                                <span
-                                  className="badge"
-                                  title={file.readOnlyReason}
-                                  style={{
-                                    fontSize: 10.5,
-                                    color: 'var(--text-muted)',
-                                    gap: 3,
-                                  }}
-                                >
-                                  <Lock size={10} />
-                                  Read-only
-                                </span>
-                              )
-                            )}
-
-                            <button
-                              type="button"
-                              className="btn"
-                              title="Open in External Editor"
-                              style={{ padding: '2px 6px', fontSize: 11 }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleOpenExternal(file, 'editor');
-                              }}
-                            >
-                              <ExternalLink size={11} />
+                            {file.editable && <button className="wb-button" data-testid={`file-edit-btn-${file.path}`}
+                              aria-pressed={isFileEditing} onClick={() => handleToggleEditForFile(file)}>
+                              <Pencil size={12} />{isFileEditing ? '完成' : '编辑'}
+                            </button>}
+                            {worktree && file.status !== 'untracked' && file.kind === 'text' &&
+                              <button className="wb-button" data-testid={`file-blame-btn-${file.path}`}
+                                onClick={() => fileActions.onInspect(file.path, 'blame_drawer')}>Blame</button>}
+                            <button className="wb-button" title={zhCN.externalEditor} aria-label={zhCN.externalEditor}
+                              data-testid={`file-external-btn-${file.path}`} onClick={() => void handleOpenExternal(file, 'editor')}>
+                              <ExternalLink size={13} />
                             </button>
+                            {worktree && <button className="wb-button" title="文件操作" aria-label="文件操作"
+                              data-testid={`file-menu-${file.path}`} aria-expanded={menu?.key === fileKey}
+                              onClick={(e) => setMenu(menu?.key === fileKey ? null : { key: fileKey, anchor: e.currentTarget })}>
+                              <Ellipsis size={16} />
+                            </button>}
+                            {menu?.key === fileKey && <FileMenu file={file} actions={fileActions}
+                              anchor={menu.anchor} onClose={() => setMenu(null)} />}
                           </div>
                         </header>
-
-                        {/* Pre-wired HunkStageControls slot for each hunk in uncommitted scope */}
-                        {!isFileEditing &&
-                          !showFallback &&
-                          isUncommittedContext &&
-                          file.hunks.length > 0 && (
-                            <div
-                              data-testid={`hunk-controls-bar-${file.path}`}
-                              style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                gap: 4,
-                              }}
-                            >
-                              {file.hunks.map((hunk) => (
-                                <div
-                                  key={`${fileKey}:hunk:${hunk.index}`}
-                                  data-testid={`hunk-stage-slot-${file.path}-${hunk.index}`}
-                                  data-hunk-index={hunk.index}
-                                  data-hunk-staged={hunk.staged ? 'true' : 'false'}
-                                  style={{ display: 'contents' }}
-                                >
-                                  <HunkStageControls
-                                    file={file}
-                                    hunk={hunk}
-                                    onMutated={handleRequestRefresh}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                        {/* Card Body: InlineEditSlot OR FallbackCards OR DiffRendererAdapter */}
                         {isFileEditing ? (
                           <div data-testid={`inline-edit-host-${file.path}`}>
                             <InlineEditSlot
@@ -1256,8 +1067,11 @@ function DiffWorkbenchInner({
                             onOpenExternal={(f, toolKind) => void handleOpenExternal(f, toolKind)}
                           />
                         ) : (
-                          <DiffRendererAdapter
+                          <FilePatch
                             file={file}
+                            controls={isUncommittedContext}
+                            blocked={!!worktree?.conflictState.conflictedFiles.length}
+                            onMutated={handleRequestRefresh}
                             layout={layout}
                             showWhitespace={showWhitespace}
                             wordWrap={wordWrap}
@@ -1287,15 +1101,14 @@ function DiffWorkbenchInner({
             )}
           </section>
 
-          {/* Optional Pre-Wired Blame / History Drawer (`FilesBlameSlot`) */}
+          {/* Blame and history temporarily occupy the canvas column. */}
           {blameDrawer && worktree && (
             <aside
-              aria-label="Blame and file history drawer"
+              aria-label="Blame 与文件历史"
               data-testid="diff-blame-drawer"
               style={{
-                width: 360,
-                minWidth: 300,
-                maxWidth: 440,
+                flex: 1,
+                minWidth: 0,
                 height: '100%',
                 minHeight: 0,
                 borderLeft: '1px solid var(--border-subtle)',
@@ -1318,12 +1131,12 @@ function DiffWorkbenchInner({
                 }}
               >
                 <strong className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {blameDrawer.mode === 'blame_drawer' ? 'Git Blame' : 'File History'} ·{' '}
+                  {blameDrawer.mode === 'blame_drawer' ? 'Git Blame' : '文件历史'} ·{' '}
                   {blameDrawer.filePath}
                 </strong>
                 <button
                   type="button"
-                  aria-label="Close blame drawer"
+                  aria-label="关闭文件历史"
                   data-testid="close-blame-drawer"
                   className="btn"
                   style={{ padding: '2px 6px' }}
@@ -1380,7 +1193,7 @@ export function DiffWorkbench(props: DiffWorkbenchProps) {
               flexShrink: 0,
             }}
           >
-            Syntax worker warning: {workerError}
+            语法高亮暂不可用
           </div>
         )}
         <DiffWorkbenchInner {...props} />

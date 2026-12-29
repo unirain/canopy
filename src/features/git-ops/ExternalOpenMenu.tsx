@@ -1,3 +1,4 @@
+import { formatAppErrorSummary } from '../../i18n/zhCN';
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -64,8 +65,8 @@ export function ExternalOpenMenu({
     if (!editor) {
       onNotice?.(
         defaultEditorId
-          ? `Configured default editor '${defaultEditorId}' is unavailable on this Mac. Choose another installed tool.`
-          : 'No installed external editors detected on this Mac.',
+          ? `默认编辑器 ${defaultEditorId} 不可用，请选择其他工具。`
+          : '未检测到外部编辑器',
         true
       );
       return;
@@ -80,10 +81,10 @@ export function ExternalOpenMenu({
         targetPath: target,
         line: editor.kind === 'editor' && line ? line : null,
       });
-      onNotice?.(`Opened in ${editor.name}`);
+      onNotice?.(`已在 ${editor.name} 中打开`);
     } catch (err) {
       const parsed = normalizeAppError(err);
-      onNotice?.(`Unable to open ${editor.name}: ${parsed.message}`, true);
+      onNotice?.(`无法打开 ${editor.name} · ${formatAppErrorSummary(parsed)}`, true);
     } finally {
       setLaunching(false);
     }
@@ -92,9 +93,9 @@ export function ExternalOpenMenu({
   const handleSetDefault = async (editor: ExternalEditor) => {
     try {
       await saveDefaultEditor(editor.id);
-      onNotice?.(`Set ${editor.name} as default external editor`);
+      onNotice?.(`已将 ${editor.name} 设为默认外部编辑器`);
     } catch (err) {
-      onNotice?.(normalizeAppError(err).message, true);
+      onNotice?.(formatAppErrorSummary(err), true);
     }
   };
 
@@ -112,8 +113,8 @@ export function ExternalOpenMenu({
           onClick={() => void handleOpenIn(primaryEditor)}
           title={
             primaryEditor
-              ? `Open ${activeFile ? activeFile.path : worktree.name} in ${primaryEditor.name}`
-              : 'Open in external editor'
+              ? `在 ${primaryEditor.name} 中打开 ${activeFile ? activeFile.path : worktree.name}`
+              : '在外部编辑器打开'
           }
           style={{
             borderTopRightRadius: 0,
@@ -124,13 +125,13 @@ export function ExternalOpenMenu({
           }}
         >
           <ExternalLink size={11} />
-          <span>{primaryEditor ? primaryEditor.name : 'Open In…'}</span>
+          <span>{primaryEditor ? primaryEditor.name : '打开方式…'}</span>
         </button>
         <button
           type="button"
           className="btn"
           data-testid="external-open-menu-toggle"
-          aria-label="Choose external editor or terminal"
+          aria-label="选择外部编辑器或终端"
           aria-expanded={menuOpen}
           disabled={launching}
           onClick={() => setMenuOpen((o) => !o)}
@@ -174,12 +175,12 @@ export function ExternalOpenMenu({
               letterSpacing: '0.04em',
             }}
           >
-            External Handoff (FR-021)
+            外部工具
           </div>
 
           {availableEditors.length === 0 ? (
             <div style={{ padding: '6px 8px', fontSize: 11.5, color: 'var(--text-muted)' }}>
-              No editors or terminals detected.
+              未检测到编辑器或终端
             </div>
           ) : (
             availableEditors.map((ed) => {
@@ -224,7 +225,7 @@ export function ExternalOpenMenu({
                     <span>{ed.name}</span>
                     {isDefault && (
                       <span className="badge badge-add" style={{ fontSize: 9.5 }}>
-                        Default
+                        默认
                       </span>
                     )}
                   </button>
@@ -234,12 +235,12 @@ export function ExternalOpenMenu({
                       type="button"
                       className="btn"
                       data-testid={`external-set-default-${ed.id}`}
-                      title={`Set ${ed.name} as default editor`}
+                      title={`将 ${ed.name} 设为默认编辑器`}
                       onClick={() => void handleSetDefault(ed)}
                       style={{ padding: '1px 5px', fontSize: 10 }}
                     >
                       <Star size={10} />
-                      Default
+                      默认
                     </button>
                   )}
                 </div>

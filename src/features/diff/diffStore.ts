@@ -1,10 +1,11 @@
 import { create } from 'zustand';
+import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
 import type { DiffBundle, DiffFileEntry } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
 
 /**
  * Maximum number of distinct repositories retained in client-side DiffBundle LRU cache
- * to keep macOS WKWebView `phys_footprint` comfortably below 300 MB (`NFR-003`, `DEC-005`).
+ * to keep macOS WKWebView `phys_footprint` comfortably below 300 MB.
  */
 export const MAX_CACHED_REPOS = 5;
 
@@ -15,6 +16,7 @@ export function makeFileKey(file: Pick<DiffFileEntry, 'worktreePath' | 'path'>):
 }
 
 export interface DiffStoreState {
+  refreshVersion: number;
   layout: DiffViewLayout;
   viewMode: DiffViewMode;
   collapseUnchanged: boolean;
@@ -58,11 +60,11 @@ export interface DiffStoreState {
 }
 
 const INITIAL_DATA = {
+  refreshVersion: 0,
   layout: 'split' as DiffViewLayout,
   viewMode: 'continuous' as DiffViewMode,
   collapseUnchanged: true,
   showWhitespace: false,
-  /** Default `wordWrap = true` per GATE-001 / NFR-003 memory optimization. */
   wordWrap: true,
   fileTreeCollapsed: false,
   fileSearchQuery: '',
@@ -74,8 +76,14 @@ const INITIAL_DATA = {
   oversizedOverridesByRepo: {} as Record<string, Record<string, DiffFileEntry>>,
 };
 
+function readViewPrefs() {
+  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap } = readUiPrefs();
+  return { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap };
+}
+
 export const useDiffStore = create<DiffStoreState>((set, get) => ({
   ...INITIAL_DATA,
+  ...readViewPrefs(),
 
   setLayout: (layout) => set({ layout }),
   toggleLayout: () =>
@@ -214,6 +222,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
     set((state) => {
       if (!repoKey) {
         return {
+          refreshVersion: state.refreshVersion + 1,
           repoCacheOrder: [],
           cachedBundlesByRepo: {},
           oversizedOverridesByRepo: {},
@@ -224,6 +233,7 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
       delete nextBundles[repoKey];
       delete nextOverrides[repoKey];
       return {
+        refreshVersion: state.refreshVersion + 1,
         repoCacheOrder: state.repoCacheOrder.filter((key) => key !== repoKey),
         cachedBundlesByRepo: nextBundles,
         oversizedOverridesByRepo: nextOverrides,
@@ -232,3 +242,14 @@ export const useDiffStore = create<DiffStoreState>((set, get) => ({
 
   reset: () => set({ ...INITIAL_DATA }),
 }));
+
+useDiffStore.subscribe((state, previous) => {
+  const { layout, viewMode, collapseUnchanged, showWhitespace, wordWrap } = state;
+  if (
+    layout !== previous.layout || viewMode !== previous.viewMode ||
+    collapseUnchanged !== previous.collapseUnchanged ||
+    showWhitespace !== previous.showWhitespace || wordWrap !== previous.wordWrap
+  ) {
+    patchUiPrefs({ layout, viewMode, collapseUnchanged, showWhitespace, wordWrap });
+  }
+});
