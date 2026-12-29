@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "20261229T034300Z-5a4d70",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T03:43:00Z",
+  "seq": 1798515780685284000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "6962ce1be434d7e9a554c6965c6545eedb5717cb",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-test-6962ce1b.md",
+    "note": "Two independent fresh 5-run groups failed. No later window occlusion recorded. Stopped before UI matrix and other suites. Retained earlier uncommitted tests.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ],
+    "round": 3,
+    "blockers": [
+      "AC-011 NFR-001 signed 64d4db40, scripts/bench/run_30repo_bench.sh --runs 5 --no-build, fresh HOME groups cold p95 2264 and 4165 ms exceed 2000 ms.",
+      "AC-011 NFR-002 500-line idle physical memory maxima 304.52 and 313.18 MB exceed 300 MB. Repeat CLI 311.99 MB. Both probes exceeded in three repeat launches.",
+      "AC-011 NFR-003 scrolling 2000 lines, first group 106 ms max frame exceeds 100 ms, repeat 80 ms."
+    ],
+    "affected_tasks": [
+      "TASK-001",
+      "TASK-006"
+    ]
+  }
+}
