@@ -131,53 +131,7 @@ export function buildRadarRows(
   );
 }
 
-function worktreesShallowEqual(
-  prev: WorktreeSummary | undefined,
-  next: WorktreeSummary
-): boolean {
-  if (!prev) return false;
-  return (
-    prev.id === next.id &&
-    prev.repoId === next.repoId &&
-    prev.path === next.path &&
-    prev.repoName === next.repoName &&
-    prev.repoCommonGitDir === next.repoCommonGitDir &&
-    prev.isMain === next.isMain &&
-    prev.conflictState.preparedMessage === next.conflictState.preparedMessage &&
-    prev.conflictState.canAbort === next.conflictState.canAbort &&
-    prev.name === next.name &&
-    prev.branch === next.branch &&
-    prev.headShortSha === next.headShortSha &&
-    prev.detached === next.detached &&
-    prev.unborn === next.unborn &&
-    prev.dirtyFileCount === next.dirtyFileCount &&
-    prev.stagedCount === next.stagedCount &&
-    prev.unstagedCount === next.unstagedCount &&
-    prev.untrackedCount === next.untrackedCount &&
-    prev.insertions === next.insertions &&
-    prev.deletions === next.deletions &&
-    prev.ahead === next.ahead &&
-    prev.behind === next.behind &&
-    prev.openNoteCount === next.openNoteCount &&
-    prev.outdatedNoteCount === next.outdatedNoteCount &&
-    prev.missingOnDisk === next.missingOnDisk &&
-    prev.isLocalVolume === next.isLocalVolume &&
-    prev.manualRefreshOnly === next.manualRefreshOnly &&
-    prev.hasSubmodules === next.hasSubmodules &&
-    prev.conflictState.kind === next.conflictState.kind &&
-    prev.conflictState.readyToComplete === next.conflictState.readyToComplete &&
-    prev.conflictState.conflictedFiles.length ===
-      next.conflictState.conflictedFiles.length &&
-    prev.conflictState.conflictedFiles.every(
-      (f, idx) => f === next.conflictState.conflictedFiles[idx]
-    )
-  );
-}
-
-function normalizeSnapshot(
-  snapshot: WorkspaceSnapshot,
-  prevByWorktreeId: Record<string, WorktreeSummary>
-): {
+function normalizeSnapshot(snapshot: WorkspaceSnapshot): {
   roots: WorkspaceRoot[];
   repoIds: string[];
   reposById: Record<string, NormalizedRepo>;
@@ -194,8 +148,10 @@ function normalizeSnapshot(
   for (const repo of snapshot.repos) {
     const wtIds: string[] = [];
     for (const wt of repo.worktrees) {
-      const existing = prevByWorktreeId[wt.id];
-      byWorktreeId[wt.id] = worktreesShallowEqual(existing, wt) ? existing : wt;
+      // Summary counts do not identify the patch. Publish a fresh Worktree
+      // for each accepted rescan so the active Diff reloads its content and
+      // Viewed fingerprint. Incremental events still update only their own row.
+      byWorktreeId[wt.id] = { ...wt };
       worktreeIdByPath[wt.path] = wt.id;
       wtIds.push(wt.id);
     }
@@ -328,13 +284,13 @@ export const useRadarStore = create<RadarState>((set, get) => ({
   applySnapshot: (snapshot) => {
     ++workspaceRequest;
     ++diffRequest;
-    set((state) => ({
-      ...normalizeSnapshot(snapshot, state.byWorktreeId),
+    set({
+      ...normalizeSnapshot(snapshot),
       loading: false,
       refreshing: false,
       allDirtyLoading: false,
       ...(snapshot.repos.length ? {} : { allDirtyBundle: null, allDirtyRepoFilter: null }),
-    }));
+    });
   },
 
   applyWorktreeUpdate: (worktree) =>
@@ -372,7 +328,7 @@ export const useRadarStore = create<RadarState>((set, get) => ({
         const cached = await invoke<WorkspaceSnapshot>('get_workspace_snapshot', { cachedOnly: true });
         if (request !== workspaceRequest) return;
         if (cached?.repos.length || cached?.roots.length) {
-          set((state) => normalizeSnapshot(cached, state.byWorktreeId));
+          set(normalizeSnapshot(cached));
         }
       } catch {
         // The live scan is authoritative if the optional cache is unavailable.
