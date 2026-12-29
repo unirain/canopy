@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T051729Z-6ec28d",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T05:17:29Z",
+  "seq": 1798521449472634000,
+  "branch": "main",
+  "data": {
+    "text": "Installed the approved arm64 build 71919359 at /Applications/wa-diff.app on 2026-12-29. Verified prior signed bundle and SQLite backup under backups/ux-v2-20261229-131308.CWJ0uf. Strict signature, binary comparison, post-launch database integrity and retained records passed. LaunchServices and a separate cold launch from Finder verified. Native Open panel, Preferences, Diagnostics (one existing repository) and Notes worked. Physical Finder drag remains unverified. AC-012 starts with delivery, no days credited."
+  }
+}
