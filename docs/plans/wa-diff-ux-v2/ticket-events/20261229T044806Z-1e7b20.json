@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T044806Z-1e7b20",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T04:48:06Z",
+  "seq": 1798519686065457000,
+  "branch": "main",
+  "data": {
+    "text": "Delegated review of 7dd7e29c. Reject 98b43c92 due to same-count edits missing after rescan. Approve a targeted correction for snapshot freshness and require independent coverage of manual refresh, overflow and the preservation of dirty drafts. All acceptance limits and prior independent tests retained."
+  }
+}
