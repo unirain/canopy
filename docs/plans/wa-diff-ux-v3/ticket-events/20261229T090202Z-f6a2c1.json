@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T090202Z-f6a2c1",
+  "ticket": "wa-diff-ux-v3",
+  "type": "phase",
+  "at": "2026-12-29T09:02:02Z",
+  "seq": 1798534922705368000,
+  "branch": "main",
+  "data": {
+    "phase": "Executing",
+    "reason": "lim approved plan 0.2, spec 0.4, base c0b2352, TASK-001..007 and delegated approvals. Independent evaluation ac9ec838 90/100."
+  }
+}
