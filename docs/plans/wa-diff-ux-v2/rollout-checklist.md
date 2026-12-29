@@ -43,7 +43,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hard
 
 ## 备份和安装
 
-只在独立测试和只读审计通过、发布获批后进行。先退出 wa-diff，将下面的命令作为 Bash 脚本运行，保留输出的备份路径。使用 SQLite 在线备份，先验证新包，再将旧包移出应用程序目录。保留原来的 GitHub Desktop 和所有目标仓库。重新构建时核对新哈希并重新验收。
+只在独立测试和只读审计通过、发布获批后进行。先退出 wa-diff，将下面的命令作为 Bash 脚本运行，保留输出的备份路径。使用 SQLite 的 .backup 获取一致快照。此处使用普通连接以便 SQLite 为 WAL 模式数据库创建临时共享内存文件。先验证新包，再将旧包移出应用程序目录。保留原来的 GitHub Desktop 和所有目标仓库。重新构建时核对新哈希并重新验收。
 
 ~~~bash
 export APP="$PWD/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/wa-diff.app"
@@ -63,11 +63,11 @@ codesign --verify --deep --strict "$LIVE"
 mkdir -p "$SUPPORT/backups"
 SAVE=$(mktemp -d "$SUPPORT/backups/ux-v2-$(date +%Y%m%d-%H%M%S).XXXXXX")
 printf 'Backup %s\n' "$SAVE"
-sqlite3 -readonly "$DB" ".backup '$SAVE/wa-diff.db'"
+sqlite3 "$DB" ".backup '$SAVE/wa-diff.db'"
 chmod 600 "$SAVE/wa-diff.db"
-test "$(sqlite3 -readonly "$SAVE/wa-diff.db" 'PRAGMA integrity_check;')" = ok
+test "$(sqlite3 "$SAVE/wa-diff.db" 'PRAGMA integrity_check;')" = ok
 verify_rows () {
-  sqlite3 -readonly "$DB" "ATTACH DATABASE '$SAVE/wa-diff.db' AS original;
+  sqlite3 "$DB" "ATTACH DATABASE '$SAVE/wa-diff.db' AS original;
   SELECT (SELECT COUNT(*) FROM workspaces)=(SELECT COUNT(*) FROM original.workspaces)
   AND (SELECT COUNT(*) FROM repos)=(SELECT COUNT(*) FROM original.repos)
   AND (SELECT COUNT(*) FROM annotations)=(SELECT COUNT(*) FROM original.annotations)
@@ -110,19 +110,21 @@ LIVE=/Applications/wa-diff.app
 DB="$HOME/Library/Application Support/wa-diff/wa-diff.db"
 NOW=$(mktemp -d "$SAVE/before-rollback.XXXXXX")
 codesign --verify --deep --strict "$SAVE/wa-diff-v1.app"
-sqlite3 -readonly "$DB" ".backup '$NOW/wa-diff.db'"
+sqlite3 "$DB" ".backup '$NOW/wa-diff.db'"
 mv "$LIVE" "$NOW/wa-diff-v2.app"
 ditto "$SAVE/wa-diff-v1.app" "$LIVE"
 codesign --verify --deep --strict "$LIVE"
 # 仅在需要回退数据库时预先设置 RESTORE_DB=1
 if test "${RESTORE_DB:-0}" = 1; then
-  test "$(sqlite3 -readonly "$SAVE/wa-diff.db" 'PRAGMA integrity_check;')" = ok
+  test "$(sqlite3 "$SAVE/wa-diff.db" 'PRAGMA integrity_check;')" = ok
   sqlite3 "$DB" ".restore '$SAVE/wa-diff.db'"
   chmod 600 "$DB"
-  sqlite3 -readonly "$DB" 'PRAGMA integrity_check;'
+  sqlite3 "$DB" 'PRAGMA integrity_check;'
 fi
 open "$LIVE"
 ~~~
+
+安装和恢复已在临时目录演练，使用原应用副本、签名候选包和测试数据库。恢复后的旧程序逐字节一致，SQLite 完整性检查和仓库计数均通过。
 
 ## 七天实际使用记录
 
