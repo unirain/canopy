@@ -112,6 +112,11 @@ pub fn is_navigation_allowed(url_str: &str) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Resolve the allowlisted login environment while the native window loads.
+    // Commands share this OnceLock and still resolve lazily if the thread cannot start.
+    let _ = std::thread::Builder::new()
+        .name("environment-probe".into())
+        .spawn(crate::env::EnvResolver::global);
     let state = AppState::new_default();
     state
         .diagnostics
@@ -240,6 +245,15 @@ pub fn run() {
             use tauri::{WebviewUrl, WebviewWindowBuilder};
             if let Some(win_cfg) = app.config().app.windows.first() {
                 let mut cfg = win_cfg.clone();
+                // Limit initial backing-store allocation at Retina pixel densities.
+                // Resizing and the configured minimum are unaffected.
+                if app
+                    .primary_monitor()?
+                    .is_some_and(|m| m.scale_factor() > 1.0)
+                {
+                    cfg.width = cfg.width.min(1280.0);
+                    cfg.height = cfg.height.min(800.0);
+                }
                 if std::env::var_os("WA_DIFF_BENCH_ROOT").is_some() {
                     cfg.url = WebviewUrl::App("index.html?mode=prototype".into());
                 }
