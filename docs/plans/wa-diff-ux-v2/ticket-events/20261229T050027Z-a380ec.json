@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T050027Z-a380ec",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T05:00:27Z",
+  "seq": 1798520427629266000,
+  "branch": "feat/ux-task-006-release-build-and-rollout",
+  "data": {
+    "task": "TASK-006",
+    "status": "Done",
+    "commit": "",
+    "note": "Signed 71919359, five cold launches 663 ms p95/349 ms refresh, 210.46 MB idle, 2 ms asleep timer. DB SHA unchanged."
+  }
+}
