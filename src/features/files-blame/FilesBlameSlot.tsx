@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { formatAppErrorSummary } from '../../i18n/zhCN';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   FolderTree,
@@ -12,21 +13,16 @@ import {
 } from 'lucide-react';
 import type { AppError, BlameLine } from '../../types/ipc';
 import type { FilesBlameSlotProps } from '../../types/slots';
+import './files.css';
 import { RepoFilesTree } from './RepoFilesTree';
 import { FileViewerWithBlame } from './FileViewerWithBlame';
 import type { LineRangeSelection } from './FileViewerWithBlame';
 import { HistoryPanel } from './HistoryPanel';
 
 function formatIpcError(err: unknown, fallback: string): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object') {
-    const appErr = err as Partial<AppError>;
-    if (appErr.message) {
-      return appErr.code ? `[${appErr.code}] ${appErr.message}` : appErr.message;
-    }
-    if (err instanceof Error) return err.message;
-  }
-  return fallback;
+  const message = (err as Partial<AppError>)?.message ?? '';
+  if (/binary file/i.test(message)) return '无法以文本方式显示二进制文件';
+  return message ? formatAppErrorSummary(err) : fallback;
 }
 
 export function FilesBlameSlot({
@@ -53,6 +49,18 @@ export function FilesBlameSlot({
   const [selectedRange, setSelectedRange] = useState<LineRangeSelection | null>(
     initialLineRange ?? null
   );
+
+  // On a narrow work surface leave room for the viewer between the two inspectors.
+  const browser = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = browser.current;
+    if (!el || !historyOpen || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width < 860) setTreeOpen(false);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [historyOpen]);
 
   // Repo files tree state (`files_tab` only).
   const [repoFiles, setRepoFiles] = useState<string[]>([]);
@@ -126,7 +134,7 @@ export function FilesBlameSlot({
         });
       } catch (err) {
         if (!cancelled) {
-          setFilesError(formatIpcError(err, 'Failed to list repository files'));
+          setFilesError(formatIpcError(err, '无法获取仓库文件列表'));
           setRepoFiles([]);
         }
       } finally {
@@ -166,7 +174,7 @@ export function FilesBlameSlot({
         }
       } catch (err) {
         if (!cancelled) {
-          setContentError(formatIpcError(err, 'Failed to read file'));
+          setContentError(formatIpcError(err, '无法读取文件'));
           setFileContent(null);
         }
       } finally {
@@ -212,7 +220,7 @@ export function FilesBlameSlot({
         }
       } catch (err) {
         if (!cancelled) {
-          setBlameError(formatIpcError(err, 'Failed to load Git blame'));
+          setBlameError(formatIpcError(err, '无法载入 Blame'));
           setBlameLines([]);
         }
       } finally {
@@ -295,7 +303,7 @@ export function FilesBlameSlot({
         >
           <div
             role="tablist"
-            aria-label="Drawer view"
+            aria-label="面板视图"
             style={{
               display: 'inline-flex',
               padding: 2,
@@ -354,7 +362,7 @@ export function FilesBlameSlot({
               }}
             >
               <History size={11} />
-              History
+              历史
             </button>
           </div>
 
@@ -415,7 +423,7 @@ export function FilesBlameSlot({
   // Full-Width `files_tab` 3-Pane Mode (`RepoFilesTree` | `FileViewerWithBlame` | collapsible `HistoryPanel`).
   return (
     <div
-      data-testid="files-blame-slot-files_tab"
+      data-testid="files-blame-slot-files_tab" className="files-browser" ref={browser}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -446,12 +454,16 @@ export function FilesBlameSlot({
             className="btn"
             data-testid="files-tab-toggle-tree"
             aria-pressed={treeOpen}
-            title={treeOpen ? 'Hide repository tree' : 'Show repository tree'}
+            title={treeOpen ? '隐藏文件列表' : '显示文件列表'}
             style={{ padding: '3px 7px', height: 24, fontSize: 11 }}
-            onClick={() => setTreeOpen((v) => !v)}
+            onClick={(event) => {
+              const narrow = event.currentTarget.closest('.files-browser')?.clientWidth;
+              if (!treeOpen && narrow && narrow < 860) setHistoryOpen(false);
+              setTreeOpen(!treeOpen);
+            }}
           >
             {treeOpen ? <PanelLeftClose size={12} /> : <PanelLeftOpen size={12} />}
-            Files
+            文件
           </button>
 
           <span
@@ -474,7 +486,7 @@ export function FilesBlameSlot({
           </span>
 
           <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-            Tracked working-tree &amp; HEAD files (incl. unchanged)
+            已跟踪文件（含未改动文件）
           </span>
         </div>
 
@@ -488,7 +500,7 @@ export function FilesBlameSlot({
             onClick={() => setHistoryOpen((v) => !v)}
           >
             {historyOpen ? <PanelRightClose size={12} /> : <PanelRightOpen size={12} />}
-            History Panel
+            历史面板
           </button>
         </div>
       </header>

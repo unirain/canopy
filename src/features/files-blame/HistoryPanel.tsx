@@ -1,3 +1,4 @@
+import { formatAppErrorSummary } from '../../i18n/zhCN';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -11,7 +12,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import type { AppError, FileHistoryEntry } from '../../types/ipc';
+import type { FileHistoryEntry } from '../../types/ipc';
 import type { LineRangeSelection } from './FileViewerWithBlame';
 
 const PAGE_STEP = 50;
@@ -29,29 +30,19 @@ export interface HistoryPanelProps {
   onClose?: () => void;
 }
 
-function formatError(err: unknown): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object') {
-    const appErr = err as Partial<AppError>;
-    if (appErr.message) {
-      return appErr.code ? `[${appErr.code}] ${appErr.message}` : appErr.message;
-    }
-    if (err instanceof Error) return err.message;
-  }
-  return 'Failed to load Git history';
-}
+const formatError = formatAppErrorSummary;
 
 function formatRelativeDate(timestampSec: number): string {
-  if (!timestampSec || timestampSec <= 0) return 'unknown date';
+  if (!timestampSec || timestampSec <= 0) return '日期未知';
   const nowSec = Math.floor(Date.now() / 1000);
   const diff = Math.max(0, nowSec - timestampSec);
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
   const days = Math.floor(diff / 86400);
-  if (days < 30) return `${days}d ago`;
-  if (days < 365) return `${Math.floor(days / 30)}mo ago`;
-  return `${Math.floor(days / 365)}y ago`;
+  if (days < 30) return `${days} 天前`;
+  if (days < 365) return `${Math.floor(days / 30)} 个月前`;
+  return `${Math.floor(days / 365)} 年前`;
 }
 
 function formatFullDate(timestampSec: number): string {
@@ -182,7 +173,7 @@ export function HistoryPanel({
         parsedStart < 1 ||
         parsedEnd < parsedStart
       ) {
-        setRangeValidationError('Enter valid lines (1 ≤ start ≤ end)');
+        setRangeValidationError('请输入有效行号，起始行至少为 1 且不超过结束行');
         return;
       }
       setRangeValidationError(null);
@@ -193,7 +184,7 @@ export function HistoryPanel({
 
   return (
     <section
-      aria-label="File and line history"
+      aria-label="文件与行历史"
       data-testid="history-panel"
       style={{
         display: 'flex',
@@ -224,7 +215,7 @@ export function HistoryPanel({
       >
         <div
           role="tablist"
-          aria-label="History mode"
+          aria-label="历史范围"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -257,7 +248,7 @@ export function HistoryPanel({
             }}
           >
             <History size={11} />
-            File (--follow)
+            文件历史 (--follow)
           </button>
           <button
             type="button"
@@ -281,7 +272,7 @@ export function HistoryPanel({
             }}
           >
             <Layers size={11} />
-            Line (-L)
+            行历史 (-L)
           </button>
         </div>
 
@@ -299,7 +290,7 @@ export function HistoryPanel({
           <button
             type="button"
             className="btn"
-            aria-label="Refresh history"
+            aria-label="刷新历史"
             data-testid="history-refresh-btn"
             style={{ padding: '2px 6px', height: 24 }}
             onClick={() => setRefreshTick((t) => t + 1)}
@@ -311,7 +302,7 @@ export function HistoryPanel({
             <button
               type="button"
               className="btn"
-              aria-label="Close history panel"
+              aria-label="关闭历史面板"
               data-testid="history-close-btn"
               style={{ padding: '2px 6px', height: 24 }}
               onClick={onClose}
@@ -339,12 +330,12 @@ export function HistoryPanel({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
-              Lines:
+              行号
             </span>
             <input
               type="number"
               min={1}
-              aria-label="Start line"
+              aria-label="起始行"
               data-testid="line-history-start-input"
               value={startInput}
               onChange={(e) => setStartInput(e.target.value)}
@@ -359,11 +350,11 @@ export function HistoryPanel({
                 fontSize: 11.5,
               }}
             />
-            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>to</span>
+            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>至</span>
             <input
               type="number"
               min={1}
-              aria-label="End line"
+              aria-label="结束行"
               data-testid="line-history-end-input"
               value={endInput}
               onChange={(e) => setEndInput(e.target.value)}
@@ -385,7 +376,7 @@ export function HistoryPanel({
               style={{ padding: '2px 8px', height: 24, fontSize: 11 }}
               disabled={!filePath}
             >
-              Trace
+              追溯
             </button>
           </div>
           {rangeValidationError && (
@@ -412,7 +403,7 @@ export function HistoryPanel({
           }}
         >
           <Clock size={12} style={{ flexShrink: 0 }} />
-          <span>Shallow history boundary reached — older commits are truncated.</span>
+          <span>已到浅克隆边界，更早的提交不可用。</span>
         </div>
       )}
 
@@ -437,7 +428,7 @@ export function HistoryPanel({
               fontSize: 12,
             }}
           >
-            Select a file to inspect its commit history.
+            选择文件以查看提交历史。
           </div>
         ) : activeTab === 'line' && !lineRange ? (
           <div
@@ -450,8 +441,8 @@ export function HistoryPanel({
               lineHeight: 1.5,
             }}
           >
-            Click a line number (or Shift-click a range) in the file viewer, or enter a line range
-            above to run <code className="mono">git log -L</code>.
+            点按行号或按住 Shift 选择行范围，也可在上方输入行号执行 <code className="mono">git log -L</code>。
+
           </div>
         ) : isLoading && entries.length === 0 ? (
           <div
@@ -463,7 +454,7 @@ export function HistoryPanel({
               fontSize: 12,
             }}
           >
-            Loading {activeTab === 'file' ? 'file' : 'line'} history…
+            正在载入{activeTab === 'file' ? '文件' : '行'}历史…
           </div>
         ) : error ? (
           <div
@@ -494,8 +485,8 @@ export function HistoryPanel({
             }}
           >
             {activeTab === 'file'
-              ? 'Untracked file or no Git commit history yet.'
-              : `No committed history found for lines ${lineRange?.start}–${lineRange?.end}.`}
+              ? '文件未跟踪或暂无提交记录。'
+              : `未找到这些行的提交记录 ${lineRange?.start}–${lineRange?.end}.`}
           </div>
         ) : (
           <>
@@ -507,7 +498,7 @@ export function HistoryPanel({
                   type="button"
                   data-testid={`history-entry-${entry.sha}`}
                   onClick={() => onInspectCommit(entry.sha)}
-                  title={`Inspect commit ${entry.sha}`}
+                  title={`查看提交 ${entry.sha}`}
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
@@ -539,7 +530,7 @@ export function HistoryPanel({
                         flex: 1,
                       }}
                     >
-                      {entry.subject || '(no commit message)'}
+                      {entry.subject || '（无提交信息）'}
                     </span>
                     <ExternalLink
                       size={11}
@@ -561,7 +552,7 @@ export function HistoryPanel({
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
                       }}
-                      title={`Renamed from ${entry.oldPath} to ${targetPath}`}
+                      title={`重命名自 ${entry.oldPath} →${targetPath}`}
                     >
                       <span>{entry.oldPath}</span>
                       <ArrowRight size={10} style={{ flexShrink: 0 }} />
@@ -626,7 +617,7 @@ export function HistoryPanel({
                   fontSize: 11.5,
                 }}
               >
-                Load More (up to {Math.min(limit + PAGE_STEP, MAX_HISTORY_LIMIT)})
+                载入更多（最多 {Math.min(limit + PAGE_STEP, MAX_HISTORY_LIMIT)} 条）
               </button>
             )}
 
@@ -639,7 +630,7 @@ export function HistoryPanel({
                   padding: '4px 0',
                 }}
               >
-                Showing maximum {MAX_HISTORY_LIMIT} commits
+                已显示上限 {MAX_HISTORY_LIMIT} 条提交
               </div>
             )}
           </>

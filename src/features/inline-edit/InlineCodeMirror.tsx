@@ -27,7 +27,7 @@ export function detectLanguageLabel(filePath: string): string {
   if (lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.xml') || lower.endsWith('.svg')) {
     return 'HTML';
   }
-  return 'Plain Text';
+  return '纯文本';
 }
 
 function shouldUseTextareaFallback(): boolean {
@@ -410,7 +410,7 @@ export function InlineCodeMirror({
         }}
       >
         <textarea
-          aria-label={`Inline code editor for ${filePath}`}
+          aria-label={`代码编辑器 ${filePath}`}
           data-testid="inline-editor-textarea"
           className="mono"
           readOnly={readOnly}
@@ -475,7 +475,7 @@ export function InlineCodeMirror({
             zIndex: 2,
           }}
         >
-          Loading CodeMirror 6 ({detectLanguageLabel(filePath)})…
+          正在载入 CodeMirror 6 ({detectLanguageLabel(filePath)})…
         </div>
       )}
       <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight: 260 }} />

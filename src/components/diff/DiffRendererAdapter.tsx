@@ -9,7 +9,6 @@ import type {
 import {
   FileDiff,
   MultiFileDiff,
-  Virtualizer,
   WorkerPoolContextProvider,
   useVirtualizer,
   useWorkerPool,
@@ -19,6 +18,7 @@ import type {
   WorkerInitializationRenderOptions,
   WorkerPoolOptions,
 } from '@pierre/diffs/react';
+import { DiffVirtualizer } from './DiffVirtualizer';
 import type { DiffFileEntry } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
 
@@ -128,7 +128,7 @@ export function DiffWorkerPoolProvider({
         const message =
           'message' in event && typeof event.message === 'string' && event.message.length > 0
             ? event.message
-            : 'Diff Shiki worker initialization error';
+            : 'Diff 语法高亮初始化失败';
         lastWorkerErrorMessage = message;
         onWorkerErrorRef.current?.(message);
       },
@@ -162,7 +162,7 @@ export function DiffWorkerPoolProvider({
   );
 }
 
-export { Virtualizer as DiffVirtualizer, useWorkerPool as useDiffWorkerPool };
+export { DiffVirtualizer, useWorkerPool as useDiffWorkerPool };
 
 /**
  * Synthesizes a standard unified diff string from structured DiffFileEntry hunks
@@ -458,10 +458,10 @@ function FallbackDiffRenderer({
           +{file.insertions} / -{file.deletions}
         </span>
       </div>
-      <div role="list" aria-label={`Diff lines for ${file.path}`}>
+      <div role="list" aria-label={`Diff 行 · ${file.path}`}>
         {rows.length === 0 ? (
           <div style={{ padding: 12, color: 'var(--text-muted)' }}>
-            No textual diff lines to display.
+            暂无文本差异。
           </div>
         ) : (
           rows.map((row) => {
@@ -650,7 +650,7 @@ function PierreDiffRendererInner({
         className={className ? `mono ${className}` : 'mono'}
         style={{ padding: 14, color: 'var(--text-muted)', ...style }}
       >
-        {file.path} (+{file.insertions}/-{file.deletions}) — No textual diff hunks
+        {file.path} (+{file.insertions}/-{file.deletions}) — 暂无文本 Hunk
       </div>
     );
   }
@@ -711,12 +711,12 @@ export function DiffRendererAdapter(props: DiffRendererAdapterProps) {
 
   if (props.virtualized && existingVirtualizer == null) {
     content = (
-      <Virtualizer
+      <DiffVirtualizer
         config={COMPACT_VIRTUALIZER_CONFIG}
         style={{ height: '100%', overflow: 'auto' }}
       >
         {content}
-      </Virtualizer>
+      </DiffVirtualizer>
     );
   }
 

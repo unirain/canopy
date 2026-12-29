@@ -59,18 +59,18 @@ export function ViewedBadge({
   };
 
   const label = isStale
-    ? 'Needs Re-review (Stale)'
+    ? '需重审'
     : isViewed
-      ? 'Viewed'
-      : 'Unviewed';
+      ? '已审阅'
+      : '未审阅';
 
   const title = errorMessage
-    ? `Failed to update viewed state: ${errorMessage}`
+    ? `无法更新审阅状态 · ${errorMessage}`
     : isStale
-      ? 'Diff changed since last review — click to re-mark as Viewed'
+      ? '上次审阅后 Diff 有变化，点按可重新标为已审阅'
       : isViewed
-        ? 'Marked Viewed — click to mark Unviewed'
-        : 'Mark this file as Viewed';
+        ? '已审阅，点按可取消'
+        : '标为已审阅';
 
   return (
     <button
@@ -78,7 +78,7 @@ export function ViewedBadge({
       data-testid={`viewed-badge-${file.path}`}
       data-viewed-status={effectiveStatus}
       aria-pressed={isViewed}
-      aria-label={`${label} for ${file.path}`}
+      aria-label={`${label} · ${file.path}`}
       disabled={isPending}
       title={title}
       onClick={handleClick}
@@ -118,7 +118,7 @@ export function ViewedBadge({
         <Circle size={10} aria-hidden="true" />
       ) : null}
       <span>
-        {isStale ? 'Re-review' : isViewed ? 'Viewed ✓' : 'Viewed'}
+        {isStale ? '需重审' : isViewed ? '已审阅 ✓' : '已审阅'}
       </span>
     </button>
   );

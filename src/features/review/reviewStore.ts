@@ -1,8 +1,8 @@
+import { formatAppErrorSummary } from '../../i18n/zhCN';
 import { invoke } from '@tauri-apps/api/core';
 import { create } from 'zustand';
 import type {
   Annotation,
-  AppError,
   CreateAnnotationInput,
   DiffFileEntry,
   ExportAnnotationsResult,
@@ -45,17 +45,7 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-export function formatReviewError(err: unknown): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object') {
-    const appErr = err as Partial<AppError>;
-    if (appErr.message) {
-      return appErr.code ? `[${appErr.code}] ${appErr.message}` : appErr.message;
-    }
-    if (err instanceof Error) return err.message;
-  }
-  return 'Unexpected review operation error';
-}
+export const formatReviewError = formatAppErrorSummary;
 
 export function extractDefaultRangeFromFile(file: DiffFileEntry): {
   side: 'old' | 'new';
@@ -319,7 +309,7 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
       set((state) => ({
         annotations: [...state.annotations.filter((a) => a.id !== created.id), created],
         composerDraft: null,
-        toastMessage: `Added note on ${created.filePath} (L${created.startLine}${
+        toastMessage: `已添加批注 ${created.filePath} (L${created.startLine}${
           created.endLine !== created.startLine ? `-L${created.endLine}` : ''
         })`,
       }));
@@ -385,10 +375,10 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
 
       const toast =
         result.noteCount === 0
-          ? 'No active review notes to export.'
+          ? '暂无可导出的批注。'
           : result.copiedToClipboard
-            ? `Copied ${result.noteCount} note${result.noteCount === 1 ? '' : 's'} across ${result.repoCount} repo${result.repoCount === 1 ? '' : 's'} / ${result.fileCount} file${result.fileCount === 1 ? '' : 's'} to clipboard.`
-            : `Formatted ${result.noteCount} note${result.noteCount === 1 ? '' : 's'}.`;
+            ? `已复制 ${result.repoCount} 个仓库、${result.fileCount} 个文件的 ${result.noteCount} 条批注。`
+            : `已整理 ${result.noteCount} 条批注。`;
 
       set({
         exportResult: result,
@@ -411,7 +401,7 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
       set({
         exportLoading: false,
         annotationsError: msg,
-        toastMessage: `Export failed: ${msg}`,
+        toastMessage: `导出失败 · ${msg}`,
       });
       throw err;
     }
@@ -423,8 +413,8 @@ export const useReviewStore = create<ReviewStoreState>((set, get) => ({
       const prunedCount = await invoke<number>('run_review_housekeeping');
       const status =
         prunedCount === 0
-          ? 'Housekeeping complete: nothing to prune (open & outdated notes preserved).'
-          : `Housekeeping pruned ${prunedCount} stale item${prunedCount === 1 ? '' : 's'} (open & outdated notes preserved).`;
+          ? '无需清理，所有待处理和已过期的批注均已保留。'
+          : `已清理 ${prunedCount} 条旧记录，待处理和已过期的批注均已保留。`;
       set({
         housekeepingLoading: false,
         housekeepingStatus: status,

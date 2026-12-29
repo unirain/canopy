@@ -91,12 +91,12 @@ export function UnsavedDraftGuard({
               id="unsaved-draft-guard-title"
               style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}
             >
-              Unsaved Inline Edits
+              有未保存的改动
             </h3>
           </div>
           <button
             type="button"
-            aria-label="Keep editing"
+            aria-label="继续编辑"
             disabled={saving}
             onClick={onCancel}
             style={{
@@ -114,11 +114,11 @@ export function UnsavedDraftGuard({
 
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
-            You have unsaved changes in{' '}
+            尚未保存{' '}
             <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
               {filePath}
             </code>
-            . Would you like to save before leaving edit mode?
+            的改动。离开前要保存吗？
           </p>
 
           <div
@@ -137,7 +137,7 @@ export function UnsavedDraftGuard({
               disabled={saving}
               onClick={onCancel}
             >
-              Cancel
+              取消
             </button>
             <button
               type="button"
@@ -147,7 +147,7 @@ export function UnsavedDraftGuard({
               onClick={onDiscard}
             >
               <Trash2 size={13} />
-              Discard Draft
+              放弃草稿
             </button>
             <button
               type="button"
@@ -157,7 +157,7 @@ export function UnsavedDraftGuard({
               onClick={onSave}
             >
               <Save size={13} />
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? '正在保存…' : '保存'}
             </button>
           </div>
         </div>

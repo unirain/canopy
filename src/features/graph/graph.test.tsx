@@ -494,6 +494,24 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     });
 
     // Clicking a regular commit invokes `onSelectCommit(sha)` (`AC-010`)
+    const requests: unknown[] = [];
+    const request = (event: Event) => requests.push((event as CustomEvent).detail);
+    window.addEventListener('wa-diff:git-op', request);
+    try {
+      fireEvent.click(view.getByTestId(`graph-row-revert-${headSha}`));
+      expect(selectedCommits).toEqual([]);
+      fireEvent.click(view.getByTestId('graph-revert-commit'));
+      expect(view.queryByTestId('graph-row-revert-WIP')).toBeNull();
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toMatchObject({
+        type: 'revert_commit', sha: headSha, worktreePath: '/tmp/wa-diff-repo',
+        subject: expect.any(String),
+      });
+      expect(requests[1]).toEqual(requests[0]);
+      expect(invokeSpy.mock.calls.some(([cmd]) => cmd === 'revert_commit')).toBe(false);
+    } finally {
+      window.removeEventListener('wa-diff:git-op', request);
+    }
     fireEvent.click(view.getByTestId(`graph-row-${headSha}`));
     expect(selectedCommits).toEqual([headSha]);
 
@@ -595,7 +613,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
 
     await waitFor(() => {
       expect(view.getByTestId('graph-empty-state')).toBeTruthy();
-      expect(view.getByText(/No commits in this repository yet/i)).toBeTruthy();
+      expect(view.getByText(/仓库还没有提交/i)).toBeTruthy();
     });
 
     // Apply a filter -> empty message reflects active filters with Clear Filters recovery
@@ -603,7 +621,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     fireEvent.submit(view.getByTestId('graph-filter-form'));
 
     await waitFor(() => {
-      expect(view.getByText(/No commits match the active filters/i)).toBeTruthy();
+      expect(view.getByText(/没有匹配的提交/i)).toBeTruthy();
     });
   });
 });

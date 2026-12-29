@@ -118,12 +118,12 @@ export function EditConflictModal({
               id="edit-conflict-modal-title"
               style={{ margin: 0, fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}
             >
-              External Edit Conflict Detected
+              文件已在外部修改
             </h3>
           </div>
           <button
             type="button"
-            aria-label="Close conflict dialog"
+            aria-label="关闭冲突提示"
             data-testid="conflict-close-btn"
             disabled={busy}
             onClick={onClose}
@@ -146,9 +146,9 @@ export function EditConflictModal({
             <code className="mono" style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
               {filePath}
             </code>{' '}
-            changed on disk after you opened inline edit mode (for example, edited or replaced by an
-            AI agent, IDE, or Git CLI). Your save was blocked so external edits were{' '}
-            <strong>not</strong> overwritten.
+            在编辑期间发生变化。已暂停保存，磁盘上的改动仍然保留。
+
+
           </p>
 
           <div
@@ -168,8 +168,8 @@ export function EditConflictModal({
             <div style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{conflictMessage}</div>
             {conflictDetails && <div className="mono">{conflictDetails}</div>}
             <div style={{ color: 'var(--text-muted)' }}>
-              Your unsaved draft ({draftLineCount} {draftLineCount === 1 ? 'line' : 'lines'}) is
-              still preserved in memory.
+              你的草稿（{draftLineCount} 行）仍保存在内存中。
+
             </div>
           </div>
 
@@ -190,7 +190,7 @@ export function EditConflictModal({
               }}
             >
               <Check size={14} />
-              <span>Draft copied to clipboard — you can safely reload disk now.</span>
+              <span>草稿已复制，可以重新载入磁盘内容。</span>
             </div>
           )}
 
@@ -205,7 +205,7 @@ export function EditConflictModal({
               style={{ background: 'var(--accent-hover)', color: '#ffffff' }}
             >
               <RefreshCw size={13} />
-              Keep External / Reload Disk
+              保留外部改动并重新载入
             </button>
 
             <button
@@ -216,7 +216,7 @@ export function EditConflictModal({
               onClick={onCopyDraft}
             >
               <Copy size={13} />
-              Copy My Draft to Clipboard
+              复制我的草稿
             </button>
           </div>
 
@@ -244,7 +244,7 @@ export function EditConflictModal({
               }}
             >
               <ShieldAlert size={14} />
-              <span>Overwrite Disk (Strong Confirmation)</span>
+              <span>覆盖磁盘文件（需确认）</span>
             </div>
             <label
               style={{
@@ -265,7 +265,7 @@ export function EditConflictModal({
                 style={{ marginTop: 2 }}
               />
               <span>
-                I understand this will permanently overwrite external disk edits to{' '}
+                我确认永久覆盖以下文件的外部改动{' '}
                 <code className="mono">{filePath}</code>.
               </span>
             </label>
@@ -277,7 +277,7 @@ export function EditConflictModal({
                 disabled={busy}
                 onClick={onClose}
               >
-                Return to Editor
+                返回编辑
               </button>
               <button
                 type="button"
@@ -286,7 +286,7 @@ export function EditConflictModal({
                 disabled={busy || !overwriteConfirmed}
                 onClick={onForceOverwrite}
               >
-                {busy ? 'Overwriting…' : 'Overwrite Disk'}
+                {busy ? '正在覆盖…' : '覆盖文件'}
               </button>
             </div>
           </div>

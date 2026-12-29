@@ -232,7 +232,7 @@ export function RepoFilesTree({
 
   return (
     <aside
-      aria-label="Repository files tree"
+      aria-label="仓库文件列表"
       data-testid="repo-files-tree"
       style={{
         display: 'flex',
@@ -274,11 +274,11 @@ export function RepoFilesTree({
           <Search size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
           <input
             type="text"
-            aria-label="Filter repository files"
+            aria-label="搜索仓库文件"
             data-testid="repo-files-search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter tracked files..."
+            placeholder="搜索已跟踪文件"
             style={{
               flex: 1,
               minWidth: 0,
@@ -292,7 +292,7 @@ export function RepoFilesTree({
           {searchQuery && (
             <button
               type="button"
-              aria-label="Clear repository file filter"
+              aria-label="清除文件筛选"
               data-testid="repo-files-search-clear"
               onClick={() => setSearchQuery('')}
               style={{
@@ -312,9 +312,9 @@ export function RepoFilesTree({
           <button
             type="button"
             className="btn"
-            aria-label="Refresh repository files"
+            aria-label="刷新仓库文件"
             data-testid="repo-files-refresh"
-            title="Refresh tracked files"
+            title="刷新已跟踪文件"
             style={{ padding: '4px 6px', height: 26 }}
             onClick={onRefresh}
             disabled={isLoading}
@@ -328,7 +328,7 @@ export function RepoFilesTree({
       <div
         ref={scrollRef}
         role="tree"
-        aria-label="Tracked repository files"
+        aria-label="已跟踪的仓库文件"
         style={{
           flex: 1,
           minHeight: 0,
@@ -347,7 +347,7 @@ export function RepoFilesTree({
               fontSize: 12,
             }}
           >
-            Loading tracked files…
+            正在载入文件…
           </div>
         ) : error ? (
           <div
@@ -381,8 +381,8 @@ export function RepoFilesTree({
             <FileCode2 size={18} />
             <span>
               {normalizedQuery
-                ? `No tracked files match "${searchQuery.trim()}"`
-                : 'No tracked files in this worktree'}
+                ? `未找到匹配文件 "${searchQuery.trim()}"`
+                : '此 Worktree 暂无已跟踪文件'}
             </span>
           </div>
         ) : (
@@ -535,7 +535,7 @@ export function RepoFilesTree({
           flexShrink: 0,
         }}
       >
-        <span>Tracked files</span>
+        <span>已跟踪文件</span>
         <span className="mono">
           {normalizedQuery ? `${filteredFiles.length} / ${files.length}` : `${files.length}`}
         </span>

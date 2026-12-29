@@ -242,7 +242,7 @@ describe('FilesBlameSlot in files_tab mode', () => {
     await waitFor(() => {
       expect(view.getByTestId('blame-commit-btn-1').textContent).toBe('1111111');
       expect(view.getByTestId('blame-commit-btn-3').textContent).toBe('2222222');
-      expect(view.getByTestId('blame-uncommitted-label-4').textContent).toBe('Uncommitted');
+      expect(view.getByTestId('blame-uncommitted-label-4').textContent).toBe('未提交');
     });
 
     // Clicking blame commit SHA invokes `onInspectCommit(fullSha)`.
@@ -311,13 +311,13 @@ describe('FilesBlameSlot in files_tab mode', () => {
 
     fireEvent.click(view.getByTestId('toggle-blame-btn'));
     await waitFor(() => {
-      expect(view.getByTestId('blame-untracked-notice').textContent).toContain('Untracked file');
+      expect(view.getByTestId('blame-untracked-notice').textContent).toContain('未跟踪文件');
     });
 
     // Selecting a binary/unreadable file displays a clean viewer error card.
     fireEvent.click(view.getByTestId('repo-file-assets/binary.dat'));
     await waitFor(() => {
-      expect(view.getByTestId('file-viewer-error').textContent).toContain('binary file');
+      expect(view.getByTestId('file-viewer-error').textContent).toContain('二进制文件');
     });
   });
 });

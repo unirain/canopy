@@ -1,3 +1,4 @@
+import { WA_DIFF_CREATE_ANNOTATION_EVENT } from '../../types/slots';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -10,12 +11,13 @@ import { ViewedBadge } from './ViewedBadge';
 import { AnnotationThread } from './AnnotationThread';
 import {
   makeViewedKey,
+  isTauriRuntime,
   SELECT_LINE_RANGE_EVENT,
   useReviewStore,
   type LineRangeSelectionDetail,
 } from './reviewStore';
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
@@ -26,7 +28,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (target.isContentEditable) {
     return true;
   }
-  return target.closest('.cm-editor') !== null;
+  return target.closest('.cm-editor, [contenteditable=true], [contenteditable=""]') !== null;
 }
 
 export function ReviewOverlaySlot({
@@ -102,30 +104,22 @@ export function ReviewOverlaySlot({
 
   // Listen for `Cmd+Shift+A` (or `Ctrl+Shift+A`) shortcut and `wa-diff:select-line-range` events.
   useEffect(() => {
+    const createAnnotation = (event: Event) => {
+      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+      const host = containerRef.current?.closest('[data-active-card]');
+      if (host ? host.getAttribute('data-active-card') !== 'true'
+        : document.querySelector('[data-active-card="true"]')) return;
+      event.preventDefault();
+      openComposerForFile(file, scopeKey);
+    };
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape' && isOverlayOpen) {
         e.preventDefault();
         closeOverlay();
-        return;
-      }
-
-      if (
-        (e.metaKey || e.ctrlKey) &&
-        e.shiftKey &&
-        e.key.toLowerCase() === 'a'
-      ) {
-        if (isEditableTarget(e.target)) {
-          return;
-        }
-        const hostCard = containerRef.current?.closest('[data-active-card]');
-        const isActiveCard = hostCard
-          ? hostCard.getAttribute('data-active-card') === 'true'
-          : document.querySelector('[data-active-card="true"]') === null;
-        if (!isActiveCard) {
-          return;
-        }
-        e.preventDefault();
-        openComposerForFile(file, scopeKey);
+      } else if (!isTauriRuntime() && !e.repeat && (e.metaKey || e.ctrlKey) &&
+        e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+        createAnnotation(e);
       }
     };
 
@@ -145,9 +139,11 @@ export function ReviewOverlaySlot({
       });
     };
 
+    window.addEventListener(WA_DIFF_CREATE_ANNOTATION_EVENT, createAnnotation);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener(SELECT_LINE_RANGE_EVENT, handleSelectRange);
     return () => {
+      window.removeEventListener(WA_DIFF_CREATE_ANNOTATION_EVENT, createAnnotation);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener(SELECT_LINE_RANGE_EVENT, handleSelectRange);
     };
@@ -211,8 +207,8 @@ export function ReviewOverlaySlot({
           aria-expanded={isOverlayOpen}
           title={
             outdatedCount > 0
-              ? `${totalCount} review notes (${outdatedCount} outdated)`
-              : `${totalCount} review notes (${openCount} open)`
+              ? `${totalCount} 条批注 (${outdatedCount} 条已过期)`
+              : `${totalCount} 条批注 (${openCount} 条待处理)`
           }
           onClick={(e) => {
             e.stopPropagation();
@@ -246,8 +242,8 @@ export function ReviewOverlaySlot({
         type="button"
         className={`btn ${activeDraftForFile ? 'btn-primary' : ''}`}
         data-testid={`review-add-note-btn-${file.path}`}
-        aria-label={`Add review note for ${file.path}`}
-        title="Add review note (⌘⇧A)"
+        aria-label={`添加批注 · ${file.path}`}
+        title="添加批注 (⌘⇧A)"
         onClick={(e) => {
           e.stopPropagation();
           openComposerForFile(file, scopeKey);
@@ -260,14 +256,14 @@ export function ReviewOverlaySlot({
         }}
       >
         <MessageSquarePlus size={11} aria-hidden="true" />
-        {totalCount === 0 && <span>Note</span>}
+        {totalCount === 0 && <span>批注</span>}
       </button>
 
       {/* Collapsible Floating AnnotationThread Panel (escapes card overflow:hidden via position:fixed) */}
       {isOverlayOpen && (
         <div
           role="dialog"
-          aria-label={`Annotations panel for ${file.path}`}
+          aria-label={`批注 · ${file.path}`}
           data-testid={`review-overlay-panel-${file.path}`}
           onClick={(e) => e.stopPropagation()}
           style={{

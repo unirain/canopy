@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test';
 import { Window } from 'happy-dom';
-import { cleanup, fireEvent, render } from '@testing-library/react';
-import { ErrorBoundary } from './ErrorBoundary';
 
 if (typeof document === 'undefined') {
   const win = new Window();
@@ -15,6 +13,10 @@ if (typeof document === 'undefined') {
     MouseEvent: win.MouseEvent,
   });
 }
+
+// React DOM detects input support when imported, after the test window exists.
+const { cleanup, fireEvent, render } = await import('@testing-library/react');
+const { ErrorBoundary } = await import('./ErrorBoundary');
 
 afterEach(() => {
   cleanup();
@@ -41,14 +43,14 @@ describe('ErrorBoundary (OBS-003)', () => {
 
       expect(view.getByTestId('error-boundary-fallback')).toBeTruthy();
       expect(view.getByText(/Synthetic render failure/)).toBeTruthy();
-      expect(view.getByText(/SQLite review annotations/)).toBeTruthy();
+      expect(view.getByText(/批注、审阅进度/)).toBeTruthy();
 
       view.rerender(
         <ErrorBoundary onReload={onReload}>
           <Crasher shouldThrow={false} />
         </ErrorBoundary>
       );
-      fireEvent.click(view.getByRole('button', { name: 'Reload Workbench' }));
+      fireEvent.click(view.getByRole('button', { name: '重新载入工作台' }));
 
       expect(onReload).toHaveBeenCalledTimes(1);
       expect(view.getByTestId('healthy-child')).toBeTruthy();

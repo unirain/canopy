@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T024831Z-1f2b89",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T02:48:31Z",
+  "seq": 1798512511187361000,
+  "branch": "feat/ux-task-004-graph-notes-localization",
+  "data": {
+    "branch": "feat/ux-task-004-graph-notes-localization",
+    "base": "main@41e64e5f",
+    "tasks": [
+      "TASK-004"
+    ],
+    "purpose": "feat/ux-task-004-graph-notes-localization"
+  }
+}

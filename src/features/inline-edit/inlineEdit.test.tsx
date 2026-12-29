@@ -167,7 +167,7 @@ describe('InlineEditSlot Split & Unified layouts (FR-026, DEC-005)', () => {
     // CRLF badge + partially-staged working-tree notice banner
     expect(view.getByTestId('inline-edit-line-ending').textContent).toBe('CRLF');
     expect(view.getByTestId('inline-edit-staged-banner')).toBeTruthy();
-    expect(view.getByTestId('inline-edit-staged-banner').textContent).toContain('working tree only');
+    expect(view.getByTestId('inline-edit-staged-banner').textContent).toContain('编辑仅修改工作区');
 
     // Edit text and confirm dirty state + unsaved badge
     const textarea = view.getByTestId('inline-editor-textarea');
@@ -458,7 +458,7 @@ describe('EditConflictModal & read-only security states (FR-027, BR-005)', () =>
 
     const errorCard = view.getByTestId('inline-edit-readonly-error');
     expect(errorCard.getAttribute('data-error-code')).toBe('SYMLINK_READ_ONLY');
-    expect(errorCard.textContent).toContain('Symlink File Is Read-Only');
+    expect(errorCard.textContent).toContain('Symlink 仅可读取');
     expect((view.getByTestId('inline-edit-save-btn') as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(view.getByTestId('inline-edit-error-close'));

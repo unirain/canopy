@@ -108,7 +108,8 @@ export function NotesDrawer({
   // Close drawer cleanly on Escape key.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"], [aria-modal="true"]')) {
+        e.preventDefault();
         onClose();
       }
     };
@@ -238,30 +239,26 @@ export function NotesDrawer({
   };
 
   const tabs: Array<{ id: AnnotationFilterTab; label: string; count: number }> = [
-    { id: 'all', label: 'All', count: counts.all },
-    { id: 'open', label: 'Open', count: counts.open },
-    { id: 'outdated', label: 'Outdated', count: counts.outdated },
-    { id: 'resolved', label: 'Resolved', count: counts.resolved },
+    { id: 'all', label: '全部', count: counts.all },
+    { id: 'open', label: '待处理', count: counts.open },
+    { id: 'outdated', label: '已过期', count: counts.outdated },
+    { id: 'resolved', label: '已解决', count: counts.resolved },
   ];
 
   return (
     <aside
-      role="dialog"
-      aria-label="Review Notes Drawer"
+      role="complementary"
+      aria-label="审阅批注"
       data-testid="notes-drawer"
       style={{
-        position: 'fixed',
-        top: 44,
-        right: 0,
-        bottom: 0,
-        width: 460,
-        maxWidth: 'min(480px, 94vw)',
-        zIndex: 50,
+        flex: '0 0 clamp(306px, 24vw, 380px)',
+        minWidth: 0,
+        minHeight: 0,
+        overflowWrap: 'anywhere',
         display: 'flex',
         flexDirection: 'column',
         background: 'var(--bg-surface)',
         borderLeft: '1px solid var(--border-strong)',
-        boxShadow: '-10px 0 32px rgba(15, 23, 42, 0.2)',
       }}
     >
       {/* Drawer Header */}
@@ -279,9 +276,9 @@ export function NotesDrawer({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
           <MessageSquareText size={15} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          <strong style={{ fontSize: 13.5 }}>Review Notes</strong>
+          <strong style={{ fontSize: 13.5 }}>审阅批注</strong>
           <span className="badge mono" data-testid="notes-active-count">
-            {counts.active} active
+            {counts.active} 条待处理
           </span>
         </div>
 
@@ -289,7 +286,7 @@ export function NotesDrawer({
           <button
             type="button"
             className="btn"
-            aria-label="Refresh review notes"
+            aria-label="刷新批注"
             disabled={annotationsLoading}
             onClick={() => void loadAnnotations(effectiveWorktreePath, null)}
             style={{ padding: '3px 7px', fontSize: 11 }}
@@ -299,7 +296,7 @@ export function NotesDrawer({
           <button
             type="button"
             className="btn"
-            aria-label="Close review notes drawer"
+            aria-label="关闭审阅批注"
             data-testid="notes-drawer-close"
             onClick={onClose}
             style={{ padding: '3px 7px' }}
@@ -324,7 +321,7 @@ export function NotesDrawer({
         {worktree && (
           <div
             role="group"
-            aria-label="Notes scope"
+            aria-label="批注范围"
             style={{ display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <button
@@ -332,9 +329,9 @@ export function NotesDrawer({
               data-testid="notes-scope-all"
               className={`btn ${scopeFilter === 'all' ? 'btn-primary' : ''}`}
               onClick={() => setScopeFilter('all')}
-              style={{ padding: '3px 9px', fontSize: 11.5 }}
+              style={{ padding: '3px 6px', fontSize: 11.5 }}
             >
-              All Repos
+              全部仓库
             </button>
             <button
               type="button"
@@ -342,23 +339,23 @@ export function NotesDrawer({
               className={`btn ${scopeFilter === 'current_worktree' ? 'btn-primary' : ''}`}
               onClick={() => setScopeFilter('current_worktree')}
               style={{
-                padding: '3px 9px',
+                padding: '3px 6px',
                 fontSize: 11.5,
-                maxWidth: 260,
+                maxWidth: '68%',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
               title={`${worktree.repoName} / ${worktree.name}`}
             >
-              Current Worktree ({worktree.repoName})
+              当前 Worktree
             </button>
           </div>
         )}
 
         <div
           role="tablist"
-          aria-label="Filter notes by status"
+          aria-label="按状态筛选批注"
           style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
         >
           {tabs.map((tab) => {
@@ -375,7 +372,7 @@ export function NotesDrawer({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 5,
-                  padding: '3px 9px',
+                  padding: '3px 6px',
                   borderRadius: 999,
                   fontSize: 11.5,
                   fontWeight: 600,
@@ -429,7 +426,7 @@ export function NotesDrawer({
           </span>
           <button
             type="button"
-            aria-label="Dismiss notification"
+            aria-label="关闭通知"
             onClick={() => setToastMessage(null)}
             style={{
               background: 'transparent',
@@ -505,15 +502,13 @@ export function NotesDrawer({
             }}
           >
             <strong style={{ fontSize: 11.5 }}>
-              Exported Markdown ({exportResult.noteCount}{' '}
-              {exportResult.noteCount === 1 ? 'note' : 'notes'} · {exportResult.repoCount}{' '}
-              {exportResult.repoCount === 1 ? 'repo' : 'repos'} · {exportResult.fileCount}{' '}
-              {exportResult.fileCount === 1 ? 'file' : 'files'})
+              Markdown · {exportResult.repoCount} 个仓库 · {exportResult.fileCount} 个文件 · {exportResult.noteCount} 条批注
+
             </strong>
             <button
               type="button"
               className="btn"
-              aria-label="Hide export preview"
+              aria-label="隐藏导出预览"
               onClick={() => setExportPreviewOpen(false)}
               style={{ padding: '2px 5px' }}
             >
@@ -564,7 +559,7 @@ export function NotesDrawer({
               fontSize: 12.5,
             }}
           >
-            Loading review notes…
+            正在载入批注…
           </div>
         ) : groupedNotes.length === 0 ? (
           <div
@@ -581,11 +576,11 @@ export function NotesDrawer({
           >
             <MessageSquareText size={26} style={{ opacity: 0.5 }} />
             <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-              No {activeFilter === 'all' ? '' : `${activeFilter} `}review notes
+              暂无匹配的批注
             </strong>
             <span style={{ fontSize: 12, maxWidth: 300 }}>
-              Click <strong>+ Note</strong> on any diff file card or press{' '}
-              <kbd className="mono">⌘⇧A</kbd> to record feedback for AI coding agents or teammates.
+              点按文件上的 <strong>添加批注</strong> 或按{' '}
+              <kbd className="mono">⌘⇧A</kbd> 记录审阅意见。
             </span>
           </div>
         ) : (
@@ -690,7 +685,7 @@ export function NotesDrawer({
                             setEditBody(ann.bodyMarkdown);
                           }}
                           style={{ padding: '2px 6px', fontSize: 11 }}
-                          title="Edit note"
+                          title="编辑批注"
                         >
                           <Edit3 size={11} />
                         </button>
@@ -701,7 +696,7 @@ export function NotesDrawer({
                           disabled={isBusy}
                           onClick={() => void handleToggleResolve(ann)}
                           style={{ padding: '2px 6px', fontSize: 11 }}
-                          title={ann.status === 'resolved' ? 'Reopen note' : 'Resolve note'}
+                          title={ann.status === 'resolved' ? '重新打开' : '解决批注'}
                         >
                           {ann.status === 'resolved' ? (
                             <RotateCcw size={11} />
@@ -713,11 +708,11 @@ export function NotesDrawer({
                           type="button"
                           className="btn"
                           data-testid={`drawer-note-delete-${ann.id}`}
-                          aria-label={`Delete note ${ann.id}`}
+                          aria-label={`删除批注 ${ann.id}`}
                           disabled={isBusy}
                           onClick={() => void handleDelete(ann)}
                           style={{ padding: '2px 6px', fontSize: 11, color: 'var(--danger-fg)' }}
-                          title="Delete note"
+                          title="删除批注"
                         >
                           <Trash2 size={11} />
                         </button>
@@ -734,7 +729,7 @@ export function NotesDrawer({
                           borderRadius: 5,
                         }}
                       >
-                        Outdated — original anchored lines changed externally; comment preserved.
+                        代码已变更，已保留原批注。
                       </div>
                     )}
 
@@ -782,7 +777,7 @@ export function NotesDrawer({
                               setEditBody('');
                             }}
                           >
-                            Cancel
+                            取消
                           </button>
                           <button
                             type="button"
@@ -791,7 +786,7 @@ export function NotesDrawer({
                             disabled={isBusy || !editBody.trim()}
                             onClick={() => void handleSaveEdit(ann)}
                           >
-                            Save
+                            保存
                           </button>
                         </div>
                       </div>
@@ -837,7 +832,7 @@ export function NotesDrawer({
             checked={markExportedResolved}
             onChange={(e) => setMarkExportedResolved(e.target.checked)}
           />
-          <span>Mark exported notes as resolved</span>
+          <span>将已导出的批注标为已解决</span>
         </label>
 
         <div
@@ -853,12 +848,12 @@ export function NotesDrawer({
             className="btn"
             data-testid="notes-housekeeping-btn"
             disabled={housekeepingLoading}
-            title="Prune absent Viewed states and resolved notes older than 90 days (never deletes open or outdated notes)"
+            title="清理失效的审阅状态和超过 90 天的已解决批注，保留待处理和已过期的批注"
             onClick={handleHousekeeping}
-            style={{ fontSize: 11.5 }}
+            style={{ fontSize: 11.5, paddingInline: 7 }}
           >
             <Sparkles size={12} />
-            {housekeepingLoading ? 'Cleaning…' : 'Housekeeping'}
+            {housekeepingLoading ? '正在清理…' : '清理'}
           </button>
 
           <button
@@ -870,7 +865,7 @@ export function NotesDrawer({
             style={{ fontSize: 12 }}
           >
             <Copy size={12} />
-            {exportLoading ? 'Exporting…' : 'Export Notes (Markdown)'}
+            {exportLoading ? '正在导出…' : '复制批注给 AI (Markdown)'}
           </button>
         </div>
       </footer>

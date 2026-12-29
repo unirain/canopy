@@ -189,13 +189,13 @@ export function formatCompactRelativeTime(timestampSec: number): string {
   if (!timestampSec || timestampSec <= 0) return '—';
   const nowSec = Math.floor(Date.now() / 1000);
   const diff = Math.max(0, nowSec - timestampSec);
-  if (diff < 60) return 'now';
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return `${Math.floor(diff / 60)}分`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}时`;
   const days = Math.floor(diff / 86400);
-  if (days < 30) return `${days}d`;
-  if (days < 365) return `${Math.floor(days / 30)}mo`;
-  return `${Math.floor(days / 365)}y`;
+  if (days < 30) return `${days}天`;
+  if (days < 365) return `${Math.floor(days / 30)}月`;
+  return `${Math.floor(days / 365)}年`;
 }
 
 function blameRecencyColor(line: BlameLine): string {
@@ -316,11 +316,11 @@ export function FileViewerWithBlame({
       >
         <FileCode2 size={24} />
         <strong style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
-          Select a repository file
+          选择仓库中的文件
         </strong>
         <span style={{ fontSize: 12, maxWidth: 320 }}>
-          Browse tracked files (including unchanged files) to inspect contents, on-demand Git Blame,
-          and file or line-range history.
+          选择一个已跟踪的文件，查看内容、Blame、文件历史或行历史。
+
         </span>
       </div>
     );
@@ -328,9 +328,10 @@ export function FileViewerWithBlame({
 
   return (
     <section
-      aria-label={`File viewer for ${filePath}`}
+      aria-label={`查看文件 ${filePath}`}
       data-testid="file-viewer-with-blame"
       style={{
+        containerType: 'inline-size',
         flex: 1,
         minWidth: 0,
         minHeight: 0,
@@ -384,7 +385,7 @@ export function FileViewerWithBlame({
           )}
           {sourceLines.length > 0 && (
             <span className="badge mono" style={{ fontSize: 10.5, flexShrink: 0 }}>
-              {sourceLines.length} lines
+              {sourceLines.length} 行
             </span>
           )}
           {!compact && !selectedRange && sourceLines.length > 0 && (
@@ -396,14 +397,14 @@ export function FileViewerWithBlame({
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
-              title="Click a line number (Shift-click for range) to trace Line History (-L)"
+              className="history-hint" title="点按行号追溯行历史，按住 Shift 可选择多行"
             >
-              · Click line # for -L history
+              · 点按行号查看行历史
             </span>
           )}
           {blameEnabled && isLoadingBlame && (
             <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-              Loading blame…
+              正在载入 Blame…
             </span>
           )}
         </div>
@@ -418,7 +419,7 @@ export function FileViewerWithBlame({
             onClick={onToggleBlame}
           >
             <GitCommitHorizontal size={11} />
-            {blameEnabled ? 'Blame On' : 'Blame'}
+            {blameEnabled ? '隐藏 Blame' : 'Blame'}
           </button>
 
           {!compact && (
@@ -430,7 +431,7 @@ export function FileViewerWithBlame({
               onClick={onOpenFileHistory}
             >
               <History size={11} />
-              History
+              历史
             </button>
           )}
         </div>
@@ -453,7 +454,7 @@ export function FileViewerWithBlame({
           }}
         >
           <span className="mono" style={{ color: 'var(--accent)', fontWeight: 600 }}>
-            Selected L{selectedRange.start}
+            已选 L{selectedRange.start}
             {selectedRange.end > selectedRange.start ? `–L${selectedRange.end}` : ''}
           </span>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -463,16 +464,16 @@ export function FileViewerWithBlame({
               data-testid="trigger-line-history-btn"
               style={{ padding: '2px 8px', height: 22, fontSize: 11 }}
               onClick={() => onOpenLineHistory(selectedRange)}
-              title="Inspect git log -L evolution for selected lines"
+              title="通过 git log -L 追溯所选行"
             >
               <Layers size={11} />
-              Line History (L{selectedRange.start}
+              行历史 (L{selectedRange.start}
               {selectedRange.end > selectedRange.start ? `-${selectedRange.end}` : ''})
             </button>
             <button
               type="button"
               className="btn"
-              aria-label="Clear line selection"
+              aria-label="清除选择"
               data-testid="clear-line-selection-btn"
               style={{ padding: '2px 5px', height: 22 }}
               onClick={() => {
@@ -504,7 +505,7 @@ export function FileViewerWithBlame({
           }}
         >
           <Info size={13} style={{ flexShrink: 0 }} />
-          <span>Untracked file — no Git blame history yet.</span>
+          <span>未跟踪文件，暂无 Blame 记录。</span>
         </div>
       )}
 
@@ -526,8 +527,8 @@ export function FileViewerWithBlame({
         >
           <Clock size={13} style={{ flexShrink: 0 }} />
           <span>
-            Shallow history boundary reached — commits prefixed with <code className="mono">^</code>{' '}
-            represent the shallow clone boundary.
+            已到浅克隆边界。带有 <code className="mono">^</code>{' '}
+            标记的提交可能缺少更早的历史。
           </span>
         </div>
       )}
@@ -549,7 +550,7 @@ export function FileViewerWithBlame({
           }}
         >
           <AlertTriangle size={13} style={{ flexShrink: 0 }} />
-          <span>Blame unavailable: {blameError}</span>
+          <span>无法读取 Blame · {blameError}</span>
         </div>
       )}
 
@@ -573,7 +574,7 @@ export function FileViewerWithBlame({
               fontSize: 12,
             }}
           >
-            Loading {filePath}…
+            正在载入 {filePath}…
           </div>
         ) : contentError ? (
           <div
@@ -593,7 +594,7 @@ export function FileViewerWithBlame({
             <AlertTriangle size={16} style={{ color: 'var(--warn-fg)', flexShrink: 0, marginTop: 1 }} />
             <div style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 600, fontSize: 12.5, marginBottom: 4 }}>
-                Unable to render file in viewer
+                无法显示文件
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)', wordBreak: 'break-word' }}>
                 {contentError}
@@ -610,12 +611,12 @@ export function FileViewerWithBlame({
               fontSize: 12,
             }}
           >
-            Empty file (0 lines)
+            空文件（0 行）
           </div>
         ) : (
           <div
             role="table"
-            aria-label="Source code lines"
+            aria-label="源代码"
             className="mono"
             style={{
               display: 'table',
@@ -639,7 +640,7 @@ export function FileViewerWithBlame({
 
               const blameTooltip = blame
                 ? blame.isUncommitted
-                  ? 'Uncommitted working-tree changes'
+                  ? '未提交的工作区改动'
                   : `${blame.shortSha} · ${blame.author}${blame.timestamp ? ` (${formatTooltipDate(blame.timestamp)})` : ''}\n${blame.summary}`
                 : undefined;
 
@@ -721,7 +722,7 @@ export function FileViewerWithBlame({
                               textOverflow: 'ellipsis',
                             }}
                           >
-                            Uncommitted
+                            未提交
                           </span>
                         ) : (
                           <>
@@ -729,7 +730,7 @@ export function FileViewerWithBlame({
                               type="button"
                               data-testid={`blame-commit-btn-${lineNum}`}
                               onClick={() => onInspectCommit(blame.sha)}
-                              title={`Inspect commit ${blame.shortSha}: ${blame.summary}`}
+                              title={`查看提交 ${blame.shortSha}: ${blame.summary}`}
                               style={{
                                 border: 'none',
                                 background: 'transparent',
@@ -792,7 +793,7 @@ export function FileViewerWithBlame({
                     <button
                       type="button"
                       data-testid={`line-num-${lineNum}`}
-                      title="Click to select line, Shift-click to select range for Line History"
+                      title="点按选择行，按住 Shift 选择多行查看历史"
                       onClick={(e) => handleLineNumberClick(lineNum, e.shiftKey)}
                       style={{
                         border: 'none',

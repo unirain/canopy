@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronDown, GitBranch, GitFork, Globe, Tag } from 'lucide-react';
+import { ChevronDown, GitBranch, GitFork, Globe, RotateCcw, Tag } from 'lucide-react';
 import type { CommitGraphNode } from '../../types/ipc';
 import {
   getLaneColor,
@@ -9,7 +9,7 @@ import {
 } from './laneLayout';
 import type { ComputedGraphLayout, GraphEdge, GraphRowLayout } from './laneLayout';
 
-export const GRAPH_ROW_HEIGHT = 36;
+export const GRAPH_ROW_HEIGHT = 48;
 export const GRAPH_LANE_SPACING = 16;
 export const GRAPH_LANE_PADDING_X = 14;
 const GRAPH_MAX_SVG_WIDTH = 260;
@@ -21,6 +21,7 @@ export interface CommitGraphCanvasProps {
   hasMore: boolean;
   isLoadingMore: boolean;
   onSelectRow: (node: CommitGraphNode) => void;
+  onRevert: (node: CommitGraphNode) => void;
   onActivateNode: (node: CommitGraphNode) => void;
   onLoadMore: () => void;
 }
@@ -54,19 +55,19 @@ export function formatRelativeTimestamp(unixSeconds: number, nowMs = Date.now())
   }
   const diffSec = Math.floor(nowMs / 1000 - unixSeconds);
   if (diffSec < 60) {
-    return 'just now';
+    return '刚刚';
   }
   if (diffSec < 3600) {
-    return `${Math.floor(diffSec / 60)}m ago`;
+    return `${Math.floor(diffSec / 60)} 分钟前`;
   }
   if (diffSec < 86400) {
-    return `${Math.floor(diffSec / 3600)}h ago`;
+    return `${Math.floor(diffSec / 3600)} 小时前`;
   }
   if (diffSec < 86400 * 30) {
-    return `${Math.floor(diffSec / 86400)}d ago`;
+    return `${Math.floor(diffSec / 86400)} 天前`;
   }
   const date = new Date(unixSeconds * 1000);
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString('zh-CN', {
     month: 'short',
     day: 'numeric',
     year: diffSec >= 86400 * 300 ? 'numeric' : undefined,
@@ -123,7 +124,7 @@ function renderRefPill(
           border: '1px solid rgba(217, 119, 6, 0.35)',
         }}
       >
-        WIP
+        待提交
       </span>
     );
   }
@@ -155,7 +156,7 @@ function renderRefPill(
           color: 'var(--warn-fg)',
           border: '1px solid rgba(217, 119, 6, 0.28)',
         }}
-        title={`Tag: ${label}`}
+        title={`Tag · ${label}`}
       >
         <Tag size={9.5} />
         {label}
@@ -172,7 +173,7 @@ function renderRefPill(
           color: 'var(--text-secondary)',
           border: '1px solid var(--border-strong)',
         }}
-        title={`Remote branch: ${refName}`}
+        title={`远程 Branch · ${refName}`}
       >
         <Globe size={9.5} />
         {refName}
@@ -188,7 +189,7 @@ function renderRefPill(
         color: 'var(--text-primary)',
         border: `1px solid ${laneColor}`,
       }}
-      title={`Local branch: ${refName}`}
+      title={`本地 Branch · ${refName}`}
     >
       <GitBranch size={9.5} style={{ color: laneColor }} />
       {refName}
@@ -202,6 +203,7 @@ interface GraphRowItemProps {
   selected: boolean;
   remoteBranchNames?: ReadonlySet<string>;
   onSelect: (node: CommitGraphNode) => void;
+  onRevert: (node: CommitGraphNode) => void;
   onActivate: (node: CommitGraphNode) => void;
 }
 
@@ -212,13 +214,14 @@ const GraphRowItem = memo(function GraphRowItem({
   remoteBranchNames,
   onSelect,
   onActivate,
+  onRevert,
 }: GraphRowItemProps) {
   const { node, column, colorIndex, passingLanes, edges } = row;
   const cx = laneCenterX(column);
   const cy = GRAPH_ROW_HEIGHT / 2;
   const nodeColor = getLaneColor(colorIndex, node.isWip);
   const isMerge = !node.isWip && node.parents.length >= 2;
-  const relativeDate = node.isWip ? 'now' : formatRelativeTimestamp(node.timestamp);
+  const relativeDate = node.isWip ? '现在' : formatRelativeTimestamp(node.timestamp);
   const exactDateTitle =
     node.timestamp > 0 ? new Date(node.timestamp * 1000).toLocaleString() : '';
 
@@ -240,6 +243,7 @@ const GraphRowItem = memo(function GraphRowItem({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          e.stopPropagation();
           onSelect(node);
           onActivate(node);
         }
@@ -366,36 +370,18 @@ const GraphRowItem = memo(function GraphRowItem({
         </svg>
       </div>
 
-      {/* Column 2: Ref pills, linked worktree pointers, and commit subject */}
+      {/* Give the subject its own line so long ref names never displace it. */}
       <div
         style={{
           display: 'flex',
-          alignItems: 'center',
-          gap: 5,
+          flexDirection: 'column',
+          gap: 3,
           flex: 1,
           minWidth: 0,
           paddingRight: 12,
+          overflow: 'hidden',
         }}
       >
-        {node.refs.map((r) => renderRefPill(r, nodeColor, remoteBranchNames))}
-
-        {node.worktreeNames.map((wtName) => (
-          <span
-            key={`wt-${wtName}`}
-            data-testid={`graph-wt-pill-${wtName}`}
-            style={{
-              ...PILL_BASE_STYLE,
-              background: 'rgba(139, 92, 246, 0.16)',
-              color: 'var(--text-primary)',
-              border: '1px solid rgba(139, 92, 246, 0.42)',
-            }}
-            title={`Linked worktree pointer: ${wtName}`}
-          >
-            <GitFork size={9.5} style={{ color: '#8b5cf6' }} />
-            {wtName}
-          </span>
-        ))}
-
         <span
           style={{
             overflow: 'hidden',
@@ -405,23 +391,47 @@ const GraphRowItem = memo(function GraphRowItem({
             color: node.isWip ? 'var(--warn-fg)' : 'var(--text-primary)',
             fontSize: 12.5,
           }}
-          title={node.subject}
+          title={node.isWip ? '未提交改动' : node.subject}
         >
-          {node.subject}
+          {node.isWip ? '未提交改动' : node.subject}
         </span>
 
-        {isMerge && (
-          <span
-            style={{
-              fontSize: 10,
-              color: 'var(--text-muted)',
-              flexShrink: 0,
-              fontFamily: 'var(--font-mono)',
-            }}
-            title={`Merge commit with ${node.parents.length} parents`}
-          >
-            ({node.parents.length}p)
-          </span>
+        {(node.refs.length > 0 || node.worktreeNames.length > 0 || isMerge) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, overflow: 'hidden' }}
+            title={[...node.refs, ...node.worktreeNames].join(' · ')}>
+            {node.refs.map((r) => renderRefPill(r, nodeColor, remoteBranchNames))}
+
+            {node.worktreeNames.map((wtName) => (
+              <span
+                key={`wt-${wtName}`}
+                data-testid={`graph-wt-pill-${wtName}`}
+                style={{
+                  ...PILL_BASE_STYLE,
+                  background: 'rgba(139, 92, 246, 0.16)',
+                  color: 'var(--text-primary)',
+                  border: '1px solid rgba(139, 92, 246, 0.42)',
+                }}
+                title={`关联 Worktree ${wtName}`}
+              >
+                <GitFork size={9.5} style={{ color: '#8b5cf6' }} />
+                {wtName}
+              </span>
+            ))}
+
+            {isMerge && (
+              <span
+                style={{
+                  fontSize: 10,
+                  color: 'var(--text-muted)',
+                  flexShrink: 0,
+                  fontFamily: 'var(--font-mono)',
+                }}
+                title={`Merge 提交，含 ${node.parents.length} 个父提交`}
+              >
+                ({node.parents.length} 个父提交)
+              </span>
+            )}
+          </div>
         )}
       </div>
 
@@ -438,12 +448,12 @@ const GraphRowItem = memo(function GraphRowItem({
           whiteSpace: 'nowrap',
         }}
         title={
-          node.authorEmail
+          node.isWip ? '工作区' : node.authorEmail
             ? `${node.authorName} <${node.authorEmail}>`
             : node.authorName
         }
       >
-        {node.authorName}
+        {node.isWip ? '工作区' : node.authorName}
       </div>
 
       {/* Column 4: Relative timestamp */}
@@ -476,7 +486,22 @@ const GraphRowItem = memo(function GraphRowItem({
         }}
         title={node.sha}
       >
-        {node.shortSha}
+        {node.isWip ? '—' : node.shortSha}
+      </div>
+      <div style={{ width: 34, flexShrink: 0, textAlign: 'right' }}>
+        {!node.isWip && (
+          <button type="button" className="btn" style={{ padding: 4, border: 0, background: 'transparent' }}
+            title="回滚此提交 (Revert)…" aria-label={`回滚提交 ${node.shortSha} (Revert)…`}
+            data-testid={`graph-row-revert-${node.sha}`}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect(node);
+              onRevert(node);
+            }}>
+            <RotateCcw size={13} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -490,6 +515,7 @@ export function CommitGraphCanvas({
   isLoadingMore,
   onSelectRow,
   onActivateNode,
+  onRevert,
   onLoadMore,
 }: CommitGraphCanvasProps) {
   const scrollParentRef = useRef<HTMLDivElement | null>(null);
@@ -574,13 +600,13 @@ export function CommitGraphCanvas({
             paddingRight: 8,
           }}
         >
-          Graph
+          图
         </div>
         <div style={{ flex: 1, minWidth: 0, paddingRight: 12 }}>
-          Commit / Refs
+          Commit / Ref
         </div>
         <div style={{ width: 140, flexShrink: 0, paddingRight: 10 }}>
-          Author
+          作者
         </div>
         <div
           style={{
@@ -590,16 +616,17 @@ export function CommitGraphCanvas({
             textAlign: 'right',
           }}
         >
-          Date
+          日期
         </div>
         <div style={{ width: 68, flexShrink: 0, textAlign: 'right' }}>SHA</div>
+        <div style={{ width: 34, flexShrink: 0 }} />
       </div>
 
       {/* Virtualized scroll area */}
       <div
         ref={scrollParentRef}
         role="table"
-        aria-label="Commit graph history"
+        aria-label="提交历史"
         data-testid="graph-scroll-viewport"
         style={{
           flex: 1,
@@ -638,19 +665,20 @@ export function CommitGraphCanvas({
                   remoteBranchNames={remoteBranchNames}
                   onSelect={onSelectRow}
                   onActivate={onActivateNode}
+                  onRevert={onRevert}
                 />
               </div>
             );
           })}
         </div>
 
-        {/* Bottom pagination / end-of-history footer (padded to clear floating git-ops toolbar) */}
+        {/* Bottom pagination / end-of-history footer */}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '14px 16px 64px',
+            padding: '14px 16px',
             borderTop: '1px solid var(--border-subtle)',
             background: 'var(--bg-app)',
           }}
@@ -670,15 +698,15 @@ export function CommitGraphCanvas({
               }}
             >
               <ChevronDown size={13} />
-              {isLoadingMore ? 'Loading next 200 commits…' : 'Load More (200)'}
+              {isLoadingMore ? '正在载入后续 200 条提交…' : '再载入 200 条'}
             </button>
           ) : (
             <span
               data-testid="graph-end-of-history"
               style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
             >
-              End of commit history · {layout.rows.length}{' '}
-              {layout.rows.length === 1 ? 'entry' : 'entries'} loaded
+              已到最早的提交 · {layout.rows.length}{' '}
+              {layout.rows.length === 1 ? 'entry' : 'entries'} 条已载入
             </span>
           )}
         </div>

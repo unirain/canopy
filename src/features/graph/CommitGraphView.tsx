@@ -1,3 +1,5 @@
+import type { GitOpCustomEventDetail } from '../git-ops/GitOpsOverlays';
+import { formatAppErrorSummary } from '../../i18n/zhCN';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -13,7 +15,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type {
-  AppError,
   BranchInfo,
   CommitGraphFilter,
   CommitGraphNode,
@@ -59,24 +60,12 @@ export function buildCommitGraphFilter(
   return filter;
 }
 
-function formatErrorMessage(err: unknown): string {
-  if (typeof err === 'string') return err;
-  if (err && typeof err === 'object') {
-    const appErr = err as Partial<AppError>;
-    if (appErr.message) {
-      return appErr.code ? `[${appErr.code}] ${appErr.message}` : appErr.message;
-    }
-    if (err instanceof Error) {
-      return err.message;
-    }
-  }
-  return 'Failed to load commit graph';
-}
+const formatErrorMessage = formatAppErrorSummary;
 
 function isInputElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName.toUpperCase();
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON';
 }
 
 export function CommitGraphView({
@@ -187,7 +176,7 @@ export function CommitGraphView({
           setIsLoading(false);
         }
       });
-  }, [worktree.path, appliedFilters, refreshTick]);
+  }, [worktree.path, worktree.headShortSha, appliedFilters, refreshTick]);
 
   const handleFilterChange = useCallback(
     (next: GraphFilterValues, immediate = false) => {
@@ -319,6 +308,15 @@ export function CommitGraphView({
     [onSelectCommit]
   );
 
+  const handleRevert = useCallback((node: CommitGraphNode) => {
+    if (node.isWip) return;
+    const detail: GitOpCustomEventDetail = {
+      type: 'revert_commit', worktreePath: worktree.path, repoName: worktree.repoName,
+      sha: node.sha, subject: node.subject,
+    };
+    window.dispatchEvent(new window.CustomEvent('wa-diff:git-op', { detail }));
+  }, [worktree.path, worktree.repoName]);
+
   const handleCopySha = useCallback(async (sha: string) => {
     try {
       await invoke('copy_to_clipboard', { text: sha });
@@ -413,7 +411,7 @@ export function CommitGraphView({
             style={{ height: 22, padding: '0 8px', fontSize: 11 }}
           >
             <RefreshCw size={11} />
-            Retry
+            重试
           </button>
         </div>
       )}
@@ -440,7 +438,8 @@ export function CommitGraphView({
               flexDirection: 'column',
               gap: 2,
               minWidth: 0,
-              flex: 1,
+              overflow: 'hidden',
+              flex: '1 1 235px',
             }}
           >
             <div
@@ -453,7 +452,7 @@ export function CommitGraphView({
             >
               {selectedNode.isWip ? (
                 <span className="badge badge-warn mono" style={{ fontSize: 10.5 }}>
-                  WIP
+                  待提交
                 </span>
               ) : selectedNode.parents.length >= 2 ? (
                 <GitMerge
@@ -474,9 +473,9 @@ export function CommitGraphView({
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
                 }}
-                title={selectedNode.subject}
+                title={selectedNode.isWip ? '未提交改动' : selectedNode.subject}
               >
-                {selectedNode.subject}
+                {selectedNode.isWip ? '未提交改动' : selectedNode.subject}
               </strong>
               {!selectedNode.isWip && (
                 <span
@@ -511,11 +510,11 @@ export function CommitGraphView({
             >
               {selectedNode.isWip ? (
                 <span>
-                  Uncommitted working-tree edits in{' '}
+                  待提交改动来自{' '}
                   <strong style={{ color: 'var(--text-secondary)' }}>
                     {worktree.name}
                   </strong>
-                  . Open Uncommitted diff or Commit Drawer to review and stage.
+                  。回到「改动」即可审阅和暂存。
                 </span>
               ) : (
                 <>
@@ -530,7 +529,7 @@ export function CommitGraphView({
                   )}
                   {selectedNode.parents.length > 0 && (
                     <span className="mono">
-                      Parents:{' '}
+                      父提交{' '}
                       {selectedNode.parents
                         .map((p) => p.slice(0, 7))
                         .join(', ')}
@@ -551,6 +550,10 @@ export function CommitGraphView({
           >
             {!selectedNode.isWip ? (
               <>
+                <button type="button" className="btn" data-testid="graph-revert-commit"
+                  onClick={() => handleRevert(selectedNode)}>
+                  回滚此提交 (Revert)…
+                </button>
                 <button
                   type="button"
                   className="btn"
@@ -561,12 +564,12 @@ export function CommitGraphView({
                   {copiedSha === selectedNode.sha ? (
                     <>
                       <Check size={12} style={{ color: 'var(--add-fg)' }} />
-                      Copied
+                      已复制
                     </>
                   ) : (
                     <>
                       <Copy size={12} />
-                      Copy SHA
+                      复制 SHA
                     </>
                   )}
                 </button>
@@ -578,7 +581,7 @@ export function CommitGraphView({
                   style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
                 >
                   <FileDiff size={12} />
-                  Inspect Commit Diff
+                  查看此次提交 Diff
                 </button>
               </>
             ) : selectedNode.parents[0] ? (
@@ -590,7 +593,7 @@ export function CommitGraphView({
                 style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
               >
                 <FileDiff size={12} />
-                Inspect HEAD ({selectedNode.parents[0].slice(0, 7)})
+                查看 HEAD ({selectedNode.parents[0].slice(0, 7)})
               </button>
             ) : null}
           </div>
@@ -611,7 +614,7 @@ export function CommitGraphView({
           }}
         >
           <GitGraph size={16} />
-          Loading commit graph…
+          正在载入提交图…
         </div>
       ) : nodes.length === 0 ? (
         <div
@@ -631,13 +634,13 @@ export function CommitGraphView({
           <GitGraph size={26} style={{ opacity: 0.45 }} />
           <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 13 }}>
             {activeFilterCount > 0
-              ? 'No commits match the active filters'
-              : 'No commits in this repository yet'}
+              ? '没有匹配的提交'
+              : '仓库还没有提交'}
           </div>
           <div style={{ fontSize: 12, maxWidth: 380 }}>
             {activeFilterCount > 0
-              ? 'Try widening or clearing your branch, author, message, path, or worktree scope filters.'
-              : 'This repository has an unborn HEAD with zero commits. Create an initial commit to populate the graph.'}
+              ? '请放宽或清除筛选条件。'
+              : '首次 Commit 后即可查看提交图。'}
           </div>
           {activeFilterCount > 0 && (
             <button
@@ -646,7 +649,7 @@ export function CommitGraphView({
               onClick={handleClearFilters}
               style={{ marginTop: 4 }}
             >
-              Clear Filters
+              清空筛选
             </button>
           )}
         </div>
@@ -659,6 +662,7 @@ export function CommitGraphView({
           isLoadingMore={isLoadingMore}
           onSelectRow={handleSelectRow}
           onActivateNode={handleActivateNode}
+          onRevert={handleRevert}
           onLoadMore={handleLoadMore}
         />
       )}

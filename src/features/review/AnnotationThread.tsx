@@ -462,11 +462,11 @@ export function AnnotationStatusBadge({
       <span
         data-testid={testId}
         className="badge badge-warn"
-        title="Anchored lines changed externally — original snippet preserved"
+        title="原代码已变更，已保留原始片段"
         style={{ fontSize: 10.5, fontWeight: 600 }}
       >
         <AlertTriangle size={10} aria-hidden="true" />
-        Outdated
+        已过期
       </span>
     );
   }
@@ -478,7 +478,7 @@ export function AnnotationStatusBadge({
         style={{ fontSize: 10.5, fontWeight: 600 }}
       >
         <CheckCircle2 size={10} aria-hidden="true" />
-        Resolved
+        已解决
       </span>
     );
   }
@@ -494,7 +494,7 @@ export function AnnotationStatusBadge({
         borderColor: 'transparent',
       }}
     >
-      Open
+      待处理
     </span>
   );
 }
@@ -507,7 +507,7 @@ export function formatLineAnchor(
   const minLine = Math.min(startLine, endLine);
   const maxLine = Math.max(startLine, endLine);
   const range = minLine === maxLine ? `L${minLine}` : `L${minLine}-L${maxLine}`;
-  return `${range} (${side})`;
+  return `${range} （${side === 'old' ? '旧版' : '新版'}）`;
 }
 
 export interface AnnotationThreadProps {
@@ -644,7 +644,7 @@ export function AnnotationThread({
   return (
     <section
       data-testid={`annotation-thread-${file.path}`}
-      aria-label={`Review annotations for ${file.path}`}
+      aria-label={`审阅批注 · ${file.path}`}
       onClick={(e) => e.stopPropagation()}
       style={{
         display: 'flex',
@@ -680,8 +680,8 @@ export function AnnotationThread({
             {file.path}
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-            {sortedAnnotations.length} note{sortedAnnotations.length === 1 ? '' : 's'} · scope:{' '}
-            <span className="mono">{scopeKey}</span>
+            {sortedAnnotations.length} 条批注
+
           </div>
         </div>
 
@@ -695,14 +695,14 @@ export function AnnotationThread({
               style={{ padding: '3px 8px', fontSize: 11.5 }}
             >
               <MessageSquarePlus size={12} />
-              Add Note
+              添加批注
             </button>
           )}
           {onClosePanel && (
             <button
               type="button"
               className="btn"
-              aria-label="Close annotation panel"
+              aria-label="关闭批注面板"
               data-testid="annotation-thread-close-btn"
               onClick={onClosePanel}
               style={{ padding: '3px 6px' }}
@@ -753,10 +753,10 @@ export function AnnotationThread({
               flexWrap: 'wrap',
             }}
           >
-            <strong style={{ fontSize: 12 }}>New Review Annotation</strong>
+            <strong style={{ fontSize: 12 }}>添加批注</strong>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>Side</span>
+                <span style={{ color: 'var(--text-muted)' }}>位置</span>
                 <select
                   data-testid="composer-side-select"
                   value={composerDraft.side}
@@ -775,13 +775,13 @@ export function AnnotationThread({
                     fontSize: 11,
                   }}
                 >
-                  <option value="new">new (+)</option>
-                  <option value="old">old (-)</option>
+                  <option value="new">新版 (+)</option>
+                  <option value="old">旧版 (-)</option>
                 </select>
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>From L</span>
+                <span style={{ color: 'var(--text-muted)' }}>起始行</span>
                 <input
                   type="number"
                   min={1}
@@ -804,7 +804,7 @@ export function AnnotationThread({
               </label>
 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <span style={{ color: 'var(--text-muted)' }}>To L</span>
+                <span style={{ color: 'var(--text-muted)' }}>结束行</span>
                 <input
                   type="number"
                   min={composerDraft.startLine}
@@ -833,7 +833,7 @@ export function AnnotationThread({
           {/* Quick hunk range chips */}
           {file.hunks.length > 0 && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Quick anchor:</span>
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>快速定位</span>
               {file.hunks.slice(0, 4).map((hunk) => {
                 const start = Math.max(1, hunk.newStart || hunk.oldStart || 1);
                 const end = Math.max(
@@ -886,7 +886,7 @@ export function AnnotationThread({
               onClick={() => setComposerTab('write')}
               style={{ padding: '2px 8px', fontSize: 11 }}
             >
-              Write
+              撰写
             </button>
             <button
               type="button"
@@ -895,18 +895,18 @@ export function AnnotationThread({
               onClick={() => setComposerTab('preview')}
               style={{ padding: '2px 8px', fontSize: 11 }}
             >
-              Preview
+              预览
             </button>
             <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'var(--text-muted)' }}>
-              Markdown · Cmd+Enter to save
+              Markdown · ⌘↵ 保存
             </span>
           </div>
 
           {composerTab === 'write' ? (
             <textarea
               data-testid="composer-body-textarea"
-              aria-label="Annotation Markdown comment"
-              placeholder="Write review feedback in Markdown (e.g. edge cases, refactor suggestions for AI/peers)..."
+              aria-label="批注内容（Markdown）"
+              placeholder="写下审阅意见，支持 Markdown…"
               rows={3}
               value={composerDraft.bodyMarkdown}
               onChange={(e) => onUpdateDraft({ bodyMarkdown: e.target.value })}
@@ -942,7 +942,7 @@ export function AnnotationThread({
                 <SafeMarkdownBody markdown={composerDraft.bodyMarkdown} />
               ) : (
                 <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Nothing to preview yet.
+                  暂无内容可预览。
                 </span>
               )}
             </div>
@@ -956,7 +956,7 @@ export function AnnotationThread({
               onClick={onCancelComposer}
               disabled={submitting}
             >
-              Cancel
+              取消
             </button>
             <button
               type="submit"
@@ -965,7 +965,7 @@ export function AnnotationThread({
               disabled={submitting || !composerDraft.bodyMarkdown.trim()}
             >
               <Check size={12} />
-              {submitting ? 'Saving…' : 'Save Note'}
+              {submitting ? '正在保存…' : '保存批注'}
             </button>
           </div>
         </form>
@@ -982,8 +982,8 @@ export function AnnotationThread({
             fontSize: 12,
           }}
         >
-          No review notes on this file yet. Click <strong>Add Note</strong> or press{' '}
-          <kbd className="mono">⌘⇧A</kbd> to anchor feedback to a line or range.
+          此文件还没有批注。点按 <strong>添加批注</strong> 或按{' '}
+          <kbd className="mono">⌘⇧A</kbd> 为所选行添加批注。
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1039,10 +1039,10 @@ export function AnnotationThread({
                         setEditBody(ann.bodyMarkdown);
                       }}
                       style={{ padding: '2px 6px', fontSize: 11 }}
-                      title="Edit note"
+                      title="编辑批注"
                     >
                       <Edit3 size={11} />
-                      Edit
+                      编辑
                     </button>
                     <button
                       type="button"
@@ -1055,12 +1055,12 @@ export function AnnotationThread({
                       {ann.status === 'resolved' ? (
                         <>
                           <RotateCcw size={11} />
-                          Reopen
+                          重新打开
                         </>
                       ) : (
                         <>
                           <CheckCircle2 size={11} />
-                          Resolve
+                          解决
                         </>
                       )}
                     </button>
@@ -1068,11 +1068,11 @@ export function AnnotationThread({
                       type="button"
                       className="btn"
                       data-testid={`annotation-delete-btn-${ann.id}`}
-                      aria-label={`Delete annotation ${ann.id}`}
+                      aria-label={`删除批注 ${ann.id}`}
                       disabled={isBusy}
                       onClick={() => void handleDelete(ann)}
                       style={{ padding: '2px 6px', fontSize: 11, color: 'var(--danger-fg)' }}
-                      title="Delete note"
+                      title="删除批注"
                     >
                       <Trash2 size={11} />
                     </button>
@@ -1090,7 +1090,7 @@ export function AnnotationThread({
                       borderRadius: 5,
                     }}
                   >
-                    Anchored code changed externally — original snippet & comment preserved.
+                    代码已变更，已保留原始片段和批注。
                   </div>
                 )}
 
@@ -1138,7 +1138,7 @@ export function AnnotationThread({
                           setEditBody('');
                         }}
                       >
-                        Cancel
+                        取消
                       </button>
                       <button
                         type="button"
@@ -1147,7 +1147,7 @@ export function AnnotationThread({
                         disabled={isBusy || !editBody.trim()}
                         onClick={() => void handleSaveEdit(ann)}
                       >
-                        Save
+                        保存
                       </button>
                     </div>
                   </div>

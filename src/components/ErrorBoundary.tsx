@@ -1,3 +1,4 @@
+import { cleanAppMessage } from '../i18n/zhCN';
 
 import React from 'react';
 
@@ -20,7 +21,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return {
       hasError: true,
-      errorMessage: error?.message || 'Unexpected rendering error',
+      errorMessage: error?.message || '界面渲染出错',
     };
   }
 
@@ -55,9 +56,9 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             color: 'var(--text-primary)',
           }}
         >
-          <h2 style={{ margin: 0 }}>wa-diff encountered a rendering error</h2>
+          <h2 style={{ margin: 0 }}>wa-diff 界面渲染出错</h2>
           <p style={{ margin: 0, color: 'var(--text-secondary)', maxWidth: 520, textAlign: 'center' }}>
-            Your SQLite review annotations, Viewed progress, and Git repositories on disk remain safely preserved.
+            已保存的批注、审阅进度和磁盘上的 Git 仓库不受影响。
           </p>
           <pre
             className="mono"
@@ -70,10 +71,10 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               overflow: 'auto',
             }}
           >
-            {this.state.errorMessage}
+            {cleanAppMessage(this.state.errorMessage ?? '')}
           </pre>
           <button type="button" className="btn btn-primary" onClick={this.handleReload}>
-            Reload Workbench
+            重新载入工作台
           </button>
         </div>
       );

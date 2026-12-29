@@ -204,16 +204,16 @@ export function GraphFilterBar({
             }}
           >
             <GitGraph size={15} style={{ color: 'var(--accent)' }} />
-            Commit Graph
+            提交图
           </span>
 
-          <span className="badge mono" style={{ fontSize: 11 }}>
+          <span className="badge mono" style={{ fontSize: 11, overflow: 'hidden', maxWidth: 220 }}>
             {worktree.repoName} · {branchLabel}
           </span>
 
           <div
             role="group"
-            aria-label="Worktree scope"
+            aria-label="Worktree 范围"
             style={SEGMENT_GROUP_STYLE}
           >
             <button
@@ -224,7 +224,7 @@ export function GraphFilterBar({
               onClick={() => updateField('worktreeScope', 'all', true)}
             >
               <Globe size={11} />
-              All Refs
+              全部 Ref
             </button>
             <button
               type="button"
@@ -232,10 +232,10 @@ export function GraphFilterBar({
               aria-pressed={values.worktreeScope === 'current'}
               style={segmentBtnStyle(values.worktreeScope === 'current')}
               onClick={() => updateField('worktreeScope', 'current', true)}
-              title={`Scope commit graph to worktree: ${worktree.path}`}
+              title={`仅显示此 Worktree 的提交 ${worktree.path}`}
             >
               <GitFork size={11} />
-              Current Worktree
+              当前 Worktree
             </button>
           </div>
         </div>
@@ -254,12 +254,12 @@ export function GraphFilterBar({
             style={{ fontSize: 11 }}
           >
             {commitCount}
-            {hasMore ? '+' : ''} {commitCount === 1 && !hasMore ? 'commit' : 'commits'}
+            {hasMore ? '+' : ''} 条提交
           </span>
 
           {hasWip && (
             <span className="badge badge-warn mono" style={{ fontSize: 10.5 }}>
-              WIP
+              待提交
             </span>
           )}
 
@@ -273,7 +273,7 @@ export function GraphFilterBar({
               style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
             >
               <ChevronDown size={12} />
-              {isLoadingMore ? 'Loading…' : 'Load More (200)'}
+              {isLoadingMore ? '正在载入…' : '再载入 200 条'}
             </button>
           )}
 
@@ -286,7 +286,7 @@ export function GraphFilterBar({
             style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
           >
             <FilterX size={12} />
-            Clear Filters
+            清空筛选
             {activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
           </button>
 
@@ -297,10 +297,10 @@ export function GraphFilterBar({
             disabled={isLoading}
             onClick={onRefresh}
             style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
-            title="Refresh commit graph"
+            title="刷新提交图"
           >
             <RefreshCw size={12} />
-            Refresh
+            刷新
           </button>
         </div>
       </div>
@@ -311,7 +311,7 @@ export function GraphFilterBar({
         onSubmit={handleSubmit}
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(120px, 1fr)) auto',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr)) auto',
           gap: 6,
           alignItems: 'center',
         }}
@@ -321,17 +321,17 @@ export function GraphFilterBar({
           <input
             type="text"
             data-testid="graph-filter-branch"
-            aria-label="Filter by branch"
+            aria-label="按分支筛选"
             list={datalistId}
             value={values.branch}
-            placeholder="Branch / ref..."
+            placeholder="Branch / Ref"
             onChange={(e) => updateField('branch', e.target.value)}
             style={FILTER_INPUT_STYLE}
           />
           {values.branch && (
             <button
               type="button"
-              aria-label="Clear branch filter"
+              aria-label="清除分支筛选"
               style={CLEAR_FIELD_BTN_STYLE}
               onClick={() => updateField('branch', '', true)}
             >
@@ -350,16 +350,16 @@ export function GraphFilterBar({
           <input
             type="text"
             data-testid="graph-filter-author"
-            aria-label="Filter by author"
+            aria-label="按作者筛选"
             value={values.author}
-            placeholder="Author..."
+            placeholder="作者"
             onChange={(e) => updateField('author', e.target.value)}
             style={FILTER_INPUT_STYLE}
           />
           {values.author && (
             <button
               type="button"
-              aria-label="Clear author filter"
+              aria-label="清除作者筛选"
               style={CLEAR_FIELD_BTN_STYLE}
               onClick={() => updateField('author', '', true)}
             >
@@ -373,16 +373,16 @@ export function GraphFilterBar({
           <input
             type="text"
             data-testid="graph-filter-message"
-            aria-label="Filter by commit message"
+            aria-label="按提交信息筛选"
             value={values.message}
-            placeholder="Message..."
+            placeholder="提交信息"
             onChange={(e) => updateField('message', e.target.value)}
             style={FILTER_INPUT_STYLE}
           />
           {values.message && (
             <button
               type="button"
-              aria-label="Clear message filter"
+              aria-label="清除提交信息筛选"
               style={CLEAR_FIELD_BTN_STYLE}
               onClick={() => updateField('message', '', true)}
             >
@@ -396,16 +396,16 @@ export function GraphFilterBar({
           <input
             type="text"
             data-testid="graph-filter-path"
-            aria-label="Filter by file path"
+            aria-label="按文件路径筛选"
             value={values.path}
-            placeholder="File path..."
+            placeholder="文件路径"
             onChange={(e) => updateField('path', e.target.value)}
             style={{ ...FILTER_INPUT_STYLE, fontFamily: 'var(--font-mono)' }}
           />
           {values.path && (
             <button
               type="button"
-              aria-label="Clear path filter"
+              aria-label="清除路径筛选"
               style={CLEAR_FIELD_BTN_STYLE}
               onClick={() => updateField('path', '', true)}
             >
@@ -420,7 +420,7 @@ export function GraphFilterBar({
           data-testid="graph-filter-apply"
           style={{ height: 26, padding: '0 10px', fontSize: 11.5 }}
         >
-          Apply
+          应用
         </button>
       </form>
     </div>

@@ -262,7 +262,7 @@ describe('ViewedBadge (FR-010, FR-011)', () => {
     fireEvent.click(badge);
     await waitFor(() => {
       expect(badge.getAttribute('data-viewed-status')).toBe('viewed');
-      expect(badge.textContent).toContain('Viewed ✓');
+      expect(badge.textContent).toContain('已审阅 ✓');
     });
 
     expect(invokeSpy).toHaveBeenCalledWith('set_file_viewed', {
@@ -302,8 +302,8 @@ describe('ViewedBadge (FR-010, FR-011)', () => {
       />
     );
     expect(badge.getAttribute('data-viewed-status')).toBe('stale');
-    expect(badge.textContent).toContain('Re-review');
-    expect(badge.getAttribute('aria-label')).toContain('Needs Re-review (Stale)');
+    expect(badge.textContent).toContain('需重审');
+    expect(badge.getAttribute('aria-label')).toContain('需重审');
 
     // Clicking Needs Re-review re-marks Viewed with the fresh diffSha256
     fireEvent.click(badge);
@@ -419,8 +419,25 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
       view.getByTestId('review-notes-count-btn-src/auth.ts').textContent
     ).toContain('1');
 
-    // Cmd+Shift+A opens composer on active card
+    // Native runtime ignores the WebView keydown. Only the guarded menu event opens a draft.
     fireEvent.keyDown(window, { key: 'A', metaKey: true, shiftKey: true });
+    expect(useReviewStore.getState().composerDraft).toBeNull();
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    fireEvent(window, new window.CustomEvent('wa-diff:create-annotation'));
+    expect(useReviewStore.getState().composerDraft).toBeNull();
+    input.remove();
+    fireEvent(window, new window.CustomEvent('wa-diff:create-annotation'));
+    expect(useReviewStore.getState().composerDraft).not.toBeNull();
+    act(() => useReviewStore.getState().closeOverlay());
+
+    // Browser runtime keeps keyboard handling.
+    const win = window as unknown as Record<string, unknown>;
+    const bridge = win.__TAURI_INTERNALS__;
+    delete win.__TAURI_INTERNALS__;
+    fireEvent.keyDown(window, { key: 'A', metaKey: true, shiftKey: true });
+    win.__TAURI_INTERNALS__ = bridge;
 
     await waitFor(() => {
       expect(view.getByTestId('annotation-composer')).toBeTruthy();
@@ -431,7 +448,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
     expect(outdatedBody.querySelector('img')).toBeNull();
     expect(outdatedBody.querySelector('[onerror]')).toBeNull();
     expect(view.getByTestId('annotation-status-ann-outdated').textContent).toContain(
-      'Outdated'
+      '已过期'
     );
 
     // Custom multi-line range event updates start/end lines & snippet preview
@@ -494,7 +511,7 @@ describe('ReviewOverlaySlot & AnnotationThread CRUD + Cmd+Shift+A (FR-012, FR-01
     await waitFor(() => {
       expect(
         view.getByTestId('annotation-status-ann-created').textContent
-      ).toContain('Resolved');
+      ).toContain('已解决');
     });
 
     // Delete note
@@ -610,7 +627,7 @@ describe('NotesDrawer tabs, housekeeping, and Markdown export (FR-014, DR-005)',
     fireEvent.click(view.getByTestId('notes-housekeeping-btn'));
     await waitFor(() => {
       expect(view.getByTestId('notes-drawer-toast').textContent).toContain(
-        'Housekeeping pruned 3 stale items'
+        '已清理 3 条旧记录'
       );
     });
     expect(
@@ -626,7 +643,7 @@ describe('NotesDrawer tabs, housekeeping, and Markdown export (FR-014, DR-005)',
         '## alpha (feat/review @ main)'
       );
       expect(view.getByTestId('notes-drawer-toast').textContent).toContain(
-        'Copied 2 notes across 2 repos / 2 files to clipboard'
+        '已复制 2 个仓库、2 个文件的 2 条批注'
       );
     });
 

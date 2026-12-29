@@ -1,3 +1,4 @@
+import { cleanAppMessage, formatAppErrorSummary } from '../../i18n/zhCN';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -34,23 +35,12 @@ interface PreviewDiffRow {
 }
 
 function parseAppError(err: unknown, fallback: string): ParsedError {
-  if (typeof err === 'string') {
-    return { message: err };
-  }
-  if (err && typeof err === 'object') {
-    const maybe = err as Partial<AppError>;
-    if (typeof maybe.message === 'string' && maybe.message.length > 0) {
-      return {
-        code: maybe.code,
-        message: maybe.message,
-        details: maybe.details,
-      };
-    }
-    if (err instanceof Error && err.message) {
-      return { message: err.message };
-    }
-  }
-  return { message: fallback };
+  const error = err as Partial<AppError> | null;
+  return {
+    code: error?.code,
+    message: error?.code ? formatAppErrorSummary(error) : fallback,
+    details: error?.details && cleanAppMessage(error.details),
+  };
 }
 
 function splitLinesPreserve(text: string): string[] {
@@ -256,7 +246,7 @@ export function InlineEditSlot({
       setIsLoading(false);
     } catch (err) {
       setSession(null);
-      setOpenError(parseAppError(err, 'Unable to open file for inline editing'));
+      setOpenError(parseAppError(err, '无法打开文件进行编辑'));
       setIsLoading(false);
     }
   }, [file.newContent, file.path, file.worktreePath]);
@@ -335,7 +325,7 @@ export function InlineEditSlot({
           onSaved();
         }
       } catch (err) {
-        const parsed = parseAppError(err, 'Failed to save inline edits');
+        const parsed = parseAppError(err, '无法保存改动');
         savingRef.current = false;
         setIsSaving(false);
         setShowUnsavedGuard(false);
@@ -378,7 +368,7 @@ export function InlineEditSlot({
         setSymlinkCopied(true);
       }
     } catch (err) {
-      setSaveError(parseAppError(err, 'Failed to copy draft to clipboard'));
+      setSaveError(parseAppError(err, '无法复制草稿'));
     }
   }, [draft]);
 
@@ -472,7 +462,7 @@ export function InlineEditSlot({
               }}
             >
               <Pencil size={12} style={{ color: 'var(--accent)' }} />
-              {layout === 'split' ? 'Split Inline Edit' : 'Unified Inline Edit'}
+              {layout === 'split' ? 'Split 编辑' : 'Unified 编辑'}
             </span>
 
             <span className="badge mono" data-testid="inline-edit-language" style={{ fontSize: 10.5 }}>
@@ -486,8 +476,8 @@ export function InlineEditSlot({
                 data-testid="inline-edit-line-ending"
                 title={
                   session.lineEnding === 'crlf'
-                    ? 'Original Windows CRLF (\\r\\n) line endings will be preserved on save'
-                    : 'Unix LF (\\n) line endings will be preserved on save'
+                    ? '保存时保留 Windows CRLF 换行符'
+                    : '保存时保留 Unix LF 换行符'
                 }
                 style={{ fontSize: 10.5 }}
               >
@@ -511,7 +501,7 @@ export function InlineEditSlot({
                     display: 'inline-block',
                   }}
                 />
-                Unsaved draft
+                未保存
               </span>
             )}
           </div>
@@ -527,7 +517,7 @@ export function InlineEditSlot({
                 onClick={() => setPreviewDiff((v) => !v)}
               >
                 <Eye size={12} />
-                {previewDiff ? 'Back to Editor' : 'Preview Diff'}
+                {previewDiff ? '返回编辑' : '预览 Diff'}
               </button>
             )}
 
@@ -536,26 +526,26 @@ export function InlineEditSlot({
               className="btn btn-primary"
               data-testid="inline-edit-save-btn"
               disabled={!session || isLoading || isSaving}
-              title="Save inline edits (⌘S)"
+              title="保存改动 (⌘S)"
               style={{ padding: '3px 10px', fontSize: 11.5 }}
               onClick={handleRequestSave}
             >
               <Save size={12} />
-              {isSaving ? 'Saving…' : 'Save (⌘S)'}
+              {isSaving ? '正在保存…' : '保存 (⌘S)'}
             </button>
 
             <button
               type="button"
               className="btn"
-              aria-label="Cancel"
+              aria-label="取消"
               data-testid="inline-edit-cancel-btn"
               disabled={isSaving}
-              title="Cancel editing (Esc)"
+              title="取消编辑 (Esc)"
               style={{ padding: '3px 9px', fontSize: 11.5 }}
               onClick={handleRequestCancel}
             >
               <X size={12} />
-              Cancel
+              取消
             </button>
           </div>
         </div>
@@ -578,9 +568,8 @@ export function InlineEditSlot({
           >
             <Info size={14} style={{ color: 'var(--warn-fg)', flexShrink: 0 }} />
             <span>
-              <strong>Partially staged file:</strong> Inline edits modify the{' '}
-              <strong>working tree only</strong> and will not overwrite already-staged hunks in the
-              Git index.
+              <strong>文件已部分暂存。</strong>编辑仅修改工作区，已暂存的 Hunk 不受影响。
+
             </span>
           </div>
         )}
@@ -605,7 +594,7 @@ export function InlineEditSlot({
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
               <ShieldAlert size={15} style={{ flexShrink: 0 }} />
-              <span>{symlinkAlert}</span>
+              <span>{symlinkAlert}（O_NOFOLLOW）</span>
             </div>
             <button
               type="button"
@@ -615,7 +604,7 @@ export function InlineEditSlot({
               onClick={() => void handleCopyDraftToClipboard('symlink')}
             >
               <Copy size={11} />
-              {symlinkCopied ? 'Draft Copied' : 'Copy My Draft'}
+              {symlinkCopied ? '已复制草稿' : '复制草稿'}
             </button>
           </div>
         )}
@@ -640,13 +629,13 @@ export function InlineEditSlot({
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <AlertCircle size={14} />
               <span>
-                {saveError.code ? `[${saveError.code}] ` : ''}
+
                 {saveError.message}
               </span>
             </div>
             <button
               type="button"
-              aria-label="Dismiss save error"
+              aria-label="关闭保存错误提示"
               onClick={() => setSaveError(null)}
               style={{
                 border: 'none',
@@ -677,7 +666,7 @@ export function InlineEditSlot({
             }}
           >
             <RefreshCw size={14} />
-            <span>Opening {file.path} with O_NOFOLLOW verification…</span>
+            <span>正在安全打开 {file.path}…</span>
           </div>
         ) : openError ? (
           <div
@@ -701,14 +690,10 @@ export function InlineEditSlot({
               )}
               <strong style={{ fontSize: 13.5, color: 'var(--text-primary)' }}>
                 {openError.code === 'SYMLINK_READ_ONLY'
-                  ? 'Symlink File Is Read-Only'
-                  : 'File Cannot Be Edited Inline'}
+                  ? 'Symlink 仅可读取'
+                  : '无法在此编辑文件'}
               </strong>
-              {openError.code && (
-                <span className="badge badge-danger mono" style={{ fontSize: 10 }}>
-                  {openError.code}
-                </span>
-              )}
+
             </div>
             <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)', maxWidth: 640 }}>
               {openError.message}
@@ -720,7 +705,7 @@ export function InlineEditSlot({
                 data-testid="inline-edit-error-close"
                 onClick={onCancel}
               >
-                Back to Diff
+                返回 Diff
               </button>
               <button
                 type="button"
@@ -729,7 +714,7 @@ export function InlineEditSlot({
                 onClick={() => void loadSession()}
               >
                 <RefreshCw size={12} />
-                Retry
+                重试
               </button>
             </div>
           </div>
@@ -748,11 +733,11 @@ export function InlineEditSlot({
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               <AlertTriangle size={14} style={{ color: 'var(--warn-fg)' }} />
-              Inline edit session unavailable for <code className="mono">{file.path}</code>.
+              无法继续编辑 <code className="mono">{file.path}</code>.
             </span>
             <button type="button" className="btn" onClick={() => void loadSession()}>
               <RefreshCw size={12} />
-              Reload
+              重新载入
             </button>
           </div>
         ) : layout === 'split' ? (
@@ -793,12 +778,12 @@ export function InlineEditSlot({
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
                   <Lock size={11} style={{ color: 'var(--text-muted)' }} />
                   {referenceContent !== null
-                    ? 'HEAD Reference (Read-only)'
-                    : 'No HEAD Base (New Working-Tree File)'}
+                    ? 'HEAD（只读）'
+                    : '新文件，HEAD 中暂无记录'}
                 </span>
                 {referenceContent !== null && (
                   <span className="mono" style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>
-                    {referenceLines.length} lines
+                    {referenceLines.length} 行
                   </span>
                 )}
               </div>
@@ -817,7 +802,7 @@ export function InlineEditSlot({
                     minHeight: 260,
                   }}
                 >
-                  This file does not exist in HEAD yet.
+                  HEAD 中尚无此文件。
                 </div>
               ) : (
                 <div
@@ -892,10 +877,10 @@ export function InlineEditSlot({
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
                   <Pencil size={11} style={{ color: 'var(--accent)' }} />
-                  Working Tree (Editable)
+                  Worktree（可编辑）
                 </span>
                 <span className="mono" style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>
-                  {draftLineCount} lines · {lineEndingBadge}
+                  {draftLineCount} 行 · {lineEndingBadge}
                 </span>
               </div>
 
@@ -933,7 +918,7 @@ export function InlineEditSlot({
               }}
             >
               <span style={{ fontWeight: 600 }}>
-                Draft Preview Diff ({referenceContent !== null ? 'HEAD → Draft' : 'Saved → Draft'})
+                草稿 Diff ({referenceContent !== null ? 'HEAD → 草稿' : '已保存 → 草稿'})
               </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <span className="badge badge-add mono" style={{ fontSize: 10.5 }}>
@@ -958,7 +943,7 @@ export function InlineEditSlot({
             >
               {previewDiffData.rows.length === 0 ? (
                 <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                  Empty file
+                  空文件
                 </div>
               ) : (
                 previewDiffData.rows.map((row, idx) => {

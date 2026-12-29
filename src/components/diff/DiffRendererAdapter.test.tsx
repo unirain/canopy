@@ -164,3 +164,10 @@ describe('DiffRendererAdapter (A-SPEC-01 / DEC-005)', () => {
     expect(extractLineSnippet(fullContent, 'new', 2, 3)).toBe('line2\nline3');
   });
 });
+
+it('labels empty text diffs in Chinese and preserves the file path', () => {
+  const file = makeSampleFile({ patchText: '', hunks: [] });
+  const view = render(<DiffRendererAdapter file={file} layout="unified" />);
+  expect(view.getByText('暂无文本差异。')).toBeTruthy();
+  expect(view.getByRole('list').getAttribute('aria-label')).toContain(file.path);
+});
