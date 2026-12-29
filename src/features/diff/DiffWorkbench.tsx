@@ -84,17 +84,19 @@ function shouldRenderFallbackCard(file: DiffFileEntry): boolean {
 }
 
 function DiffScrollSurface({
-  singleBlame,
+  onlyBlame,
+  onWorkerError,
   className,
   style,
   children,
 }: {
-  singleBlame: boolean;
+  onlyBlame: boolean;
+  onWorkerError: (message: string) => void;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  if (singleBlame || !supportsPierreWorkerRuntime()) {
+  if (onlyBlame || !supportsPierreWorkerRuntime()) {
     return (
       <div className={className} style={style}>
         {children}
@@ -102,13 +104,11 @@ function DiffScrollSurface({
     );
   }
   return (
-    <DiffVirtualizer
-      config={COMPACT_VIRTUALIZER_CONFIG}
-      className={className}
-      style={style}
-    >
-      {children}
-    </DiffVirtualizer>
+    <DiffWorkerPoolProvider onWorkerError={onWorkerError}>
+      <DiffVirtualizer config={COMPACT_VIRTUALIZER_CONFIG} className={className} style={style}>
+        {children}
+      </DiffVirtualizer>
+    </DiffWorkerPoolProvider>
   );
 }
 
@@ -163,6 +163,7 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
 type WorkbenchProps = DiffWorkbenchProps & { unavailable?: boolean };
 
 function DiffWorkbenchInner({
+  onWorkerError,
   unavailable = false,
   mode,
   hideInternalTopbar,
@@ -171,7 +172,7 @@ function DiffWorkbenchInner({
   onScopeChange,
   onModeChange,
   onRequestRefresh,
-}: WorkbenchProps) {
+}: WorkbenchProps & { onWorkerError: (message: string) => void }) {
   const layout = useDiffStore((s) => s.layout);
   const viewMode = useDiffStore((s) => s.viewMode);
   const collapseUnchanged = useDiffStore((s) => s.collapseUnchanged);
@@ -939,7 +940,8 @@ function DiffWorkbenchInner({
               </div>
             ) : (
               <DiffScrollSurface
-                singleBlame={singleBlame}
+                onlyBlame={showBlame && renderedFiles.length === 1 && !editingFileKey}
+                onWorkerError={onWorkerError}
                 className="diff-workbench-scroll"
                 style={{
                   flex: 1,
@@ -1163,35 +1165,33 @@ export function DiffWorkbench(props: WorkbenchProps) {
   const [workerError, setWorkerError] = useState<string | null>(null);
 
   return (
-    <DiffWorkerPoolProvider onWorkerError={setWorkerError}>
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          flex: 1,
-          minWidth: 0,
-          minHeight: 0,
-          height: '100%',
-          width: '100%',
-        }}
-      >
-        {workerError && (
-          <div
-            data-testid="diff-worker-error"
-            style={{
-              padding: '5px 12px',
-              background: 'var(--warn-bg)',
-              color: 'var(--warn-fg)',
-              fontSize: 11.5,
-              borderBottom: '1px solid var(--border-subtle)',
-              flexShrink: 0,
-            }}
-          >
-            语法高亮暂不可用
-          </div>
-        )}
-        <DiffWorkbenchInner {...props} />
-      </div>
-    </DiffWorkerPoolProvider>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+        height: '100%',
+        width: '100%',
+      }}
+    >
+      {workerError && (
+        <div
+          data-testid="diff-worker-error"
+          style={{
+            padding: '5px 12px',
+            background: 'var(--warn-bg)',
+            color: 'var(--warn-fg)',
+            fontSize: 11.5,
+            borderBottom: '1px solid var(--border-subtle)',
+            flexShrink: 0,
+          }}
+        >
+          语法高亮暂不可用
+        </div>
+      )}
+      <DiffWorkbenchInner {...props} onWorkerError={setWorkerError} />
+    </div>
   );
 }

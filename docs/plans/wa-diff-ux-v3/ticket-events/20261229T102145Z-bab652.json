@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T102145Z-bab652",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-29T10:21:45Z",
+  "seq": 1798539705930653000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "TASK-003 and TASK-004 rework 1. Constrain no-wrap scrolling to code and keep both sets of controls and gutters inside the card. Limit Shiki worker lifetime to views using it. All four outer test file hashes unchanged. Six new clipping tests passed in dev and preview. Signed candidate ad7b3cc0 passed smoke and 5 timer runs; extra auto sample reached 137ms. See rollout-checklist.md."
+  }
+}

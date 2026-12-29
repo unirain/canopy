@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T102146Z-a70c34",
+  "ticket": "wa-diff-ux-v3",
+  "type": "phase",
+  "at": "2026-12-29T10:21:46Z",
+  "seq": 1798539706271389000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "phase": "Verifying",
+    "reason": "Reverify locked tests, updated visual geometry and signed candidate ad7b3cc0 in independent context"
+  }
+}

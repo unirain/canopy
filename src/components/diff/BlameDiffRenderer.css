@@ -16,6 +16,20 @@
 @media (max-width: 1120px) {
   .blame-viewport { --gutter: clamp(54px, 15cqi, 108px); }
 }
+/* A single horizontal track pans the code on both sides. The toolbar,
+   line numbers and author cells stay inside the visible column grid. */
+.blame-track { min-width: 100%; }
+.blame-viewport[data-wrap=false] .blame-sheet {
+  position: sticky;
+  left: 0;
+  width: 100cqi;
+}
+.blame-viewport[data-wrap=false] code { min-width: 0; overflow: clip; }
+.blame-viewport[data-wrap=false] .blame-source {
+  display: inline-block;
+  position: relative;
+  left: var(--blame-x, 0px);
+}
 .blame-rows { position: relative; min-width: 100%; }
 .blame-line { display: grid; min-height: 19px; width: 100%; }
 .blame-line[data-layout="split"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -71,7 +85,7 @@ button.blame-cell:hover { color: var(--accent); background: var(--bg-selected); 
 .blame-popover code { font-size: 11px; color: var(--text-secondary); }
 .blame-popover footer { display: flex; justify-content: space-between; }
 @container (max-width: 560px) {
-  .blame-rows { --numbers: 32px; --gutter: clamp(50px, 15cqi, 82px); }
+  .blame-track, .blame-rows { --numbers: 32px; --gutter: clamp(50px, 15cqi, 82px); }
   .blame-cell time { display: none; }
   .blame-cell { padding: 0 2px; font-size: 10px; }
   .blame-side code { padding: 0 3px; }

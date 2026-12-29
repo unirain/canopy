@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
@@ -277,12 +277,19 @@ async function runProgrammaticScrollBench(scrollEl: HTMLElement, timerSampling =
   };
 }
 
-function BenchHarnessInner() {
-  const workerPool = useDiffWorkerPool();
-  const workerPoolRef = useRef(workerPool);
-  useEffect(() => {
-    workerPoolRef.current = workerPool;
-  }, [workerPool]);
+type WorkerPool = ReturnType<typeof useDiffWorkerPool>;
+
+function WorkerMonitor({ pool }: { pool: { current: WorkerPool } }) {
+  const worker = useDiffWorkerPool();
+  useLayoutEffect(() => {
+    pool.current = worker;
+    return () => { pool.current = undefined; };
+  }, [worker, pool]);
+  return null;
+}
+
+function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string) => void }) {
+  const workerPoolRef = useRef<WorkerPool>(undefined);
   const scrollWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const [phase, setPhase] = useState<string>('Initializing prototype harness...');
@@ -327,7 +334,7 @@ function BenchHarnessInner() {
   });
 
   const captureWorkerHealth = useCallback((): WorkerHealthSnapshot => {
-    const stats = workerPool?.getStats();
+    const stats = workerPoolRef.current?.getStats();
     const snapshot: WorkerHealthSnapshot = {
       managerState: stats?.managerState ?? 'unavailable',
       workersFailed: stats?.workersFailed ?? false,
@@ -338,7 +345,7 @@ function BenchHarnessInner() {
     };
     setWorkerHealth(snapshot);
     return snapshot;
-  }, [workerPool]);
+  }, []);
 
   const waitForNextRenderReady = useCallback((timeoutMs = 2500): Promise<void> => {
     return new Promise((resolve) => {
@@ -1211,35 +1218,38 @@ function BenchHarnessInner() {
                   onRenderReady={handleDiffRenderReady}
                 />
               ) : (
-                <DiffVirtualizer
-                  key={activeFile.path}
-                  className="bench-diff-scroll-container"
-                  config={COMPACT_VIRTUALIZER_CONFIG}
-                  style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 10 }}
-                >
-                  <div
-                    style={{
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 8,
-                      overflow: 'hidden',
-                      background: 'var(--bg-surface)',
-                    }}
+                <DiffWorkerPoolProvider onWorkerError={onWorkerError}>
+                  <WorkerMonitor pool={workerPoolRef} />
+                  <DiffVirtualizer
+                    key={activeFile.path}
+                    className="bench-diff-scroll-container"
+                    config={COMPACT_VIRTUALIZER_CONFIG}
+                    style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 10 }}
                   >
-                    <DiffRendererAdapter
-                      key={activeFile.path}
-                      file={activeFile}
-                      layout={layout}
-                      showWhitespace={showWhitespace}
-                      wordWrap={wordWrap}
-                      collapseUnchanged={collapseUnchanged}
-                      hideFileHeader={true}
-                      onRenderReady={handleDiffRenderReady}
-                      onSelectLineRange={(side, start, end) => {
-                        setSelectedLineInfo(`${side}:L${start}-L${end}`);
+                    <div
+                      style={{
+                        border: '1px solid var(--border-subtle)',
+                        borderRadius: 8,
+                        overflow: 'hidden',
+                        background: 'var(--bg-surface)',
                       }}
-                    />
-                  </div>
-                </DiffVirtualizer>
+                    >
+                      <DiffRendererAdapter
+                        key={activeFile.path}
+                        file={activeFile}
+                        layout={layout}
+                        showWhitespace={showWhitespace}
+                        wordWrap={wordWrap}
+                        collapseUnchanged={collapseUnchanged}
+                        hideFileHeader={true}
+                        onRenderReady={handleDiffRenderReady}
+                        onSelectLineRange={(side, start, end) => {
+                          setSelectedLineInfo(`${side}:L${start}-L${end}`);
+                        }}
+                      />
+                    </div>
+                  </DiffVirtualizer>
+                </DiffWorkerPoolProvider>
               )}
             </>
           ) : (
@@ -1256,7 +1266,7 @@ function BenchHarnessInner() {
 export function BenchHarness() {
   const [workerError, setWorkerError] = useState<string | null>(null);
   return (
-    <DiffWorkerPoolProvider onWorkerError={setWorkerError}>
+    <>
       {workerError && (
         <div
           data-testid="bench-worker-error"
@@ -1270,7 +1280,7 @@ export function BenchHarness() {
           Shiki Worker Error: {workerError}
         </div>
       )}
-      <BenchHarnessInner />
-    </DiffWorkerPoolProvider>
+      <BenchHarnessInner onWorkerError={setWorkerError} />
+    </>
   );
 }

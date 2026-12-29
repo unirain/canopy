@@ -188,7 +188,7 @@ export function BlameDiffRenderer({
       <BlameCell line={info} label={label} inspect={inspect} />
       {(layout === 'unified' || side === 'old') && <span className="blame-number">{line.oldLine}</span>}
       {(layout === 'unified' || side === 'new') && <span className="blame-number">{line.newLine}</span>}
-      <code><Source path={path} text={line.content} spaces={showWhitespace} /></code>
+      <code><span className="blame-source"><Source path={path} text={line.content} spaces={showWhitespace} /></span></code>
     </div>;
   }
 
@@ -206,17 +206,43 @@ export function BlameDiffRenderer({
 
   const width = useMemo(() => {
     if (wordWrap) return undefined;
+    // Measure in the actual code font. Counting Chinese characters as two
+    // monospace columns can scroll the final character completely out of view.
+    const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+    if (ctx) {
+      const family = window.getComputedStyle(document.documentElement).getPropertyValue('--font-mono');
+      ctx.font = '12px ' + (family || 'monospace');
+    }
+    const measure = (text: string) => ctx?.measureText(text).width ?? text.length * 8;
+    const tab = measure('    ') || 32;
     let longest = 0;
     for (const row of rows) {
       if ('header' in row) continue;
-      for (const line of [row.old, row.next]) {
+      for (const line of row.old === row.next ? [row.old] : [row.old, row.next]) {
         if (!line) continue;
-        const chars = line.content.replace(/\t/g, '    ').replace(/[^\p{ASCII}]/gu, 'xx');
-        longest = Math.max(longest, chars.length);
+        let length = 0;
+        const parts = line.content.split('\t');
+        for (const [index, part] of parts.entries()) {
+          if (index) length = showWhitespace ? length + tab : (Math.floor(length / tab) + 1) * tab;
+          length += measure(part);
+        }
+        longest = Math.max(longest, length);
       }
     }
-    return (longest * 8 + 235) * (layout === 'split' ? 2 : 1);
-  }, [rows, wordWrap, layout]);
+    // The shared scrollbar only needs to pan one side's code. The other
+    // side moves the same distance without pushing either gutter off screen.
+    const otherSide = layout === 'split' ? '50cqi' : '0px';
+    const numberColumns = layout === 'split' ? 1 : 2;
+    return `calc(${otherSide} + var(--gutter) + ${numberColumns} * var(--numbers) + ${Math.ceil(longest) + 16}px)`;
+  }, [rows, wordWrap, layout, showWhitespace]);
+
+  useLayoutEffect(() => {
+    const host = viewport.current;
+    if (host && wordWrap) {
+      host.scrollLeft = 0;
+      host.style.removeProperty('--blame-x');
+    }
+  }, [wordWrap]);
 
   // Virtualize only the window, keeping adjacent rows in normal flow.
   // Wrapped code and controls can grow between ResizeObserver deliveries.
@@ -224,25 +250,33 @@ export function BlameDiffRenderer({
   const paddingTop = items.length ? Math.max(0, items[0].start - offset) : 0;
   return <div ref={viewport} data-testid="blame-diff-renderer" data-layout={layout}
     data-scroll={flow ? 'flow' : continuous ? 'bounded' : 'single'} data-wrap={!!wordWrap}
-    data-compact={!!compactBlame} className={['blame-viewport', className].filter(Boolean).join(' ')} style={style}>
-    <div>
-      {status === 'conflicted' && <div className="blame-notice">冲突文件暂不显示 Blame</div>}
-      <Notice {...old} side="旧版" />
-      <Notice {...next} side="新版" />
-      {mixed && renderHunkControls && file.hunks.map(hunk =>
-        <div key={hunk.index + ':' + hunk.staged}>{renderHunkControls(hunk)}</div>)}
-      {!rows.length && <div className="blame-notice">暂无文本差异。</div>}
-    </div>
-    <div className="blame-rows" ref={content} style={{ width, height: virtual ? list.getTotalSize() : undefined }}>
-      {virtual ? (
-        <div style={{ position: 'absolute', top: paddingTop, width: '100%' }}>
-          {items.map(item => (
-            <div key={item.key} data-index={item.index} ref={list.measureElement}>
-              {renderRow(item.index)}
-            </div>
-          ))}
+    data-compact={!!compactBlame} className={['blame-viewport', className].filter(Boolean).join(' ')} style={style}
+    onScroll={wordWrap ? undefined : event => {
+      const host = event.currentTarget;
+      host.style.setProperty('--blame-x', -host.scrollLeft + 'px');
+    }}>
+    <div className="blame-track" style={{ width }}>
+      <div className="blame-sheet">
+        <div>
+          {status === 'conflicted' && <div className="blame-notice">冲突文件暂不显示 Blame</div>}
+          <Notice {...old} side="旧版" />
+          <Notice {...next} side="新版" />
+          {mixed && renderHunkControls && file.hunks.map(hunk =>
+            <div key={hunk.index + ':' + hunk.staged}>{renderHunkControls(hunk)}</div>)}
+          {!rows.length && <div className="blame-notice">暂无文本差异。</div>}
         </div>
-      ) : rows.map((_, i) => <div key={i}>{renderRow(i)}</div>)}
+        <div className="blame-rows" ref={content} style={{ height: virtual ? list.getTotalSize() : undefined }}>
+          {virtual ? (
+            <div style={{ position: 'absolute', top: paddingTop, width: '100%' }}>
+              {items.map(item => (
+                <div key={item.key} data-index={item.index} ref={list.measureElement}>
+                  {renderRow(item.index)}
+                </div>
+              ))}
+            </div>
+          ) : rows.map((_, i) => <div key={i}>{renderRow(i)}</div>)}
+        </div>
+      </div>
     </div>
     {popover && <CommitBlamePopover {...popover} onInspectCommit={onInspectCommit} close={close} />}
   </div>;
