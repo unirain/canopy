@@ -59,6 +59,20 @@ function age(timestamp: number) {
   return days < 30 ? days + '天' : days < 365 ? Math.floor(days / 30) + '月' : Math.floor(days / 365) + '年';
 }
 
+// A viewport often contains many lines from a single commit. Reuse its
+// formatted metadata across sides and virtual remounts without retaining files.
+const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium' });
+const titles = new WeakMap<BlameLine, string>();
+function describeLine(line: BlameLine) {
+  const cached = titles.get(line);
+  if (cached) return cached;
+  const date = new Date(line.timestamp * 1000);
+  const value = [line.summary, line.author, Number.isFinite(date.getTime()) ? dateFormat.format(date) : '',
+    line.shortSha, line.shortSha.startsWith('^') ? '浅克隆边界' : ''].filter(Boolean).join(' · ');
+  titles.set(line, value);
+  return value;
+}
+
 const BlameCell = memo(function BlameCell({ line, label, inspect }: {
   line?: BlameLine;
   label?: string;
@@ -70,9 +84,7 @@ const BlameCell = memo(function BlameCell({ line, label, inspect }: {
       style={{ borderInlineStartColor: text ? 'var(--warn-fg)' : undefined }}><span>{text}</span></span>;
   }
   const days = (Date.now() / 1000 - line.timestamp) / 86400;
-  const title = [line.summary, line.author, new Date(line.timestamp * 1000).toLocaleString('zh-CN'),
-    line.shortSha, line.shortSha.startsWith('^') ? '浅克隆边界' : ''].filter(Boolean).join(' · ');
-  return <button type="button" className="blame-cell" title={title} data-sha={line.sha}
+  return <button type="button" className="blame-cell" title={describeLine(line)} data-sha={line.sha}
     style={{ borderInlineStartColor: days < 7 ? 'var(--accent)' : days < 90 ? 'var(--text-muted)' : 'var(--border-strong)' }}
     onClick={e => { e.stopPropagation(); inspect(line, e.currentTarget); }}>
     <span>{line.author}</span><time>{age(line.timestamp)}</time>
@@ -80,10 +92,10 @@ const BlameCell = memo(function BlameCell({ line, label, inspect }: {
 });
 
 const Source = memo(function Source({ path, text, spaces }: { path: string; text: string; spaces?: boolean }) {
-  return <>{tokenizeCodeLine(text, path).map((token, index) =>
-    <span key={index} style={{ color: tokenColor(token.kind) }}>
-      {spaces ? token.text.replace(/ /g, '·').replace(/\t/g, '→   ') : token.text}
-    </span>)}</>;
+  return <>{tokenizeCodeLine(text, path).map((token, index) => {
+    const value = spaces ? token.text.replace(/ /g, '·').replace(/\t/g, '→   ') : token.text;
+    return token.kind === 'plain' ? value : <span key={index} style={{ color: tokenColor(token.kind) }}>{value}</span>;
+  })}</>;
 });
 
 export function BlameDiffRenderer({
@@ -111,7 +123,7 @@ export function BlameDiffRenderer({
   const [offset, setOffset] = useState(0);
   const list = useVirtualizer({
     count: rows.length, initialRect: { width: 640, height: 480 }, getScrollElement: () => viewport.current,
-    estimateSize: () => wordWrap ? 34 : 19, overscan: 10, enabled: virtual, scrollMargin: offset,
+    estimateSize: () => wordWrap ? 34 : 19, overscan: 8, enabled: virtual, scrollMargin: offset,
   });
   useLayoutEffect(() => {
     if (!virtual || !viewport.current || !content.current) return;
@@ -221,11 +233,16 @@ export function BlameDiffRenderer({
         <div key={hunk.index + ':' + hunk.staged}>{renderHunkControls(hunk)}</div>)}
       {!rows.length && <div className="blame-notice">暂无文本差异。</div>}
     </div>
-    <div className="blame-rows" ref={content} style={{ width, paddingTop, height: virtual ? list.getTotalSize() : undefined }}>
-      {virtual ? items.map(item =>
-        <div key={item.key} data-index={item.index} ref={list.measureElement}>
-          {renderRow(item.index)}
-        </div>) : rows.map((_, i) => <div key={i}>{renderRow(i)}</div>)}
+    <div className="blame-rows" ref={content} style={{ width, height: virtual ? list.getTotalSize() : undefined }}>
+      {virtual ? (
+        <div style={{ position: 'absolute', top: paddingTop, width: '100%' }}>
+          {items.map(item => (
+            <div key={item.key} data-index={item.index} ref={list.measureElement}>
+              {renderRow(item.index)}
+            </div>
+          ))}
+        </div>
+      ) : rows.map((_, i) => <div key={i}>{renderRow(i)}</div>)}
     </div>
     {popover && <CommitBlamePopover {...popover} onInspectCommit={onInspectCommit} close={close} />}
   </div>;

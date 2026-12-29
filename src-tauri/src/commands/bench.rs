@@ -272,6 +272,7 @@ pub struct BenchPayloadEvent {
     pub hold_ms: u64,
     pub snapshot_enabled: bool,
     pub automated_mode: bool,
+    pub timer_sampling: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diff_500: Option<DiffFileEntry>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -541,25 +542,40 @@ async fn bench_lines(
     }
 }
 
+// Serialize directly into the event. Building a serde_json::Value tree for
+// these ten thousand lines allocates a map per row in addition to the payload.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BenchBlamePayload {
+    blame_fetch500_runs_ms: Vec<f64>,
+    blame_fetch500_p95_ms: f64,
+    old_ref: String,
+    diff500_old_blame: Vec<BlameLine>,
+    diff500_new_blame: Vec<BlameLine>,
+    diff2000_old_blame: Vec<BlameLine>,
+    diff2000_new_blame: Vec<BlameLine>,
+}
+
 async fn emit_blame_payload(app: &AppHandle, state: &AppState) -> AppResult<()> {
     let repo = blame_fixture(state)?;
     let executor = state.git_executor();
     let sha = crate::diff::service::resolve_commit_sha(&executor, &repo, "HEAD").await?;
     let mut runs = Vec::with_capacity(5);
+    let mut diff500_new_blame = Vec::new();
     for _ in 0..5 {
         let start = Instant::now();
-        bench_lines(&executor, &repo, BENCH_DIFF_500_REL, None).await?;
+        diff500_new_blame = bench_lines(&executor, &repo, BENCH_DIFF_500_REL, None).await?;
         runs.push(start.elapsed().as_secs_f64() * 1_000.0);
     }
-    let payload = serde_json::json!({
-        "blameFetch500RunsMs": runs,
-        "blameFetch500P95Ms": runs.iter().copied().fold(0.0, f64::max),
-        "oldRef": sha,
-        "diff500OldBlame": bench_lines(&executor, &repo, BENCH_DIFF_500_REL, Some(&sha)).await?,
-        "diff500NewBlame": bench_lines(&executor, &repo, BENCH_DIFF_500_REL, None).await?,
-        "diff2000OldBlame": bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, Some(&sha)).await?,
-        "diff2000NewBlame": bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, None).await?,
-    });
+    let payload = BenchBlamePayload {
+        blame_fetch500_p95_ms: runs.iter().copied().fold(0.0, f64::max),
+        blame_fetch500_runs_ms: runs,
+        diff500_old_blame: bench_lines(&executor, &repo, BENCH_DIFF_500_REL, Some(&sha)).await?,
+        diff500_new_blame,
+        diff2000_old_blame: bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, Some(&sha)).await?,
+        diff2000_new_blame: bench_lines(&executor, &repo, BENCH_DIFF_2000_REL, None).await?,
+        old_ref: sha,
+    };
     app.emit("bench:blame-payload", &payload)
         .map_err(|e| AppError::new(AppErrorCode::IoError, e.to_string()))
 }
@@ -1119,6 +1135,7 @@ async fn prepare_payload(app: &AppHandle, state: &AppState, root_path: String) -
         hold_ms,
         snapshot_enabled,
         automated_mode,
+        timer_sampling: automated_mode && std::env::var("WA_DIFF_BENCH_SAMPLING").as_deref() == Ok("timer"),
         diff_500,
         diff_2000,
         target_edit_file,

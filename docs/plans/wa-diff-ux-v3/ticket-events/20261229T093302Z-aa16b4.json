@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "20261229T093302Z-aa16b4",
+  "ticket": "wa-diff-ux-v3",
+  "type": "branch",
+  "at": "2026-12-29T09:33:02Z",
+  "seq": 1798536782888187000,
+  "branch": "fix/ux-v3-blame-idle-and-scroll",
+  "data": {
+    "branch": "fix/ux-v3-blame-idle-and-scroll",
+    "base": "main@3ce5de08",
+    "tasks": [
+      "TASK-003",
+      "TASK-004"
+    ],
+    "purpose": "Implement approved TASK-004"
+  }
+}

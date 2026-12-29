@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T095046Z-aba372",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-29T09:50:46Z",
+  "seq": 1798537846767525000,
+  "branch": "fix/ux-v3-blame-idle-and-scroll",
+  "data": {
+    "text": "Reopened TASK-001/003/004 within approved boundaries after smoke: typed Blame event, ten authors with separate timestamps, lighter virtual DOM and shared 3500 ms idle interval. Recheck rAF for interactive runs and expose the v2 timer protocol explicitly, labeling requested timer samples separately. Isolated benchmark process HOME after concurrent installed v2 activity invalidated one sample. No thresholds changed."
+  }
+}

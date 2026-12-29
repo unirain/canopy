@@ -31,6 +31,7 @@ interface BenchPayloadEvent {
   holdMs: number;
   snapshotEnabled?: boolean;
   automatedMode: boolean;
+  timerSampling: boolean;
   diff500?: DiffFileEntry;
   diff2000?: DiffFileEntry;
   targetEditFile?: string;
@@ -82,7 +83,7 @@ interface ScrollBenchMetrics {
   scrollDistancePx: number;
   scrollHeightPx: number;
   clientHeightPx: number;
-  driver: 'raf' | 'timer_display_asleep';
+  driver: 'raf' | 'timer_display_asleep' | 'timer_requested';
 }
 
 interface WorkerHealthSnapshot {
@@ -93,6 +94,9 @@ interface WorkerHealthSnapshot {
   diffCacheSize: number;
   lastError: string | null;
 }
+
+// Both idle samples must let the same WebKit GPU/GC buffers settle after paint.
+const IDLE_SAMPLE_MS = 3500;
 
 type RadarFilter = 'all' | 'dirty' | 'worktrees';
 type ActiveDiffSlot = '500' | '2000' | 'live';
@@ -180,10 +184,7 @@ function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-async function runProgrammaticScrollBench(
-  scrollEl: HTMLElement,
-  rafActive: boolean
-): Promise<ScrollBenchMetrics> {
+async function runProgrammaticScrollBench(scrollEl: HTMLElement, timerSampling = false): Promise<ScrollBenchMetrics> {
   const scrollHeightPx = scrollEl.scrollHeight;
   const clientHeightPx = scrollEl.clientHeight;
   const maxTop = Math.max(0, scrollHeightPx - clientHeightPx);
@@ -191,7 +192,10 @@ async function runProgrammaticScrollBench(
   const deltas: number[] = [];
 
   scrollEl.scrollTop = 0;
-  await waitPaintFrames(2, rafActive);
+  // Window visibility may have changed since startup. Select a driver before
+  // collecting frames, never discard slow samples or switch mid-measurement.
+  const paintAvailable = await waitPaintFrames(2, true);
+  const rafActive = paintAvailable && !timerSampling;
 
   if (rafActive) {
     await new Promise<void>((resolve, reject) => {
@@ -233,7 +237,7 @@ async function runProgrammaticScrollBench(
       requestAnimationFrame(tick);
     });
   } else {
-    // macOS display asleep (CVDisplayLink paused): drive real scroll events + forced WebKit
+    // Timer protocol (explicit or CVDisplayLink paused): drive real scroll events + forced WebKit
     // layout & Virtualizer reconciliation at 16ms cadence, measuring actual main-thread stall per step.
     for (let step = 0; step < steps; step += 1) {
       const half = steps / 2;
@@ -269,7 +273,7 @@ async function runProgrammaticScrollBench(
     scrollDistancePx: maxTop * 2,
     scrollHeightPx,
     clientHeightPx,
-    driver: rafActive ? 'raf' : 'timer_display_asleep',
+    driver: rafActive ? 'raf' : paintAvailable ? 'timer_requested' : 'timer_display_asleep',
   };
 }
 
@@ -421,7 +425,7 @@ function BenchHarnessInner() {
             await sleepMs(50);
           }
           if (scrollEl) {
-            measuredScroll = await runProgrammaticScrollBench(scrollEl, rafActiveRef.current);
+            measuredScroll = await runProgrammaticScrollBench(scrollEl, currentPayload.timerSampling);
           }
           setScrollMetrics(measuredScroll);
           logBenchUi(`scroll2000=${JSON.stringify(measuredScroll)}`);
@@ -442,7 +446,7 @@ function BenchHarnessInner() {
           setActiveSlot(slot);
           setBlame(data);
           await ready;
-          await sleepMs(350);
+          await sleepMs(slot === '500' ? IDLE_SAMPLE_MS : 350);
           await waitPaintFrames(2, rafActiveRef.current);
           const el = scrollWrapperRef.current?.querySelector<HTMLElement>('.bench-blame-scroll');
           if (!el?.querySelector('button.blame-cell') || el.scrollHeight < (slot === '500' ? 8000 : 20000)) {
@@ -454,7 +458,7 @@ function BenchHarnessInner() {
         const blameIdle = await invoke<MemoryFootprintReport>('get_memory_footprint');
         await invoke('run_bench_scan', { rootPath: '', signal: 'blame_ready' });
         const viewport = await showBlame('2000');
-        const blameScroll2000 = await runProgrammaticScrollBench(viewport, rafActiveRef.current);
+        const blameScroll2000 = await runProgrammaticScrollBench(viewport, currentPayload.timerSampling);
         const finalReport = {
           blameFetch500RunsMs: data.blameFetch500RunsMs,
           blameFetch500P95Ms: data.blameFetch500P95Ms,
@@ -564,7 +568,7 @@ function BenchHarnessInner() {
               if (cancelled) return;
               setMemoryIdle500(initialMem);
               captureWorkerHealth();
-              await sleepMs(3500);
+              await sleepMs(IDLE_SAMPLE_MS);
 
               const rawStats = workerPoolRef.current?.getStats();
               const workerSnap: WorkerHealthSnapshot = {
@@ -703,8 +707,7 @@ function BenchHarnessInner() {
     ) as HTMLElement | null;
     if (!scrollEl) return;
     setPhase('Running manual 2,000-line scroll smoothness sweep...');
-    const rafOk = await probeRafActive(120);
-    const res = await runProgrammaticScrollBench(scrollEl, rafOk);
+    const res = await runProgrammaticScrollBench(scrollEl);
     setScrollMetrics(res);
     setPhase(`Scroll bench done: max ${res.maxFrameMs} ms, p95 ${res.p95FrameMs} ms`);
   }, []);

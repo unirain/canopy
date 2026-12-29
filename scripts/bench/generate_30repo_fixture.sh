@@ -82,6 +82,7 @@ import json
 import os
 import pathlib
 import subprocess
+import time
 import sys
 
 ROOT = pathlib.Path(sys.argv[1]).resolve()
@@ -229,7 +230,9 @@ def create_repo(idx: int, tracked_count: int):
         )
 
     run_git(repo_dir, "add", ".")
-    run_git(repo_dir, "commit", "-q", "-m", f"Initial commit for {repo_name} ({tracked_count} files)")
+    started = int(time.time()) - 10 * 86400
+    run_git(repo_dir, "commit", "-q", "--date", f"@{started} +0000", "-m",
+            f"Initial commit for {repo_name} ({tracked_count} files)")
 
     dirty_files = 0
     # Make repos 01..10 dirty (10 dirty repos totaling ~100 modified/staged/untracked files)
@@ -238,9 +241,9 @@ def create_repo(idx: int, tracked_count: int):
             for part in range(2, 11):
                 for target, lines in history.items():
                     target.write_text("".join(lines[:len(lines) * part // 10]), encoding="utf-8")
-                author = part % 4
                 run_git(repo_dir, "commit", "-qam", f"Extend review metrics {part}",
-                        f"--author=Bench Author {author} <author{author}@wa-diff.local>")
+                        "--date", f"@{started + part * 86400} +0000",
+                        f"--author=Bench Author {part} <author{part}@wa-diff.local>")
             # 2 primary diff fixtures (modified unstaged)
             (src_dir / "bench_diff_500.ts").write_text(
                 build_ts_module("diff500", 1000, mutated=True), encoding="utf-8"
