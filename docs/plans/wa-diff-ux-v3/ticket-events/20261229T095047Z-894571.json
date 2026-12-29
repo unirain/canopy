@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T095047Z-894571",
+  "ticket": "wa-diff-ux-v3",
+  "type": "integrated",
+  "at": "2026-12-29T09:50:47Z",
+  "seq": 1798537847323150000,
+  "branch": "main",
+  "data": {
+    "branch": "fix/ux-v3-blame-idle-and-scroll",
+    "into": "main",
+    "commit": "7d71a3cdc9f5a3a8206d7135830522a73957adea"
+  }
+}
