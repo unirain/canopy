@@ -222,7 +222,9 @@ export function InlineEditSlot({
     }
   }, [layout, previewDiff]);
 
+  const sessionVersion = useRef(0);
   const loadSession = useCallback(async () => {
+    const version = ++sessionVersion.current;
     setIsLoading(true);
     setOpenError(null);
     setSaveError(null);
@@ -237,6 +239,7 @@ export function InlineEditSlot({
         filePath: file.path,
       });
 
+      if (version !== sessionVersion.current) return;
       if (!isValidInlineEditSession(result)) {
         setSession(null);
         setDraft(file.newContent ?? '');
@@ -248,6 +251,7 @@ export function InlineEditSlot({
       setDraft(result.content);
       setIsLoading(false);
     } catch (err) {
+      if (version !== sessionVersion.current) return;
       setSession(null);
       setOpenError(parseAppError(err, '无法打开文件进行编辑'));
       setIsLoading(false);
@@ -256,13 +260,13 @@ export function InlineEditSlot({
 
   useEffect(() => {
     let active = true;
-    const run = async () => {
-      if (!active) return;
-      await loadSession();
-    };
-    void run();
+    // A cancelled mount must not start another IPC or replace a newer draft.
+    queueMicrotask(() => {
+      if (active) void loadSession();
+    });
     return () => {
       active = false;
+      ++sessionVersion.current;
     };
   }, [loadSession]);
 

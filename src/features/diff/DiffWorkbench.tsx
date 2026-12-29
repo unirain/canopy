@@ -412,11 +412,16 @@ function DiffWorkbenchInner({
       const loaded = repoOverrides[makeFileKey(file)];
       return loaded && loaded.diffSha256 === file.diffSha256 ? loaded : file;
     }) : rawBundle.files;
-    // External changes must not unmount a live CodeMirror draft. The save path
-    // still checks the original fingerprint and offers the conflict dialog.
-    if (!editingFileKey || !editingSnapshot) return files;
-    if (!files.some((file) => makeFileKey(file) === editingFileKey)) return [editingSnapshot, ...files];
-    return files.map((file) => makeFileKey(file) === editingFileKey ? editingSnapshot : file);
+    // Only the editor owns its opening snapshot. The card, Viewed badge and
+    // file tree always use the latest Git metadata, even if line counts match.
+    if (editingFileKey && editingSnapshot && !files.some(file => makeFileKey(file) === editingFileKey)) {
+      const retained: DiffFileEntry = {
+        ...editingSnapshot,
+        viewedStatus: editingSnapshot.viewedStatus === 'viewed' ? 'stale' : editingSnapshot.viewedStatus,
+      };
+      return [retained, ...files];
+    }
+    return files;
   }, [oversizedOverridesByRepo, rawBundle.files, repoKey, editingFileKey, editingSnapshot]);
 
   const filteredFiles: DiffFileEntry[] = useMemo(() => {
@@ -1053,9 +1058,14 @@ function DiffWorkbenchInner({
                         </ReviewCardHeader>
                         {isFileEditing ? (
                           <div data-testid={`inline-edit-host-${file.path}`}>
+                            {editingSnapshot && editingSnapshot.diffSha256 !== file.diffSha256 && (
+                              <div role="status" className="wb-warning" data-testid="editing-diff-changed">
+                                磁盘内容已变化。已保留当前草稿，保存前会再次检查冲突。
+                              </div>
+                            )}
                             <InlineEditSlot
                               unavailable={unavailable}
-                              file={file}
+                              file={editingSnapshot ?? file}
                               layout={layout}
                               onSaved={() => {
                                 setEditingFileKey(null);
