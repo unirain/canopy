@@ -1,8 +1,12 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
-const SCREENSHOT_DIR = '/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/screenshots';
+const SCREENSHOT_DIR = path.resolve(
+  execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim(),
+  '../.codex/tickets/reviews/screenshots'
+);
 
 function ensureScreenshotDir(): void {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -10,7 +14,7 @@ function ensureScreenshotDir(): void {
 
 function screenshotPath(name: string): string {
   ensureScreenshotDir();
-  return path.join(SCREENSHOT_DIR, `wa-diff-v1-outer-loop-${name}.png`);
+  return path.join(SCREENSHOT_DIR, `wa-diff-ux-v2-outer-loop-regression-${name}.png`);
 }
 
 interface E2eHarnessOptions {
@@ -349,11 +353,11 @@ async function installStatefulTauriBridge(
         hunks: [
           {
             index: 0,
-            header: '@@ -1,4 +1,5 @@',
+            header: '@@ -1,3 +1,4 @@',
             oldStart: 1,
-            oldLines: 4,
+            oldLines: 3,
             newStart: 1,
-            newLines: 5,
+            newLines: 4,
             staged: engineStaged,
             lines: [
               {
@@ -375,7 +379,7 @@ async function installStatefulTauriBridge(
             oldLines: 3,
             newStart: 13,
             newLines: 4,
-            staged: false,
+            staged: engineStaged,
             lines: [
               {
                 kind: 'context',
@@ -552,16 +556,17 @@ async function installStatefulTauriBridge(
       hunks: [
         {
           index: 0,
-          header: '@@ -1,2 +1,3 @@',
+          header: '@@ -1,3 +1,4 @@',
           oldStart: 1,
-          oldLines: 2,
+          oldLines: 3,
           newStart: 1,
-          newLines: 3,
+          newLines: 4,
           staged: false,
           lines: [
             { kind: 'context', oldLine: 1, newLine: 1, content: 'export function poll() {' },
             { kind: 'add', newLine: 2, content: '  // detached worktree edit' },
             { kind: 'context', oldLine: 2, newLine: 3, content: '  return true;' },
+            { kind: 'context', oldLine: 3, newLine: 4, content: '}' },
           ],
         },
       ],
@@ -795,7 +800,10 @@ async function installStatefulTauriBridge(
             }
             return snap;
           }
-          case 'relocate_repo':
+          case 'pick_folder_for_relocate':
+            if (args?.repoId !== 'repo-gamma' || Object.keys(args).length !== 1) {
+              throw new Error('Relocation must use only a registered repo id');
+            }
             missingRelocated = true;
             return buildWorkspaceSnapshot();
           case 'detect_external_editors':
@@ -1269,21 +1277,26 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
 
     // Verify All Dirty Overview aggregates files across >=2 repos & >=2 worktrees under canonical uncommitted scope
-    await expect(page.getByTestId('all-dirty-scope-badge')).toContainText('uncommitted');
+    await expect(page.getByTestId('all-dirty-aggregator')).toHaveAttribute('data-scope-key', 'uncommitted');
     await expect(page.getByTestId('all-dirty-group-wt-alpha-main')).toBeVisible();
     await expect(page.getByTestId('all-dirty-group-wt-alpha-detached')).toBeVisible();
     await expect(page.getByTestId('all-dirty-group-wt-merge-conflict')).toBeVisible();
 
     // Verify Non-local manual-refresh badge (AC-017) & Missing on Disk badge (AC-018)
-    await expect(page.getByTestId('radar-nonlocal-badge-wt-stash-conflict')).toBeVisible();
+    await expect(page.getByTestId('radar-manual-refresh-wt-stash-conflict')).toHaveAttribute('title', /非本地卷.*手动刷新/);
     await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toBeVisible();
 
     // Exercise sidebar filters + incremental search (FR-003)
-    await page.getByTestId('radar-filter-conflicts').click();
+    // The two-segment sidebar keeps conflict and note indicators in the pending view.
+    await expect(page.getByTestId('radar-filter-pending')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('radar-conflict-badge-wt-merge-conflict')).toBeVisible();
+    await expect(page.getByTestId('radar-notes-badge-wt-alpha-main')).toBeVisible();
+    await page.getByTestId('radar-search-input').fill('merge-sync');
     await expect(page.getByTestId('radar-worktree-wt-merge-conflict')).toBeVisible();
     await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toHaveCount(0);
 
-    await page.getByTestId('radar-filter-has_notes').click();
+    await page.getByTestId('radar-search-input').fill('feat/review-v1');
+    await expect(page.getByTestId('radar-worktree-wt-merge-conflict')).toHaveCount(0);
     await expect(page.getByTestId('radar-worktree-wt-alpha-main')).toBeVisible();
 
     await page.getByTestId('radar-filter-all').click();
@@ -1293,28 +1306,36 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
 
     // Relocate Missing on Disk repository inline (AC-018)
     await page.getByTestId('radar-relocate-open-repo-gamma').click();
-    await page.getByTestId('radar-relocate-input-repo-gamma').fill('/Users/lim/code/gamma-relocated');
+    await expect(page.getByTestId('radar-relocate-input-repo-gamma')).toHaveCount(0);
+    await expect(page.getByTestId('radar-remove-missing-repo-gamma')).toHaveText('移除');
     await page.getByTestId('radar-relocate-submit-repo-gamma').click();
     await expect(page.getByTestId('radar-repo-missing-repo-gamma')).toHaveCount(0);
 
     // Visual regression guard: relocated repo row must not overlap tall non-local+conflicted card above it
     const stashBox = await page.getByTestId('radar-worktree-wt-stash-conflict').boundingBox();
-    const gammaRepoBox = await page.getByTestId('radar-repo-repo-gamma').boundingBox();
+    await expect(page.getByTestId('radar-worktree-wt-gamma-moved')).toContainText('gamma-relocated');
+    const gammaRepoBox = await page.getByTestId('radar-worktree-wt-gamma-moved').boundingBox();
     expect(stashBox).not.toBeNull();
     expect(gammaRepoBox).not.toBeNull();
     expect(gammaRepoBox!.y).toBeGreaterThanOrEqual(stashBox!.y + stashBox!.height - 1);
 
     // Verify WorkspaceSettingsModal Default External Editor persistence (FR-021)
     await page.getByTestId('radar-settings-btn').click();
-    await expect(page.getByTestId('workspace-settings-modal')).toBeVisible();
+    await expect(page.getByTestId('preferences-modal')).toBeVisible();
+    await page.getByTestId('preferences-tab-editor').click();
     await page.getByTestId('default-editor-select').selectOption('intellij-idea');
     await expect(page.getByTestId('default-editor-saved')).toBeVisible();
+    await expect(page.getByTestId('default-editor-saved')).toHaveText('IntelliJ IDEA');
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('workspace-settings-modal')).toHaveCount(0);
+    await expect(page.getByTestId('preferences-modal')).toHaveCount(0);
 
     // Toggle Split/Unified & verify live @pierre/diffs WebKit worker mount
+    await page.getByTestId('inbox-view-options').click();
     await page.getByTestId('all-dirty-layout-unified').click();
+    await expect(page.getByTestId('all-dirty-layout-unified')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('all-dirty-layout-split').click();
+    await expect(page.getByTestId('all-dirty-layout-split')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('diff-renderer-pierre').first()).toBeVisible();
 
     await page.screenshot({ path: screenshotPath('all-dirty-dark-1440x900') });
@@ -1336,6 +1357,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('diff-workbench')).toBeVisible();
 
     // Switch across all 4 diff scopes (FR-005)
+    await page.getByTestId('scope-dropdown').click();
     await page.getByTestId('scope-btn-branch-base').click();
     await expect(page.getByTestId('scope-branch-base-form')).toBeVisible();
     await page.getByTestId('scope-btn-commits').click();
@@ -1345,9 +1367,12 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('scope-btn-uncommitted').click();
 
     // Toggles + keyboard navigation (F7 / j / k)
+    await page.getByTestId('view-options-btn').click();
     await page.getByTestId('layout-btn-unified').click();
     await page.getByTestId('layout-btn-split').click();
     await page.getByTestId('toggle-whitespace').click();
+    await expect(page.getByTestId('toggle-whitespace')).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Escape');
     await page.keyboard.press('F7');
     await page.keyboard.press('j');
     await page.keyboard.press('k');
@@ -1364,9 +1389,9 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('fallback-card-large')).toHaveCount(0);
 
     // Viewed toggle + Stale badge (FR-010, FR-011)
-    await expect(page.getByTestId('viewed-badge-src/utils.ts')).toContainText(/Re-review|Stale/i);
+    await expect(page.getByTestId('viewed-badge-src/utils.ts')).toContainText('需重审');
     await page.getByTestId('viewed-badge-src/engine.ts').click();
-    await expect(page.getByTestId('viewed-badge-src/engine.ts')).toContainText(/Viewed/i);
+    await expect(page.getByTestId('viewed-badge-src/engine.ts')).toContainText('已审阅 ✓');
 
     // Inline Annotation with XSS payload -> DOMPurify neutralizes script/onerror (SEC-004, FR-012)
     await page.getByTestId('review-add-note-btn-src/engine.ts').click();
@@ -1386,7 +1411,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     expect(xssCheck).toEqual({ xssFlag: false, scripts: 0, onerrorEls: 0 });
 
     // Open NotesDrawer & export Markdown (FR-014, AC-005)
-    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByTestId('toggle-notes').click();
     await expect(page.getByTestId('notes-drawer')).toBeVisible();
     await expect(page.getByTestId('notes-tab-outdated')).toBeVisible();
     await page.getByTestId('export-notes-btn').click();
@@ -1396,6 +1421,17 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('export-markdown-preview')).toContainText('[OUTDATED]');
 
     await page.screenshot({ path: screenshotPath('diff-notes-light-1440x900') });
+
+    // An inline thread must not cover the newly opened Notes drawer. A visible
+    // tab can still be blocked, so check the live hit target as well.
+    await expect.poll(() => page.getByTestId('notes-tab-outdated').evaluate(tab => {
+      const { x, y, width, height } = tab.getBoundingClientRect();
+      const front = document.elementFromPoint(x + width / 2, y + height / 2);
+      return tab.contains(front) ? 'reachable' :
+        front?.closest('[data-testid^="annotation-thread-"], [role="dialog"]')?.getAttribute('data-testid')
+        ?? front?.outerHTML.slice(0, 120);
+    })).toBe('reachable');
+    await page.getByTestId('notes-tab-outdated').click();
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
@@ -1412,9 +1448,9 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.goto('/');
     await page.getByTestId('radar-worktree-wt-alpha-main').click();
 
-    // Open Commit Drawer -> stage file -> Amend pushed-HEAD warning -> HOOK_REJECTED draft preservation
-    await page.getByRole('button', { name: 'Commit Drawer' }).click();
-    await expect(page.getByTestId('commit-drawer')).toBeVisible();
+    // Embedded Commit -> stage file -> Amend pushed-HEAD warning -> HOOK_REJECTED draft preservation
+    await expect(page.getByTestId('diff-file-tree').getByTestId('embedded-commit-box')).toBeVisible();
+    await expect(page.getByTestId('staged-file-count')).toHaveText('已暂存 1 个文件');
     await page.getByTestId('stage-file-src/engine.ts').click();
     await page.getByTestId('commit-summary-input').fill('feat: preserve draft on hook fail');
     await page.getByTestId('commit-amend-checkbox').check();
@@ -1425,6 +1461,8 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('commit-submit-btn').click();
 
     await expect(page.getByTestId('hook-rejected-panel')).toBeVisible();
+    await expect(page.getByTestId('staged-file-count')).toHaveText('已暂存 2 个文件');
+    await page.getByTestId('show-hook-output').click();
     await expect(page.getByTestId('hook-rejected-output')).toContainText(
       'pre-commit: eslint found 1 unused variable'
     );
@@ -1432,29 +1470,33 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
       'feat: preserve draft on hook fail'
     );
 
-    // Open Diagnostics Drawer (OBS-002 phys_footprint + OBS-003 lock/env hints)
-    await page.getByRole('button', { name: 'Diagnostics' }).click();
-    await expect(page.getByTestId('diagnostics-drawer')).toBeVisible();
-    await expect(page.getByTestId('diagnostics-memory-pill')).toContainText('152.0 MB / 300 MB');
+    await page.getByTestId('copy-hook-output').click();
+    await expect(page.getByTestId('copy-hook-output')).toHaveText('已复制');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('radar-settings-btn').click();
+    await page.getByTestId('preferences-tab-diagnostics').click();
+    await expect(page.getByTestId('diagnostics-panel')).toBeVisible();
+    await expect(page.getByTestId('diagnostics-memory-pill')).toHaveText('152.0 MB');
+    await page.getByTestId('diagnostics-memory-pill').click();
     await expect(page.getByTestId('diagnostics-attribution-method')).toContainText(/responsible/i);
+    await expect(page.getByTestId('diagnostics-memory-card')).toContainText('预算 300 MB');
     await expect(page.getByTestId('diagnostics-lock-path')).toContainText('.git/index.lock');
     await expect(page.getByTestId('env-hint-path')).toBeVisible();
     await expect(page.getByTestId('env-hint-ssh')).toBeVisible();
 
-    // Visual regression guard: DiagnosticsDrawer reserves bottom clearance padding above floating GitOps bar
-    const diagBottomPadding = await page
-      .getByTestId('diagnostics-drawer')
-      .evaluate((drawer) => {
-        const scrollBody = drawer.children[1] as HTMLElement | undefined;
-        return scrollBody ? Number.parseFloat(getComputedStyle(scrollBody).paddingBottom) : 0;
-      });
-    expect(diagBottomPadding).toBeGreaterThanOrEqual(50);
-
+    // The former bottom clearance guard now protects the last log row inside a scrollable sheet.
+    await expect(page.locator('.app-bottom-dock, [data-testid="git-ops-toolbar"]')).toHaveCount(0);
+    const logTable = page.getByTestId('diagnostics-command-table');
+    await logTable.scrollIntoViewIfNeeded();
+    const bottomVisible = await logTable.evaluate(el => {
+      const { left, right, bottom } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint((left + right) / 2, bottom - 3));
+    });
+    expect(bottomVisible).toBe(true);
     await page.screenshot({ path: screenshotPath('commit-diagnostics-dark-1280x800') });
-
-    // Close bottom drawers to inspect GitOpsOverlays cleanly
-    await page.getByTestId('diagnostics-close-btn').click();
-    await page.getByTestId('commit-drawer-close-btn').click();
+    await page.getByTestId('settings-close').click();
+    await expect(page.getByTestId('commit-summary-input')).toHaveValue('feat: preserve draft on hook fail');
+    await page.getByTestId('sync-dropdown').click();
 
     // Strong confirmation modal for `--force-with-lease` (BR-002)
     await page.getByTestId('git-op-force-push-lease').click();
@@ -1469,7 +1511,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('radar-worktree-wt-merge-conflict').click();
     await expect(page.getByTestId('conflict-banner')).toBeVisible();
     await expect(page.getByTestId('conflict-abort-btn')).toBeEnabled();
-    await expect(page.getByTestId('conflict-abort-btn')).toContainText('Abort Merge');
+    await expect(page.getByTestId('conflict-abort-btn')).toContainText('中止 Merge');
     await expect(page.getByTestId('conflict-file-chip-src/router.ts')).toBeVisible();
 
     // Stash conflict banner -> destructive Abort DISABLED (spec.md approval condition #3)
@@ -1478,7 +1520,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('stash-abort-disabled-badge')).toBeVisible();
     await expect(page.getByTestId('stash-conflict-guidance')).toBeVisible();
     await expect(page.getByTestId('conflict-abort-btn')).toBeDisabled();
-    await expect(page.getByTestId('conflict-abort-btn')).toContainText('Abort Disabled');
+    await expect(page.getByTestId('conflict-abort-btn')).toContainText('无法中止');
 
     await page.screenshot({ path: screenshotPath('gitops-conflicts-dark-1280x800') });
 
@@ -1508,8 +1550,8 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     // Visual regression guard: GRAPH sticky column header keeps horizontal gap before COMMIT / REFS
     const graphHeaderGap = await page.getByTestId('commit-graph-view').evaluate((root) => {
       const divs = Array.from(root.querySelectorAll('div'));
-      const graphCol = divs.find((d) => d.textContent?.trim() === 'Graph');
-      const commitCol = divs.find((d) => d.textContent?.trim() === 'Commit / Refs');
+      const graphCol = divs.find((d) => d.textContent?.trim() === '图');
+      const commitCol = divs.find((d) => d.textContent?.trim() === 'Commit / Ref');
       if (!graphCol || !commitCol) return null;
       const gStyle = getComputedStyle(graphCol);
       const gRect = graphCol.getBoundingClientRect();
@@ -1537,6 +1579,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('diff-workbench')).toBeVisible();
 
     // AC-011: Files tab with unchanged file, Blame toggle, & Line History
+    await page.getByTestId('scope-dropdown').click();
     await page.getByTestId('mode-tab-files').click();
     await expect(page.getByTestId('files-blame-slot-files_tab')).toBeVisible();
     await page.getByTestId('repo-file-src/unchanged.ts').click();
@@ -1553,8 +1596,10 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     // AC-012: Live CodeMirror 6 InlineEditSlot in Split mode + UnsavedDraftGuard + EditConflictModal
     await page.getByTestId('radar-worktree-wt-alpha-main').click();
     // Switch from Files tab back to Diff via topbar All Dirty -> worktree click
-    await page.getByRole('button', { name: 'All Dirty Overview', exact: true }).click();
+    await page.getByTestId('radar-all-dirty-btn').click();
+    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
     await page.getByTestId('radar-worktree-wt-alpha-main').click();
+    await page.getByTestId('scope-dropdown').click();
     await page.getByTestId('scope-btn-uncommitted').click();
     await page.getByTestId('file-edit-btn-src/engine.ts').click();
 
@@ -1605,13 +1650,13 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.goto('/');
     await expect(page.getByTestId('error-boundary-fallback')).toBeVisible();
     await expect(page.getByTestId('error-boundary-fallback')).toContainText(
-      'Your SQLite review annotations, Viewed progress, and Git repositories on disk remain safely preserved.'
+      '已保存的批注、审阅进度和磁盘上的 Git 仓库不受影响。'
     );
 
     // Reload Workbench recovers into healthy app with 0 errors post-reload
     const postReloadErrors: string[] = [];
     page.on('pageerror', (err) => postReloadErrors.push(err.message));
-    await page.getByRole('button', { name: 'Reload Workbench' }).click();
+    await page.getByRole('button', { name: '重新载入工作台' }).click();
     await expect(page.getByTestId('wa-diff-shell')).toBeVisible();
     await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
     expect(postReloadErrors).toEqual([]);

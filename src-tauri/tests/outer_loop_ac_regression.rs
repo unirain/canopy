@@ -2383,3 +2383,341 @@ async fn sec002_registered_root_isolation_and_path_containment_regression() {
         "PRIVATE_KEY_DO_NOT_READ\n"
     );
 }
+
+// UX v2. Exercise the same OS-authorized selection boundary as the picker and
+// Finder drop, leaving registration, Git discovery and SQLite fully live.
+#[tokio::test]
+async fn ux_v2_ac002_mixed_intake_is_single_use_bounded_and_atomic() {
+    use wa_diff_lib::workspace::intake::{IntakeOutcome, IntakeParentChoice, IntakeRegistry};
+
+    let dir = TempDir::new().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let direct = base.join("direct");
+    let parent = base.join("projects");
+    let other = base.join("other");
+    for path in [&direct, &parent.join("child"), &other.join("sub")] {
+        init_repo(path);
+        run_git(path, &["commit", "--allow-empty", "-m", "start"]);
+    }
+    run_git(&direct, &["worktree", "add", "--detach", "../linked"]);
+    let file = base.join("plain.txt");
+    fs::write(&file, b"text").unwrap();
+    let invalid = base.join("broken");
+    fs::create_dir(&invalid).unwrap();
+    fs::write(invalid.join(".git"), "gitdir: ../missing\n").unwrap();
+    let registry = WorkspaceRegistry::new(base.join("state.db"), None);
+    let intake = IntakeRegistry::default();
+    let issued = Utc::now();
+    let preview = intake
+        .intake(
+            &registry,
+            vec![
+                direct.clone(),
+                base.join("linked"),
+                parent.clone(),
+                other,
+                file,
+                invalid,
+            ],
+        )
+        .await
+        .unwrap();
+    let IntakeOutcome::NeedsConfirmation {
+        intake_token,
+        expires_at,
+        auto_committed_repo_ids,
+        auto_committed_snapshot,
+        parent_candidates,
+        skipped_items,
+    } = preview
+    else {
+        panic!("two parents require confirmation")
+    };
+    let expiry = chrono::DateTime::parse_from_rfc3339(&expires_at).unwrap();
+    assert!(expiry >= issued + ChronoDuration::seconds(299));
+    assert!(expiry <= Utc::now() + ChronoDuration::seconds(300));
+    assert_eq!(auto_committed_repo_ids.len(), 1);
+    let snapshot = auto_committed_snapshot.unwrap();
+    assert_eq!(snapshot.repos.len(), 1);
+    assert_eq!(snapshot.repos[0].worktrees.len(), 2);
+    assert_eq!(parent_candidates.len(), 2);
+    assert_eq!(parent_candidates[0].repos, [parent.join("child")]);
+    assert_eq!(skipped_items.len(), 2);
+    assert_eq!(skipped_items[0].reason, "不是文件夹");
+    assert_eq!(skipped_items[1].reason, "仓库元数据无效");
+
+    let root = |parent_index| IntakeParentChoice {
+        parent_index,
+        add_as_root: true,
+        selected_repo_indices: None,
+    };
+    for token in ["", "unknown", &intake_token, &intake_token] {
+        // The first valid token is consumed by the invalid second choice.
+        let result = intake
+            .confirm(&registry, token, vec![root(0), root(2)])
+            .await;
+        assert_eq!(result.unwrap_err().code, AppErrorCode::InvalidPath);
+    }
+    assert!(intake.cancel(&intake_token).is_err());
+    let store = ReviewStore::open(registry.db_path()).unwrap();
+    assert!(store.list_workspaces().unwrap().is_empty());
+    assert_eq!(store.list_repos().unwrap().len(), 1);
+
+    let mut tokens = vec![];
+    for _ in 0..33 {
+        let preview = intake
+            .intake(&registry, vec![parent.clone()])
+            .await
+            .unwrap();
+        let IntakeOutcome::NeedsConfirmation { intake_token, .. } = preview else {
+            panic!("parent registration must wait for consent");
+        };
+        tokens.push(intake_token);
+    }
+    assert_eq!(tokens.iter().collect::<BTreeSet<_>>().len(), 33);
+    assert_eq!(
+        intake.cancel(&tokens[0]).unwrap_err().code,
+        AppErrorCode::InvalidPath
+    );
+    intake.cancel(&tokens[1]).unwrap();
+    let last = &tokens[32];
+    let confirmed = intake
+        .confirm(&registry, last, vec![root(0)])
+        .await
+        .unwrap();
+    assert_eq!(confirmed.added_root_ids.len(), 1);
+    assert_eq!(confirmed.snapshot.repos.len(), 2);
+    for invalid in [&tokens[0], &tokens[1], last] {
+        assert_eq!(
+            intake
+                .confirm(&registry, invalid, vec![root(0)])
+                .await
+                .unwrap_err()
+                .code,
+            AppErrorCode::InvalidPath
+        );
+    }
+    for path in [&direct, &parent.join("child")] {
+        assert_git_fsck_clean(path);
+        assert!(run_git(path, &["status", "--porcelain"]).is_empty());
+        assert_zero_stray_wa_diff_files(path);
+    }
+}
+
+#[test]
+fn ux_v2_ac011_discovery_30_apfs_five_runs_then_sorted_bfs_cap() {
+    use wa_diff_lib::git::worktree::{
+        discover_repos_under_root, discover_repos_under_root_bounded,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let make = |index| base.join(format!("repo-{index:03}"));
+    for index in (0..30).rev() {
+        fs::create_dir_all(make(index)).unwrap();
+        run_git(&make(index), &["init", "-q", "-b", "main"]);
+    }
+    let expected: Vec<_> = (0..30).map(make).collect();
+    let mut samples = vec![];
+    for _ in 0..5 {
+        let start = Instant::now();
+        let preview = discover_repos_under_root_bounded(&base).unwrap();
+        samples.push(start.elapsed());
+        assert_eq!(preview.repos, expected);
+        assert!(!preview.truncated);
+    }
+    let p95 = samples.iter().max().unwrap(); // nearest rank, N=5
+    println!("30 real repositories {samples:?}, p95 {p95:?}");
+    assert!(*p95 <= Duration::from_millis(1500));
+
+    // Create shallow and deep peers in reverse lexical order. A depth-first
+    // traversal would incorrectly fill the cap under 000-nested first.
+    for index in (30..99).rev() {
+        fs::create_dir_all(make(index).join(".git")).unwrap();
+    }
+    let deep = base.join("000-nested");
+    for name in ["z", "a"] {
+        fs::create_dir_all(deep.join(name).join(".git")).unwrap();
+    }
+    fs::create_dir_all(base.join("dist/ignored/.git")).unwrap();
+    symlink(&base, base.join("cycle")).unwrap();
+    let mut expected: Vec<_> = (0..99).map(make).collect();
+    expected.push(deep.join("a"));
+    let preview = discover_repos_under_root_bounded(&base).unwrap();
+    assert!(preview.truncated);
+    assert_eq!(preview.repos, expected);
+    assert_eq!(discover_repos_under_root(&base).unwrap(), expected);
+}
+
+#[tokio::test]
+async fn ux_v2_ac006_untracked_dirs_are_index_aware_even_with_unchanged_files() {
+    let dir = TempDir::new().unwrap();
+    let repo = dir.path();
+    init_repo(repo);
+    fs::create_dir_all(repo.join("mixed/isolated")).unwrap();
+    fs::write(repo.join("mixed/kept"), b"indexed").unwrap();
+    run_git(repo, &["add", "."]);
+    run_git(repo, &["commit", "-m", "tracked"]);
+    fs::write(repo.join("mixed/isolated/new"), b"untracked").unwrap();
+    fs::write(repo.join("mixed/loose"), b"untracked").unwrap();
+    let original = run_git(repo, &["status", "--porcelain", "-uall"]);
+    let bundle = get_worktree_diff(&GitExecutor::new(), None, repo, &DiffScope::Uncommitted)
+        .await
+        .unwrap();
+    assert_eq!(bundle.untracked_dirs, ["mixed/isolated"]);
+    assert_eq!(
+        serde_json::to_value(&bundle).unwrap()["untrackedDirs"],
+        serde_json::json!(["mixed/isolated"])
+    );
+    assert_eq!(run_git(repo, &["status", "--porcelain", "-uall"]), original);
+    assert_git_fsck_clean(repo);
+}
+
+#[test]
+fn ux_v2_ac009_existing_v1_database_preserves_every_column() {
+    use rusqlite::{types::Value, Connection};
+
+    fn dump(db: &Path) -> Vec<Vec<Value>> {
+        let conn = Connection::open(db).unwrap();
+        let mut rows = vec![];
+        for table in [
+            "workspaces",
+            "repos",
+            "viewed_states",
+            "annotations",
+            "preferences",
+        ] {
+            let mut stmt = conn
+                .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+                .unwrap();
+            let columns = stmt.column_count();
+            let result = stmt
+                .query_map([], |row| {
+                    (0..columns)
+                        .map(|i| row.get(i))
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .unwrap();
+            rows.extend(result.map(Result::unwrap));
+        }
+        rows
+    }
+
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("wa-diff.db");
+    // Construct a pre-existing WAL database directly, without v2 write APIs.
+    // Migration 1 is shared verbatim with the approved v1 release.
+    let conn = Connection::open(&db).unwrap();
+    assert_eq!(MIGRATIONS[0].version, 1);
+    conn.execute_batch(MIGRATIONS[0].sql).unwrap();
+    conn.execute_batch(
+        "PRAGMA user_version=1;
+         PRAGMA journal_mode=WAL;
+         INSERT INTO workspaces VALUES ('ws','/old','旧项目','2026-12-26T01:20:30Z');
+         INSERT INTO repos VALUES ('repo','/old/a/.git','a','/old/a','ws',0,'2026-12-26T01:20:30Z','[]');
+         INSERT INTO viewed_states VALUES ('/old/a/.git','/old/a','uncommitted','lib.rs','abcd','viewed','2026-12-26T01:20:30Z');
+         INSERT INTO annotations VALUES ('note','/old/a/.git','a','/old/a','a','main','uncommitted',
+             'lib.rs','new',1,2,'fn main() {}','hash','**请检查**','outdated','2026-12-26T01:20:30Z','2026-12-26T01:20:31Z');
+         INSERT INTO preferences VALUES ('default_editor_id','vscode','2026-12-26T01:20:30Z');
+         INSERT INTO preferences VALUES ('excluded_repo_common_dirs','[\"/old/excluded/.git\"]','2026-12-26T01:20:30Z');",
+    ).unwrap();
+    drop(conn);
+    let before = dump(&db);
+    assert_eq!(before.len(), 6);
+    for _ in 0..2 {
+        let store = ReviewStore::open(&db).unwrap();
+        assert_eq!(store.list_workspaces().unwrap()[0].label, "旧项目");
+        assert_eq!(
+            store.list_repos().unwrap()[0].root_id.as_deref(),
+            Some("ws")
+        );
+        assert_eq!(
+            store.list_viewed_states(None, None, None).unwrap()[0].status,
+            "viewed"
+        );
+        assert_eq!(
+            store.list_annotations(None, None).unwrap()[0].body_markdown,
+            "**请检查**"
+        );
+        assert_eq!(
+            store
+                .get_preference("default_editor_id")
+                .unwrap()
+                .as_deref(),
+            Some("vscode")
+        );
+        drop(store);
+        assert_eq!(dump(&db), before);
+        assert_eq!(
+            fs::metadata(&db).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+}
+
+#[test]
+fn ux_v2_ac002_ac010_webview_commands_and_minimum_privilege_contract() {
+    let handlers = include_str!("../src/lib.rs")
+        .split_once("tauri::generate_handler![")
+        .unwrap()
+        .1
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|path| path.rsplit("::").next().unwrap())
+        .collect::<BTreeSet<_>>();
+    let retained = "
+        get_diagnostics_snapshot get_memory_footprint detect_external_editors
+        open_in_external_tool copy_to_clipboard run_bench_scan get_workspace_snapshot
+        remove_workspace_root remove_repo refresh_workspace set_default_editor get_all_dirty_diff
+        get_worktree_diff load_oversized_file_diff set_file_viewed list_annotations create_annotation
+        update_annotation delete_annotation export_annotations_markdown run_review_housekeeping
+        stage_files unstage_files stage_hunk unstage_hunk commit_changes check_head_pushed
+        discard_tracked_file discard_tracked_hunk discard_untracked_path revert_commit list_stashes
+        stash_save stash_apply stash_pop stash_drop git_fetch git_pull git_push list_branches
+        create_branch switch_branch delete_branch create_worktree remove_worktree abort_conflict
+        get_commit_graph list_repo_files read_repo_file get_file_blame get_file_history
+        get_line_history open_inline_edit save_inline_edit";
+    let native = "pick_folders_for_intake confirm_workspace_intake cancel_workspace_intake pick_folder_for_relocate";
+    let expected = retained
+        .split_whitespace()
+        .chain(native.split_whitespace())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(handlers, expected);
+    for raw in ["add_workspace_root", "add_repo_path", "relocate_repo"] {
+        assert!(!handlers.contains(raw));
+    }
+    let acl: serde_json::Value =
+        serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    assert_eq!(acl["permissions"], serde_json::json!(["core:default"]));
+    let csp = config["app"]["security"]["csp"].as_str().unwrap();
+    assert!(csp
+        .split(';')
+        .any(|rule| rule.trim() == "connect-src 'none'"));
+
+    // The crate-private policy functions are independently exercised at runtime
+    // by commands::tests. Also guard their use at the public IPC entry points.
+    let worktree = include_str!("../src/commands/git_ops.rs")
+        .split_once("pub async fn create_worktree(")
+        .unwrap()
+        .1;
+    assert!(worktree.contains("validate_new_worktree_target(&state, &validated_repo, &new_path)?"));
+    let scope = include_str!("../src/commands/mod.rs");
+    assert!(scope.contains("Some(canonical_parent.as_path()) != canonical_repo_path.parent()"));
+    assert!(scope.contains("canonical_parent.starts_with(root)"));
+    let bench = include_str!("../src/commands/bench.rs");
+    let scan = bench.split_once("async fn prepare_payload(").unwrap().1;
+    assert!(
+        scan.find("validate_bench_root(").unwrap()
+            < scan.find("discover_repos_under_root(").unwrap()
+    );
+    assert!(scan.contains("state.git_executor()"));
+    assert!(!scan.contains("GitExecutor::new()"));
+    assert!(bench.contains("registered_workspace_roots(state)?.contains(&root)"));
+    assert!(bench.contains("fs::canonicalize(path).ok().as_ref() == Some(&root)"));
+}
