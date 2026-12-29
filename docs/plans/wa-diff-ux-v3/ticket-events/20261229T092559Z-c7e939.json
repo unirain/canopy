@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T092559Z-c7e939",
+  "ticket": "wa-diff-ux-v3",
+  "type": "integrated",
+  "at": "2026-12-29T09:25:59Z",
+  "seq": 1798536359974214000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/ux-v3-task-004-commit-graph-split-and-bench",
+    "into": "main",
+    "commit": "f61d2fb4372546306e63fd8a6bbe0ad115155054"
+  }
+}
