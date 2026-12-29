@@ -590,6 +590,19 @@ async fn handle_bench_signal(
     })
 }
 
+pub(super) fn validate_bench_root(state: &AppState, requested: &Path, fixture: Option<&Path>) -> AppResult<PathBuf> {
+    let invalid = || AppError::new(AppErrorCode::InvalidPath, "请选择已登记的监控目录");
+    let root = fs::canonicalize(requested).map_err(|_| invalid())?;
+    let allowed = match fixture {
+        Some(path) => fs::canonicalize(path).ok().as_ref() == Some(&root),
+        None => super::registered_workspace_roots(state)?.contains(&root),
+    };
+    if !allowed || !root.is_dir() {
+        return Err(invalid());
+    }
+    Ok(root)
+}
+
 #[tauri::command]
 pub async fn run_bench_scan(
     app: AppHandle,
@@ -624,12 +637,13 @@ pub async fn run_bench_scan(
         })?
     };
 
-    let root_dir = PathBuf::from(&resolved_root_str);
+    let fixture = std::env::var_os("WA_DIFF_BENCH_ROOT").map(PathBuf::from);
+    let root_dir = validate_bench_root(&state, Path::new(&resolved_root_str), fixture.as_deref())?;
     let discovered_paths = tokio::task::spawn_blocking(move || discover_repos_under_root(&root_dir))
         .await
         .map_err(|e| AppError::new(AppErrorCode::IoError, format!("Repo discovery join error: {e}")))??;
 
-    let executor = Arc::new(GitExecutor::new().with_diagnostics(Arc::clone(&state.diagnostics)));
+    let executor = Arc::new(state.git_executor());
 
     // Partition main repositories (`.git` directory) vs linked worktrees (`.git` pointer file).
     let mut main_repos = Vec::new();

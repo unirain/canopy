@@ -152,25 +152,35 @@ pub fn is_git_worktree_root(dir: &Path) -> bool {
     if meta.is_dir() {
         return true;
     }
-    if meta.is_file() {
-        if let Ok(mut file) = fs::File::open(&dot_git) {
-            let mut buf = [0u8; 64];
-            if let Ok(n) = file.read(&mut buf) {
-                let prefix = String::from_utf8_lossy(&buf[..n]);
-                return prefix.trim_start().starts_with("gitdir:");
-            }
-        }
+    if !meta.is_file() || meta.len() > 8192 {
+        return false;
     }
-    false
+    let mut contents = String::new();
+    if fs::File::open(dot_git)
+        .and_then(|f| f.take(8192).read_to_string(&mut contents))
+        .is_err()
+    {
+        return false;
+    }
+    contents
+        .strip_prefix("gitdir:")
+        .map(str::trim)
+        .is_some_and(|target| !target.is_empty() && dir.join(target).is_dir())
 }
 
-/// Walks `root_path` to discover Git repositories and linked worktrees (`FR-001`).
-///
-/// - Strictly skips `.git` (including `.git/objects`, `.git/logs`), `node_modules`,
-///   `target`, `dist`, `build`, and `.venv`.
-/// - Does not recurse into subdirectories of already-discovered Git repositories/worktrees.
-/// - Skips symlinked directories and tracks visited canonical directories to avoid loops.
+#[derive(Debug, Default)]
+pub struct DiscoveryResult {
+    pub repos: Vec<PathBuf>,
+    pub truncated: bool,
+    pub invalid: Vec<PathBuf>,
+}
+
 pub fn discover_repos_under_root(root_path: &Path) -> AppResult<Vec<PathBuf>> {
+    Ok(discover_repos_under_root_bounded(root_path)?.repos)
+}
+
+/// Preview and ongoing scans share the same stable breadth-first order and limits.
+pub fn discover_repos_under_root_bounded(root_path: &Path) -> AppResult<DiscoveryResult> {
     if !root_path.exists() {
         return Err(AppError::new(
             AppErrorCode::RepoMissing,
@@ -184,59 +194,47 @@ pub fn discover_repos_under_root(root_path: &Path) -> AppResult<Vec<PathBuf>> {
         ));
     }
 
-    let canonical_root = fs::canonicalize(root_path).unwrap_or_else(|_| root_path.to_path_buf());
-    let mut visited_dirs: HashSet<PathBuf> = HashSet::new();
-    let mut discovered: Vec<PathBuf> = Vec::new();
-    let mut stack: Vec<PathBuf> = vec![canonical_root];
-
-    while let Some(dir) = stack.pop() {
-        let canonical_dir = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-        if !visited_dirs.insert(canonical_dir.clone()) {
+    let root = fs::canonicalize(root_path)
+        .map_err(|_| AppError::new(AppErrorCode::InvalidPath, "无法读取目录"))?;
+    let mut result = DiscoveryResult::default();
+    let mut visited = HashSet::new();
+    let mut queue = std::collections::VecDeque::from([(root, 0)]);
+    while let Some((dir, depth)) = queue.pop_front() {
+        if dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(should_skip_discovery_dir)
+            || fs::canonicalize(&dir).as_ref().ok() != Some(&dir)
+            || !visited.insert(dir.clone())
+        {
             continue;
         }
-
-        // Guard against directly targeting an ignored directory such as `.git/objects` or `node_modules`.
-        if let Some(name) = canonical_dir.file_name().and_then(|n| n.to_str()) {
-            if should_skip_discovery_dir(name) {
-                continue;
+        if is_git_worktree_root(&dir) {
+            result.repos.push(dir);
+            if result.repos.len() == 100 {
+                result.truncated = true;
+                break;
             }
-        }
-
-        if is_git_worktree_root(&canonical_dir) {
-            discovered.push(canonical_dir);
-            // Stop recursing into subdirectories of a discovered Git repository/worktree.
             continue;
         }
-
-        let entries = match fs::read_dir(&canonical_dir) {
-            Ok(rd) => rd,
-            Err(_) => continue,
-        };
-
-        for entry_res in entries {
-            let Ok(entry) = entry_res else {
-                continue;
-            };
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() || !file_type.is_dir() {
-                continue;
-            }
-            let file_name = entry.file_name();
-            let Some(name_str) = file_name.to_str() else {
-                continue;
-            };
-            if should_skip_discovery_dir(name_str) {
-                continue;
-            }
-            stack.push(entry.path());
+        if fs::symlink_metadata(dir.join(".git")).is_ok() {
+            result.invalid.push(dir);
+            continue;
+        }
+        if depth == 4 {
+            continue;
+        }
+        if let Ok(entries) = fs::read_dir(dir) {
+            let mut children: Vec<_> = entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+                .map(|e| e.path())
+                .collect();
+            children.sort_unstable();
+            queue.extend(children.into_iter().map(|p| (p, depth + 1)));
         }
     }
-
-    discovered.sort();
-    discovered.dedup();
-    Ok(discovered)
+    Ok(result)
 }
 
 #[cfg(test)]

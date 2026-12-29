@@ -219,6 +219,7 @@ export interface DiffFileEntry {
 }
 
 export interface DiffBundle {
+  untrackedDirs?: string[];
   scopeKey: string;
   files: DiffFileEntry[];
   totalInsertions: number;
@@ -408,3 +409,42 @@ export function canonicalScopeKey(scope: DiffScope): string {
       return `refs:${scope.refA}..${scope.refB}`;
   }
 }
+
+export interface IntakeParentChoice {
+  parentIndex: number;
+  addAsRoot: boolean;
+  selectedRepoIndices?: number[];
+}
+
+export interface IntakeCommitResult {
+  snapshot: WorkspaceSnapshot;
+  addedRepoIds: string[];
+  addedRootIds: string[];
+  focusWorktreeId?: string;
+}
+
+export interface SkippedItem { path: string; reason: string }
+
+export interface IntakePreview {
+  kind: 'needs_confirmation';
+  intakeToken: string;
+  expiresAt: string;
+  autoCommittedRepoIds: string[];
+  autoCommittedSnapshot?: WorkspaceSnapshot;
+  parentCandidates: {
+    path: string;
+    name: string;
+    repos: string[];
+    worktreeCount: number;
+    truncated: boolean;
+  }[];
+  skippedItems: SkippedItem[];
+}
+
+export type IntakeOutcome =
+  | ({ kind: 'committed'; skippedItems: SkippedItem[] } & IntakeCommitResult)
+  | IntakePreview
+  | { kind: 'empty'; skippedItems: SkippedItem[] };
+
+export type AppMenuAction = 'open_intake' | 'open_preferences' | 'open_diagnostics'
+  | 'refresh_workspace' | 'focus_inbox' | 'browse_repo_files' | 'toggle_notes' | 'create_annotation';

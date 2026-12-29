@@ -390,7 +390,7 @@ async fn query_worktree_summary(
 #[derive(Clone)]
 pub struct WorkspaceRegistry {
     db_path: PathBuf,
-    executor: GitExecutor,
+    pub(super) executor: GitExecutor,
     diagnostics: Option<Arc<DiagnosticsService>>,
     volume_checker: VolumeLocalityChecker,
 }
@@ -990,11 +990,16 @@ impl WorkspaceRegistry {
         }
 
         let canon = canonicalize_best_effort(&input_path);
+        self.register_root(&canon, label)?;
+        self.scan_workspace().await
+    }
+
+    pub(super) fn register_root(&self, canon: &Path, label: Option<String>) -> AppResult<String> {
         let canon_str = canon.display().to_string();
         let resolved_label = label
             .map(|l| l.trim().to_string())
             .filter(|l| !l.is_empty())
-            .unwrap_or_else(|| dir_basename(&canon, &canon_str));
+            .unwrap_or_else(|| dir_basename(canon, &canon_str));
 
         let store = self.open_store()?;
         let existing_id = store
@@ -1010,8 +1015,7 @@ impl WorkspaceRegistry {
             added_at: now_rfc3339(),
         };
         store.upsert_workspace(&root)?;
-
-        self.scan_workspace().await
+        Ok(root.id)
     }
 
     pub async fn remove_workspace_root(&self, root_id: &str) -> AppResult<WorkspaceSnapshot> {
@@ -1051,9 +1055,14 @@ impl WorkspaceRegistry {
 
         let canon = canonicalize_best_effort(&input_path);
         let (common_git_dir, main_root) = self.resolve_repo_identity(&canon).await?;
+        self.register_identity(&common_git_dir, &main_root)?;
+        self.scan_workspace().await
+    }
+
+    pub(super) fn register_identity(&self, common_git_dir: &Path, main_root: &Path) -> AppResult<String> {
         let common_str = common_git_dir.display().to_string();
         let main_root_str = main_root.display().to_string();
-        let name = dir_basename(&main_root, "repo");
+        let name = dir_basename(main_root, "repo");
 
         let store = self.open_store()?;
         remove_from_excluded(&store, &common_str)?;
@@ -1066,7 +1075,7 @@ impl WorkspaceRegistry {
         let root_id = existing.as_ref().and_then(|r| r.root_id.clone());
 
         store.upsert_repo(&StoredRepo {
-            id: repo_id,
+            id: repo_id.clone(),
             common_git_dir: common_str,
             name,
             root_path: main_root_str,
@@ -1075,8 +1084,7 @@ impl WorkspaceRegistry {
             last_scanned_at: now_rfc3339(),
             snapshot_json: existing.and_then(|r| r.snapshot_json),
         })?;
-
-        self.scan_workspace().await
+        Ok(repo_id)
     }
 
     pub async fn remove_repo(&self, repo_id: &str) -> AppResult<WorkspaceSnapshot> {
@@ -1169,7 +1177,7 @@ impl WorkspaceRegistry {
         Ok(())
     }
 
-    async fn resolve_repo_identity(&self, path: &Path) -> AppResult<(PathBuf, PathBuf)> {
+    pub(super) async fn resolve_repo_identity(&self, path: &Path) -> AppResult<(PathBuf, PathBuf)> {
         let toplevel_out = self
             .executor
             .run_read(path, &["rev-parse", "--show-toplevel"])

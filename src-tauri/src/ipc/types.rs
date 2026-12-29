@@ -380,6 +380,8 @@ pub struct DiffFileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiffBundle {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub untracked_dirs: Vec<String>,
     pub scope_key: String,
     pub files: Vec<DiffFileEntry>,
     pub total_insertions: usize,

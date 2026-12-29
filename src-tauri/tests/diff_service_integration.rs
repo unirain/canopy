@@ -727,3 +727,20 @@ async fn historical_commit_scope_classifies_fallbacks_and_loads_oversized_on_dem
     assert!(loaded.patch_text.is_some());
     assert!(!loaded.hunks.is_empty());
 }
+
+#[tokio::test]
+async fn directory_trash_requires_no_indexed_descendants() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    init_repo(root);
+    fs::create_dir_all(root.join("mixed/only/new")).unwrap();
+    fs::write(root.join("mixed/tracked"), b"kept").unwrap();
+    run_git(root, &["add", "."]);
+    run_git(root, &["commit", "-m", "baseline"]);
+    fs::write(root.join("mixed/only/new/a"), b"untracked").unwrap();
+    fs::write(root.join("mixed/b"), b"untracked").unwrap();
+    let bundle = get_worktree_diff(&GitExecutor::new(), None, root, &DiffScope::Uncommitted)
+        .await
+        .unwrap();
+    assert_eq!(bundle.untracked_dirs, ["mixed/only", "mixed/only/new"]);
+}
