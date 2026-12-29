@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261229T074411Z-2abb84",
+  "ticket": "wa-diff-ux-v3",
+  "type": "mandate",
+  "at": "2026-12-29T07:44:11Z",
+  "seq": 1798530251183752000,
+  "branch": "main",
+  "data": {
+    "docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e",
+        "status": "Approved"
+      }
+    ],
+    "tasks": [],
+    "base": "3351f76",
+    "note": ""
+  }
+}

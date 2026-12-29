@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T072754Z-288164",
+  "ticket": "wa-diff-ux-v3",
+  "type": "created",
+  "at": "2026-12-29T07:27:54Z",
+  "seq": 1798529274350761000,
+  "branch": "main",
+  "data": {
+    "kind": "feature",
+    "title": "wa-diff 项目树导航、提交图右侧改动与 Diff 行级提交者 (v3)",
+    "parent": "wa-diff-ux-v2",
+    "goal": "Replace sidebar inbox/pending-all flat list with a unified Project-to-Worktree tree (+ quick dirty filter), upgrade Commit Graph into a resizable master-detail split with inline commit diff preview, and add IntelliJ-style per-line Git Blame author gutter across Commit Detail and main Diff views."
+  }
+}
