@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T040739Z-4036a0",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T04:07:39Z",
+  "seq": 1798517259809196000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "Delegated manual checkpoint: after rendering repair verify all original 29 WebKit tests, new image 6c44c66b and full RC independently."
+  }
+}
