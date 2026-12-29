@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "20261229T083407Z-7addd8",
+  "ticket": "wa-diff-ux-v3",
+  "type": "mandate",
+  "at": "2026-12-29T08:34:07Z",
+  "seq": 1798533247470236000,
+  "branch": "main",
+  "data": {
+    "docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e",
+        "status": "Approved"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3",
+        "status": "Approved"
+      }
+    ],
+    "tasks": [],
+    "base": "b35a5c2",
+    "note": ""
+  }
+}

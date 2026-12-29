@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261229T083407Z-e650ef",
+  "ticket": "wa-diff-ux-v3",
+  "type": "handoff",
+  "at": "2026-12-29T08:34:07Z",
+  "seq": 1798533247554632000,
+  "branch": "main",
+  "data": {
+    "summary": "wa-diff-ux-v3 spec.md v0.4 approved by lim after independent eval (89/100 READY FOR HUMAN REVIEW); DEC-001..DEC-004 ratified; advancing to Plan.",
+    "next_steps": [
+      "Inspect repo baseline and draft docs/plans/wa-diff-ux-v3/plan.md + TASK-* packets via plan-readiness"
+    ],
+    "blockers": []
+  }
+}
