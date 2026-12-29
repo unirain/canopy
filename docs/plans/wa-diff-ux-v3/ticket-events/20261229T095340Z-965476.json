@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T095340Z-965476",
+  "ticket": "wa-diff-ux-v3",
+  "type": "phase",
+  "at": "2026-12-29T09:53:40Z",
+  "seq": 1798538020884017000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "TASK-001..006 integrated, UX v3 signed candidate be5d8dac ready for independent tests. Supplemental auto-mode performance remains under review."
+  }
+}

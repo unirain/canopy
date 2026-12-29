@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261229T095341Z-e80db2",
+  "ticket": "wa-diff-ux-v3",
+  "type": "handoff",
+  "at": "2026-12-29T09:53:41Z",
+  "seq": 1798538021183115000,
+  "branch": "main",
+  "data": {
+    "summary": "Six tasks integrated, candidate be5d8dac. 120 TS tests, 94 functional. See rollout checklist including performance variability under load. Installed v2 closed without drafts, no swap performed.",
+    "next_steps": [
+      "TASK-007 outer tests followed by isolated audit on clean integrated main revision"
+    ],
+    "blockers": []
+  }
+}
