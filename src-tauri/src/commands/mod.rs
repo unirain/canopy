@@ -140,7 +140,7 @@ pub(crate) fn validate_registered_worktree_path(
     Err(AppError::new(
         AppErrorCode::InvalidPath,
         format!(
-            "Path '{}' is outside all registered workspaces and repositories (SEC-002)",
+            "Path '{}' is outside all registered workspaces and repositories",
             trimmed
         ),
     ))
@@ -192,22 +192,22 @@ pub(crate) fn validate_new_worktree_target(
         )
     })?;
 
-    let (mut allowed_parents, _) = collect_registered_repo_roots(state);
-    if let Some(repo_parent) = canonical_repo_path.parent() {
-        allowed_parents.push(repo_parent.to_path_buf());
+    let invalid = || AppError::new(AppErrorCode::InvalidPath, "请选择仓库的同级目录或监控目录内的路径");
+    let canonical_parent = fs::canonicalize(parent).map_err(|_| invalid())?;
+    if Some(canonical_parent.as_path()) != canonical_repo_path.parent()
+        && !registered_workspace_roots(state)?.iter().any(|root| canonical_parent.starts_with(root))
+    {
+        return Err(invalid());
     }
-
-    let canonical_parent = canonicalize_inside_roots(parent, &allowed_parents).map_err(|_| {
-        AppError::new(
-            AppErrorCode::InvalidPath,
-            format!(
-                "New worktree parent for '{}' is outside registered workspace roots (SEC-002)",
-                trimmed
-            ),
-        )
-    })?;
-
     Ok(canonical_parent.join(leaf))
+}
+
+fn registered_workspace_roots(state: &AppState) -> AppResult<Vec<PathBuf>> {
+    if !state.db_path.exists() {
+        return Ok(Vec::new());
+    }
+    Ok(ReviewStore::open(&state.db_path)?.list_workspaces()?.into_iter()
+        .filter_map(|root| fs::canonicalize(root.path).ok()).collect())
 }
 
 #[cfg(test)]
@@ -375,6 +375,17 @@ mod tests {
         .expect_err("create_worktree outside registered roots must be rejected");
         assert_eq!(err_escape_wt.code, AppErrorCode::InvalidPath);
 
+        let nested = registered_root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        assert!(validate_new_worktree_target(&state, &registered_repo, nested.join("ok").to_str().unwrap()).is_ok());
+        assert!(bench::validate_bench_root(&state, &registered_root, None).is_ok());
+        assert!(bench::validate_bench_root(&state, &nested, None).is_err());
+        assert!(bench::validate_bench_root(&state, &nested, Some(&nested)).is_ok());
+        store.delete_workspace("ws-1").unwrap();
+        assert!(validate_new_worktree_target(&state, &registered_repo, "../sibling").is_ok());
+        for target in ["../nested/child", "./child"] {
+            assert_eq!(validate_new_worktree_target(&state, &registered_repo, target).unwrap_err().code, AppErrorCode::InvalidPath);
+        }
         let _ = fs::remove_dir_all(&base);
     }
 }

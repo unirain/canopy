@@ -718,6 +718,7 @@ fn build_bundle(scope_key: String, files: Vec<DiffFileEntry>) -> DiffBundle {
     let total_files = files.len();
 
     DiffBundle {
+        untracked_dirs: Vec::new(),
         scope_key,
         files,
         total_insertions,
@@ -1160,7 +1161,25 @@ async fn compute_uncommitted_diff(
 
     files.sort_by(|a, b| a.path.cmp(&b.path));
     hydrate_viewed_statuses(store, &ctx, scope_key, &mut files);
-    Ok(build_bundle(scope_key.to_string(), files))
+    let mut bundle = build_bundle(scope_key.to_string(), files);
+    if target_file.is_none() && bundle.files.iter().any(|f| f.status == DiffChangeStatus::Untracked && f.path.contains('/')) {
+        // Work on the index as well as status: unchanged tracked files never appear in status.
+        let tracked = executor.run_read(&canon_wt, &["ls-files", "-z"]).await?;
+        let mut candidates = std::collections::BTreeSet::new();
+        for file in bundle.files.iter().filter(|f| f.status == DiffChangeStatus::Untracked) {
+            for (i, _) in file.path.match_indices('/') {
+                candidates.insert(&file.path[..i]);
+            }
+        }
+        for path in tracked.stdout.split(|b| *b == 0).map(String::from_utf8_lossy)
+            .chain(bundle.files.iter().filter(|f| f.status != DiffChangeStatus::Untracked).map(|f| f.path.as_str().into())) {
+            for (i, _) in path.match_indices('/') {
+                candidates.remove(&path[..i]);
+            }
+        }
+        bundle.untracked_dirs = candidates.into_iter().map(str::to_owned).collect();
+    }
+    Ok(bundle)
 }
 
 fn build_untracked_file_entry(

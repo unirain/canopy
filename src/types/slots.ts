@@ -1,5 +1,7 @@
 import type {
   Annotation,
+  IntakePreview,
+  IntakeParentChoice,
   DiffFileEntry,
   DiffHunk,
   DiffScope,
@@ -46,6 +48,7 @@ export interface InlineEditSlotProps {
 }
 
 export interface GitOpsOverlaysProps {
+  hideConflictBanner?: boolean;
   worktree: WorktreeSummary | null;
   activeFile?: DiffFileEntry | null;
   onMutated: () => void;
@@ -53,6 +56,7 @@ export interface GitOpsOverlaysProps {
 }
 
 export interface DiffWorkbenchProps {
+  hideInternalTopbar?: boolean;
   mode: ActiveWorkbenchMode;
   worktree: WorktreeSummary | null;
   allDirtyFiles?: DiffFileEntry[];
@@ -60,4 +64,33 @@ export interface DiffWorkbenchProps {
   onScopeChange: (scope: DiffScope) => void;
   onModeChange: (mode: ActiveWorkbenchMode) => void;
   onRequestRefresh: () => void;
+}
+
+export const WA_DIFF_CREATE_ANNOTATION_EVENT = 'wa-diff:create-annotation';
+
+export interface WorkbenchTopbarProps extends Pick<DiffWorkbenchProps,
+  'mode' | 'worktree' | 'scope' | 'onScopeChange' | 'onModeChange' | 'onRequestRefresh'> {
+  onToggleNotes: () => void;
+  openNoteCount: number;
+  notesOpen?: boolean;
+  onSelectWorktree: (id: string) => void;
+}
+
+export type PreferencesTab = 'repos' | 'editor' | 'diagnostics';
+
+export interface PreferencesModalProps {
+  initialTab: PreferencesTab;
+  onClose: () => void;
+}
+
+export interface IntakeConfirmSheetProps {
+  preview: IntakePreview;
+  onConfirm: (choices: IntakeParentChoice[]) => void;
+  onCancel: () => void;
+  busy?: boolean;
+}
+
+export interface EmbeddedCommitBoxProps {
+  worktree: WorktreeSummary;
+  onMutated: () => void;
 }

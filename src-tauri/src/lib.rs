@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use diagnostics::DiagnosticsService;
 use git::executor::GitExecutor;
 use ipc::types::EnvDiagnosticHints;
+use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub diagnostics: Arc<DiagnosticsService>,
@@ -29,6 +30,7 @@ pub struct AppState {
     pub env_hints: Mutex<EnvDiagnosticHints>,
     pub watched_repo_count: Mutex<usize>,
     git_executor: OnceLock<GitExecutor>,
+    intake: workspace::intake::IntakeRegistry,
 }
 
 impl AppState {
@@ -47,6 +49,7 @@ impl AppState {
             env_hints: Mutex::new(EnvDiagnosticHints::default()),
             watched_repo_count: Mutex::new(0),
             git_executor: OnceLock::new(),
+            intake: Default::default(),
         }
     }
 
@@ -82,10 +85,7 @@ impl AppState {
     }
 
     pub fn current_env_hints(&self) -> EnvDiagnosticHints {
-        self.env_hints
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.env_hints.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
     pub fn set_env_hints(&self, hints: EnvDiagnosticHints) {
@@ -102,7 +102,8 @@ pub fn is_navigation_allowed(url_str: &str) -> bool {
         return true;
     }
     if cfg!(debug_assertions)
-        && (lower.starts_with("http://127.0.0.1:1420") || lower.starts_with("http://localhost:1420"))
+        && (lower.starts_with("http://127.0.0.1:1420")
+            || lower.starts_with("http://localhost:1420"))
     {
         return true;
     }
@@ -117,7 +118,58 @@ pub fn run() {
         .log_info("startup", "wa-diff initializing Tauri v2 runtime");
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(state)
+        .menu(build_menu)
+        .on_menu_event(|app, event| {
+            let action = event.id().as_ref();
+            if matches!(
+                action,
+                "open_intake"
+                    | "open_preferences"
+                    | "open_diagnostics"
+                    | "refresh_workspace"
+                    | "focus_inbox"
+                    | "browse_repo_files"
+                    | "toggle_notes"
+                    | "create_annotation"
+            ) {
+                let _ = app.emit("app-menu-action", action);
+            }
+        })
+        .on_window_event(|window, event| {
+            use tauri::{DragDropEvent, WindowEvent};
+            let WindowEvent::DragDrop(drag) = event else {
+                return;
+            };
+            if window.label() != "main" {
+                return;
+            }
+            let active = match drag {
+                DragDropEvent::Enter { paths, .. } => !paths.is_empty(),
+                DragDropEvent::Leave | DragDropEvent::Drop { .. } => false,
+                _ => return,
+            };
+            let _ = window.emit(
+                "workspace-drag-state",
+                serde_json::json!({"active": active}),
+            );
+            if let DragDropEvent::Drop { paths, .. } = drag {
+                let app = window.app_handle().clone();
+                let paths = paths.clone();
+                tauri::async_runtime::spawn(async move {
+                    let state = app.state::<AppState>();
+                    match commands::workspace::intake_paths(&app, &state, paths).await {
+                        Ok(result) => {
+                            let _ = app.emit("workspace-drop-intake", result);
+                        }
+                        Err(error) => {
+                            let _ = app.emit("workspace-intake-error", error);
+                        }
+                    }
+                });
+            }
+        })
         .on_page_load(|window, payload| {
             let url = payload.url().as_str();
             if !is_navigation_allowed(url) {
@@ -132,11 +184,12 @@ pub fn run() {
             commands::os::copy_to_clipboard,
             commands::bench::run_bench_scan,
             commands::workspace::get_workspace_snapshot,
-            commands::workspace::add_workspace_root,
+            commands::workspace::pick_folders_for_intake,
+            commands::workspace::confirm_workspace_intake,
+            commands::workspace::cancel_workspace_intake,
+            commands::workspace::pick_folder_for_relocate,
             commands::workspace::remove_workspace_root,
-            commands::workspace::add_repo_path,
             commands::workspace::remove_repo,
-            commands::workspace::relocate_repo,
             commands::workspace::refresh_workspace,
             commands::workspace::set_default_editor,
             commands::diff::get_all_dirty_diff,
@@ -198,4 +251,62 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running wa-diff Tauri application");
+}
+
+fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+    let item = |id: &str, text: &str, shortcut: &str| {
+        MenuItemBuilder::with_id(id, text)
+            .accelerator(shortcut)
+            .build(app)
+    };
+    let application = SubmenuBuilder::new(app, "wa-diff")
+        .about_with_text("关于 wa-diff", None)
+        .separator()
+        .item(&item("open_preferences", "偏好设置…", "Cmd+,")?)
+        .separator()
+        .services_with_text("服务")
+        .separator()
+        .hide_with_text("隐藏 wa-diff")
+        .hide_others_with_text("隐藏其他应用")
+        .separator()
+        .quit_with_text("退出 wa-diff")
+        .build()?;
+    let file = SubmenuBuilder::new(app, "文件")
+        .item(&item("open_intake", "选择文件夹或仓库…", "Cmd+O")?)
+        .item(&item("browse_repo_files", "浏览仓库全部文件", "Cmd+P")?)
+        .separator()
+        .close_window_with_text("关闭窗口")
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "编辑")
+        .undo_with_text("撤销")
+        .redo_with_text("重做")
+        .separator()
+        .cut_with_text("剪切")
+        .copy_with_text("复制")
+        .paste_with_text("粘贴")
+        .select_all_with_text("全选")
+        .separator()
+        .item(&item("create_annotation", "添加批注", "Cmd+Shift+A")?)
+        .build()?;
+    let view = SubmenuBuilder::new(app, "视图")
+        .item(&item("focus_inbox", "待审改动", "Cmd+1")?)
+        .item(&item("refresh_workspace", "刷新", "Cmd+R")?)
+        .item(&item("toggle_notes", "显示或隐藏批注", "Cmd+Shift+N")?)
+        .separator()
+        .fullscreen_with_text("切换全屏")
+        .build()?;
+    let window = SubmenuBuilder::new(app, "窗口")
+        .minimize_with_text("最小化")
+        .build()?;
+    let diagnostics = SubmenuBuilder::new(app, "诊断")
+        .item(&item(
+            "open_diagnostics",
+            "运行状态与 Git 日志",
+            "Cmd+Alt+D",
+        )?)
+        .build()?;
+    MenuBuilder::new(app)
+        .items(&[&application, &file, &edit, &view, &window, &diagnostics])
+        .build()
 }
