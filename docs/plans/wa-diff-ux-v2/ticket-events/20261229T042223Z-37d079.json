@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042223Z-37d079",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:22:23Z",
+  "seq": 1798518143238777000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "check",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8f1b063204679976dcb9f85dcd6ccb2398c5bfa5",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-check-8f1b0632.md",
+    "note": "Withhold installation. Safety probes reproduced lost dirty drafts and an incorrect force-push destination. Standard suites and signed 6c44c66b benchmark passed after a full WebKit rerun. Fingerprint clean.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ],
+    "round": 5,
+    "blockers": [
+      "FR-010 / AC-009, src/App.tsx:49-52,165-187 and PreferencesModal.tsx:36-37,53-54. Protect dirty inline drafts before active repository or root removal, and retain recoverable text when the selected Worktree becomes missing or disappears from a watcher snapshot. Cover all four reproduced transitions.",
+      "BR-003 / inherited FR-017, src/features/diff/ScopeBar.tsx:187-196. Strong Force Push confirmation always names origin even for fork. Resolve the actual target and impact, require fresh consent on changes, and cover custom remote and stale cases without weakening the lease."
+    ],
+    "affected_tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-004",
+      "TASK-005",
+      "TASK-007"
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042223Z-e10ebe",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T04:22:23Z",
+  "seq": 1798518143341360000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "phase": "Blocked",
+    "reason": "rework fuse tripped (round 5/2) — awaiting human decision"
+  }
+}
