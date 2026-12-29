@@ -2,14 +2,14 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  AlertTriangle, ChevronDown, FolderSearch, GitBranch, Inbox, Plus, RefreshCw,
+  AlertTriangle, ChevronDown, ChevronRight, FolderSearch, Funnel, GitBranch, Plus, RefreshCw,
   Search, Settings, Trash2, X,
 } from 'lucide-react';
 import { zhCN } from '../../i18n/zhCN';
 import type { WorktreeSummary } from '../../types/ipc';
 import {
-  buildRadarRows, hasActiveConflict, isTauriRuntime, useRadarStore,
-  type NormalizedRepo, type WorktreeChangedPayload,
+  buildRadarTreeRows, hasActiveConflict, isTauriRuntime, useRadarStore,
+  type NormalizedRepo, type RadarTreeRow, type WorktreeChangedPayload,
 } from './radarStore';
 import { PreferencesModal } from './PreferencesModal';
 import { RadarOverlays } from './IntakeConfirmSheet';
@@ -18,7 +18,7 @@ import './radar.css';
 export interface RadarSidebarProps {
   selectedWorktreeId: string | null;
   onSelectWorktree: (wt: WorktreeSummary) => void;
-  onSelectAllDirty: () => void;
+  onSelectAllDirty?: () => void;
   refreshNonce: number;
   managed?: boolean;
   onOpenPreferences?: () => void;
@@ -55,6 +55,43 @@ export function useRadarWorkspace(refreshNonce: number, enabled = true) {
   }, [enabled, refreshNonce]);
 }
 
+const compactCount = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 0 });
+
+function ProjectRow({ row, searching, selected }: {
+  row: Extract<RadarTreeRow, { kind: 'project' }>;
+  searching: boolean;
+  selected: boolean;
+}) {
+  const { repo, collapsed, dirtyFiles, conflicts, notes } = row;
+  const toggle = useRadarStore(s => s.toggleRepoCollapsed);
+  const Chevron = collapsed ? ChevronRight : ChevronDown;
+  return (
+    <button className="radar-project" data-testid={`radar-project-${repo.id}`} aria-expanded={!collapsed}
+      data-active={collapsed && selected} disabled={searching || !repo.worktreeIds.length}
+      title={searching ? `${repo.rootPath}\n搜索时自动展开` : repo.rootPath} onClick={() => toggle(repo.id)}>
+      <Chevron size={14} />
+      <span className="radar-ellipsis">{repo.name}</span>
+      {collapsed && <>
+        {conflicts > 0 && <span className="radar-dot conflict" role="img" title={`${conflicts} 个 Worktree 存在冲突`}
+          aria-label={`${conflicts} 个 Worktree 存在冲突`} />}
+        {notes > 0 && <span className="radar-dot" role="img" title={`${notes} 条批注`} aria-label={`${notes} 条批注`} />}
+        {dirtyFiles > 0 && <span className="radar-count" title={`${dirtyFiles} 个改动文件`}>
+          {compactCount.format(dirtyFiles)}
+        </span>}
+      </>}
+    </button>
+  );
+}
+
+function rowLayout(wt: WorktreeSummary) {
+  // Allow a sign and a gap per counter. Reserve a separate line for a linked
+  // folder if the counters would squeeze it out at the minimum sidebar width.
+  const units = [wt.insertions, wt.deletions, wt.ahead, wt.behind]
+    .reduce((sum, n) => n > 0 ? sum + compactCount.format(n).length + 2 : sum, 0);
+  if (units > 15) return 'dense';
+  return !wt.isMain || units ? 'detail' : 'compact';
+}
+
 const WorktreeRow = memo(function WorktreeRow({ wt, selected, onSelect }: {
   wt: WorktreeSummary;
   selected: boolean;
@@ -64,32 +101,34 @@ const WorktreeRow = memo(function WorktreeRow({ wt, selected, onSelect }: {
   const conflict = hasActiveConflict(wt);
   const refLabel = wt.branch || wt.headShortSha || 'HEAD';
   const manual = !wt.isLocalVolume || wt.manualRefreshOnly;
+  const layout = rowLayout(wt);
   const refresh = useRadarStore((s) => s.refreshWorkspace);
   const refreshing = useRadarStore((s) => s.refreshing);
   const conflicts = wt.conflictState.readyToComplete
     ? '冲突已解决，等待完成' : `存在冲突（${wt.conflictState.conflictedFiles.length}）`;
   return (
-    <div className="radar-tree-row" data-active={selected}>
+    <div className="radar-tree-row" data-active={selected} data-layout={layout}>
       <button className="radar-tree-main" data-testid={`radar-worktree-${wt.id}`} aria-current={selected}
-        title={`${wt.path}\n${refLabel}`} onClick={() => onSelect(wt)}>
+        title={`${wt.path}\n${refLabel}`} disabled={wt.missingOnDisk} onClick={() => onSelect(wt)}>
         <span className="radar-tree-id">
-          <span className="radar-ellipsis">{wt.repoName}</span>
+          <GitBranch size={12} />
+          <span className="radar-ellipsis mono"><bdi>{refLabel}</bdi></span>
+          {wt.missingOnDisk && <AlertTriangle size={13} className="radar-warning" aria-label="找不到 Worktree" />}
           {conflict && <span className="radar-dot conflict" role="img" title={conflicts} aria-label={conflicts}
             data-testid={`radar-conflict-badge-${wt.id}`} />}
           {notes > 0 && <span className="radar-dot" role="img" aria-label={`${notes} 条批注`}
             title={`${wt.openNoteCount} 条待处理批注，${wt.outdatedNoteCount} 条已过期`}
             data-testid={`radar-notes-badge-${wt.id}`} />}
+          {wt.dirtyFileCount > 0 && <span className="radar-count" data-testid={`radar-dirty-badge-${wt.id}`}
+            title={`${wt.dirtyFileCount} 个改动文件`}>{compactCount.format(wt.dirtyFileCount)}</span>}
         </span>
-        <span className="radar-tree-info mono">
-          <GitBranch size={11} />
-          <span className="radar-ellipsis"><bdi>{refLabel}</bdi></span>
-          {wt.insertions > 0 && <span className="radar-plus">+{wt.insertions}</span>}
-          {wt.deletions > 0 && <span className="radar-minus">−{wt.deletions}</span>}
-          {wt.ahead > 0 && <span>↑{wt.ahead}</span>}
-          {wt.behind > 0 && <span>↓{wt.behind}</span>}
-        </span>
-        {wt.dirtyFileCount > 0 && <span className="radar-count" data-testid={`radar-dirty-badge-${wt.id}`}
-          title={`${wt.dirtyFileCount} 个改动文件`}>{wt.dirtyFileCount}</span>}
+        {layout !== 'compact' && <span className="radar-tree-info">
+          {!wt.isMain && <span className="radar-ellipsis" title={wt.path}>{wt.name}</span>}
+          {wt.insertions > 0 && <span className="radar-plus" title={`+${wt.insertions}`}>+{compactCount.format(wt.insertions)}</span>}
+          {wt.deletions > 0 && <span className="radar-minus" title={`−${wt.deletions}`}>−{compactCount.format(wt.deletions)}</span>}
+          {wt.ahead > 0 && <span title={`↑${wt.ahead}`}>↑{compactCount.format(wt.ahead)}</span>}
+          {wt.behind > 0 && <span title={`↓${wt.behind}`}>↓{compactCount.format(wt.behind)}</span>}
+        </span>}
       </button>
       {manual && <button className="radar-icon" data-testid={`radar-manual-refresh-${wt.id}`}
         title="非本地卷不支持自动监控，点按手动刷新" aria-label={`手动刷新 ${wt.name}`}
@@ -117,7 +156,7 @@ function MissingRow({ repo }: { repo: NormalizedRepo }) {
     };
   }, [top]);
   return (
-    <div ref={host} data-testid={`radar-repo-missing-${repo.id}`}>
+    <div ref={host} className="radar-missing-host" data-testid={`radar-repo-missing-${repo.id}`}>
       <button className="radar-missing" data-testid={`radar-relocate-open-${repo.id}`} title={repo.rootPath}
         aria-expanded={top !== null} onClick={({ currentTarget }) => {
           const box = currentTarget.getBoundingClientRect();
@@ -139,61 +178,67 @@ function MissingRow({ repo }: { repo: NormalizedRepo }) {
   );
 }
 
+function rowHeight(row: RadarTreeRow) {
+  if (row.kind === 'missing') return 34;
+  if (row.kind === 'project') return 30;
+  const layout = rowLayout(row.wt);
+  if (layout === 'dense' && !row.wt.isMain) return 60;
+  return layout === 'compact' ? 30 : 44;
+}
+
+function rowKey(row: RadarTreeRow) {
+  return row.kind === 'worktree' ? `worktree:${row.wt.id}` : `${row.kind}:${row.repo.id}`;
+}
+
 export function RadarSidebar({
-  selectedWorktreeId, onSelectWorktree, onSelectAllDirty, refreshNonce, onOpenPreferences, managed = false,
+  selectedWorktreeId, onSelectWorktree, refreshNonce, onOpenPreferences, managed = false,
 }: RadarSidebarProps) {
   useRadarWorkspace(refreshNonce, !managed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const repoIds = useRadarStore((s) => s.repoIds);
   const reposById = useRadarStore((s) => s.reposById);
   const byWorktreeId = useRadarStore((s) => s.byWorktreeId);
-  const filter = useRadarStore((s) => s.filter);
+  const dirtyOnly = useRadarStore((s) => s.dirtyOnly);
+  const collapsedRepoIds = useRadarStore((s) => s.collapsedRepoIds);
   const query = useRadarStore((s) => s.query);
   const busy = useRadarStore((s) => s.intakeBusy);
-  const { setFilter, setQuery, pickFoldersForIntake } = useRadarStore.getState();
-  const rows = useMemo(() => buildRadarRows({ repoIds, reposById, byWorktreeId }, filter, query),
-    [repoIds, reposById, byWorktreeId, filter, query]);
-  const count = Object.values(byWorktreeId).reduce((sum, wt) => sum + (wt.missingOnDisk ? 0 : wt.dirtyFileCount), 0);
+  const { toggleDirtyOnly, setQuery, pickFoldersForIntake } = useRadarStore.getState();
+  const searching = !!query.trim();
+  const rows = useMemo(() => buildRadarTreeRows({ repoIds, reposById, byWorktreeId, dirtyOnly, collapsedRepoIds, query }),
+    [repoIds, reposById, byWorktreeId, dirtyOnly, collapsedRepoIds, query]);
   const list = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
-    estimateSize: (i) => rows[i].kind === 'missing' ? 36 : 52,
-    getItemKey: (i) => {
-      const row = rows[i];
-      return row.kind === 'missing' ? row.repo.id : row.wt.id;
-    },
+    estimateSize: (i) => rowHeight(rows[i]),
+    getItemKey: (i) => rowKey(rows[i]),
     overscan: 5,
     enabled: rows.length > 60,
   });
   const items = virtual.getVirtualItems();
-  const renderRow = (row: typeof rows[number]) => row.kind === 'missing'
-    ? <MissingRow key={row.repo.id} repo={row.repo} />
-    : <WorktreeRow key={row.wt.id} wt={row.wt} onSelect={onSelectWorktree} selected={row.wt.id === selectedWorktreeId} />;
+  const renderRow = (row: RadarTreeRow) => {
+    if (row.kind === 'missing') return <MissingRow repo={row.repo} />;
+    if (row.kind === 'project') return <ProjectRow row={row} searching={searching}
+      selected={!!selectedWorktreeId && row.repo.worktreeIds.includes(selectedWorktreeId)} />;
+    return <WorktreeRow wt={row.wt} onSelect={onSelectWorktree} selected={row.wt.id === selectedWorktreeId} />;
+  };
 
   return (
     <>
     <nav className="radar" data-testid="radar-sidebar" aria-label="仓库与 Worktree">
-      <button className="radar-inbox" aria-current={selectedWorktreeId === null}
-        data-testid="radar-all-dirty-btn" onClick={onSelectAllDirty} title="待审改动 (⌘1)">
-        <Inbox size={16} />{zhCN.inbox}<span className="radar-count" data-testid="radar-all-dirty-count">{count}</span>
-      </button>
       <div className="radar-search-row">
-        <label className="radar-search">
+        <div className="radar-search">
           <Search size={13} />
           <input data-testid="radar-search-input" placeholder="搜索仓库或分支" aria-label="搜索仓库或分支"
             value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
           {query && <button className="radar-icon" data-testid="radar-search-clear" aria-label="清除搜索"
             onClick={() => setQuery('')}><X size={12} /></button>}
-        </label>
+        </div>
+        <button className="radar-icon" data-testid="radar-dirty-only-btn" aria-label={zhCN.dirtyOnly}
+          title={`${zhCN.dirtyOnly} (⌘1)\n显示有未提交改动、冲突、待处理或已过期批注、未推送提交或磁盘上找不到的仓库和 Worktree`}
+          aria-pressed={dirtyOnly} onClick={toggleDirtyOnly}><Funnel size={15} /></button>
         <button className="radar-icon" data-testid="radar-add-btn" title={`${zhCN.intake} (⌘O)`}
           aria-label={zhCN.intake} onClick={pickFoldersForIntake} disabled={busy}><Plus size={17} /></button>
-      </div>
-      <div className="radar-segment">
-        {(['pending', 'all'] as const).map((key) => (
-          <button key={key} data-testid={`radar-filter-${key}`} aria-pressed={filter === key}
-            onClick={() => setFilter(key)}>{zhCN[key]}</button>
-        ))}
       </div>
       <div ref={list} className="radar-rows" data-testid="radar-virtual-list">
         {items.length ? (
@@ -204,14 +249,16 @@ export function RadarSidebar({
               </div>
             ))}
           </div>
-        ) : rows.map(renderRow)}
-        {!rows.length && <p data-testid="radar-empty-filter">{query ? '没有匹配的仓库' : '暂无待处理事项'}</p>}
+        ) : rows.map(row => <div key={rowKey(row)} style={{ height: rowHeight(row) }}>{renderRow(row)}</div>)}
+        {!rows.length && <p data-testid="radar-empty-filter">
+          {searching ? '没有匹配的仓库' : dirtyOnly ? '暂无有改动的仓库' : '暂无仓库'}
+        </p>}
       </div>
       <footer><button data-testid="radar-settings-btn" onClick={onOpenPreferences ?? (() => setSettingsOpen(true))}
         title="偏好设置 (⌘,)"><Settings size={15} />设置</button></footer>
     </nav>
     {settingsOpen && <PreferencesModal initialTab="repos" onClose={() => setSettingsOpen(false)} />}
-    {!managed && <RadarOverlays onSelectWorktree={onSelectWorktree} onSelectAllDirty={onSelectAllDirty} />}
+    {!managed && <RadarOverlays onSelectWorktree={onSelectWorktree} selectedWorktreeId={selectedWorktreeId} />}
     </>
   );
 }
