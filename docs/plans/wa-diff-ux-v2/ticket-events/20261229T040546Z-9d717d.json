@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T040546Z-9d717d",
+  "ticket": "wa-diff-ux-v2",
+  "type": "integrated",
+  "at": "2026-12-29T04:05:46Z",
+  "seq": 1798517146295310000,
+  "branch": "main",
+  "data": {
+    "branch": "fix/ux-task-004-context",
+    "into": "main",
+    "commit": "ae7fa161ad393624316dc83096f1965dd814bf47"
+  }
+}
