@@ -4,20 +4,19 @@ import type {
   AppError,
   DiffBundle,
   ExternalEditor,
+  IntakeCommitResult,
+  IntakeOutcome,
+  IntakeParentChoice,
+  IntakePreview,
+  SkippedItem,
   WorkspaceRoot,
   WorkspaceSnapshot,
   WorktreeSummary,
 } from '../../types/ipc';
-import type { DiffViewLayout } from '../../types/slots';
+import { readUiPrefs, patchUiPrefs, type UiPrefs } from '../../utils/uiPrefs';
+import { formatAppErrorSummary } from '../../i18n/zhCN';
 
-export type RadarFilter =
-  | 'all'
-  | 'dirty'
-  | 'ahead_behind'
-  | 'has_notes'
-  | 'conflicts';
-
-export type AllDirtyViewMode = 'continuous' | 'single';
+export type RadarFilter = UiPrefs['sidebarFilter'];
 
 export interface NormalizedRepo {
   id: string;
@@ -34,44 +33,6 @@ export interface WorktreeChangedPayload {
   isOverflowRescan: boolean;
   worktree?: WorktreeSummary;
 }
-
-export interface RadarFilterCounts {
-  all: number;
-  dirty: number;
-  ahead_behind: number;
-  has_notes: number;
-  conflicts: number;
-}
-
-export type VirtualRadarRow =
-  | {
-      kind: 'root';
-      key: string;
-      rootKey: string;
-      label: string;
-      path?: string;
-      repoCount: number;
-      dirtyWorktreeCount: number;
-      collapsed: boolean;
-    }
-  | {
-      kind: 'repo';
-      key: string;
-      repoId: string;
-      name: string;
-      rootPath: string;
-      missingOnDisk: boolean;
-      worktreeCount: number;
-      dirtyWorktreeCount: number;
-      collapsed: boolean;
-    }
-  | {
-      kind: 'worktree';
-      key: string;
-      worktreeId: string;
-      repoId: string;
-      isMain: boolean;
-    };
 
 export function isTauriRuntime(): boolean {
   return (
@@ -120,226 +81,53 @@ export function hasActiveConflict(wt: WorktreeSummary): boolean {
   );
 }
 
-export function matchesRadarFilter(
-  wt: WorktreeSummary,
-  filter: RadarFilter
-): boolean {
-  switch (filter) {
-    case 'all':
-      return true;
-    case 'dirty':
-      return wt.dirtyFileCount > 0;
-    case 'ahead_behind':
-      return wt.ahead > 0 || wt.behind > 0;
-    case 'has_notes':
-      return wt.openNoteCount > 0 || wt.outdatedNoteCount > 0;
-    case 'conflicts':
-      return hasActiveConflict(wt);
-  }
+export function attentionTier(wt: WorktreeSummary): number {
+  if (hasActiveConflict(wt)) return 0;
+  if (wt.missingOnDisk) return 1;
+  if (wt.dirtyFileCount || wt.openNoteCount || wt.outdatedNoteCount) return 2;
+  return wt.ahead > 0 ? 3 : 4;
 }
 
-export function matchesRadarQuery(
-  wt: WorktreeSummary,
-  repoName: string,
-  query: string
-): boolean {
+export type RadarRow =
+  | { kind: 'missing'; repo: NormalizedRepo; tier: number }
+  | { kind: 'worktree'; repo: NormalizedRepo; wt: WorktreeSummary; tier: number };
+
+const alphabetical = new Intl.Collator('zh-CN', { sensitivity: 'base' });
+
+export function buildRadarRows(
+  { repoIds, reposById, byWorktreeId }: Pick<RadarState, 'repoIds' | 'reposById' | 'byWorktreeId'>,
+  filter: RadarFilter,
+  query: string,
+): RadarRow[] {
   const needle = query.trim().toLowerCase();
-  if (!needle) return true;
-  const haystacks = [
-    repoName,
-    wt.repoName,
-    wt.name,
-    wt.branch ?? '',
-    wt.headShortSha ?? '',
-    wt.path,
-  ];
-  return haystacks.some((h) => h.toLowerCase().includes(needle));
-}
-
-export function computeFilterCounts(
-  byWorktreeId: Record<string, WorktreeSummary>
-): RadarFilterCounts {
-  const counts: RadarFilterCounts = {
-    all: 0,
-    dirty: 0,
-    ahead_behind: 0,
-    has_notes: 0,
-    conflicts: 0,
-  };
-  for (const wt of Object.values(byWorktreeId)) {
-    counts.all += 1;
-    if (wt.dirtyFileCount > 0) counts.dirty += 1;
-    if (wt.ahead > 0 || wt.behind > 0) counts.ahead_behind += 1;
-    if (wt.openNoteCount > 0 || wt.outdatedNoteCount > 0) counts.has_notes += 1;
-    if (hasActiveConflict(wt)) counts.conflicts += 1;
-  }
-  return counts;
-}
-
-export function buildVirtualRadarRows(params: {
-  roots: WorkspaceRoot[];
-  repoIds: string[];
-  reposById: Record<string, NormalizedRepo>;
-  byWorktreeId: Record<string, WorktreeSummary>;
-  filter: RadarFilter;
-  query: string;
-  collapsedRoots: Record<string, boolean>;
-  collapsedRepos: Record<string, boolean>;
-}): VirtualRadarRow[] {
-  const {
-    roots,
-    repoIds,
-    reposById,
-    byWorktreeId,
-    filter,
-    query,
-    collapsedRoots,
-    collapsedRepos,
-  } = params;
-
-  const trimmedQuery = query.trim().toLowerCase();
-  const rootIdsSet = new Set(roots.map((r) => r.id));
-
-  // Partition repos into root buckets and standalone bucket.
-  const reposByRootKey = new Map<string, NormalizedRepo[]>();
-  for (const root of roots) {
-    reposByRootKey.set(root.id, []);
-  }
-  const standaloneRepos: NormalizedRepo[] = [];
-
-  for (const repoId of repoIds) {
-    const repo = reposById[repoId];
-    if (!repo) continue;
-    if (repo.rootId && rootIdsSet.has(repo.rootId)) {
-      reposByRootKey.get(repo.rootId)!.push(repo);
-    } else {
-      standaloneRepos.push(repo);
-    }
-  }
-
-  const sections: Array<{
-    rootKey: string;
-    label: string;
-    path?: string;
-    repos: NormalizedRepo[];
-  }> = [];
-
-  for (const root of roots) {
-    sections.push({
-      rootKey: root.id,
-      label: root.label || root.path,
-      path: root.path,
-      repos: reposByRootKey.get(root.id) ?? [],
-    });
-  }
-
-  if (standaloneRepos.length > 0) {
-    sections.push({
-      rootKey: '__standalone__',
-      label: roots.length > 0 ? 'Standalone Repositories' : 'Repositories',
-      repos: standaloneRepos,
-    });
-  }
-
-  const rows: VirtualRadarRow[] = [];
-
-  for (const section of sections) {
-    const matchedRepoEntries: Array<{
-      repo: NormalizedRepo;
-      matchedWtIds: string[];
-      dirtyCount: number;
-    }> = [];
-
-    for (const repo of section.repos) {
-      const matchedWtIds: string[] = [];
-      let dirtyCount = 0;
-
-      for (const wtId of repo.worktreeIds) {
-        const wt = byWorktreeId[wtId];
-        if (!wt) continue;
-        if (wt.dirtyFileCount > 0) dirtyCount += 1;
-        if (
-          matchesRadarFilter(wt, filter) &&
-          matchesRadarQuery(wt, repo.name, query)
-        ) {
-          matchedWtIds.push(wtId);
-        }
-      }
-
-      // Keep Missing on Disk repos visible under `all` when repo name/path matches query
-      // even if their worktree list happens to be empty.
-      const repoMatchesMissing =
-        repo.missingOnDisk &&
-        filter === 'all' &&
-        (trimmedQuery.length === 0 ||
-          repo.name.toLowerCase().includes(trimmedQuery) ||
-          repo.rootPath.toLowerCase().includes(trimmedQuery));
-
-      if (matchedWtIds.length > 0 || repoMatchesMissing) {
-        matchedRepoEntries.push({ repo, matchedWtIds, dirtyCount });
-      }
-    }
-
-    if (matchedRepoEntries.length === 0) {
+  const matches = (value?: string) => value?.toLowerCase().includes(needle);
+  const rows: RadarRow[] = [];
+  for (const id of repoIds) {
+    const repo = reposById[id];
+    const trees = repo.worktreeIds.map((wtId) => byWorktreeId[wtId]);
+    const matchRepo = !needle || matches(repo.name) || matches(repo.rootPath);
+    if (repo.missingOnDisk) {
+      if (matchRepo) rows.push({ kind: 'missing', repo, tier: 1 });
       continue;
     }
-
-    const rootCollapsed = Boolean(collapsedRoots[section.rootKey]);
-    const sectionDirtyWtCount = matchedRepoEntries.reduce(
-      (acc, entry) => acc + entry.dirtyCount,
-      0
-    );
-
-    // Show root header whenever there are registered workspace roots or standalone + root sections.
-    const showRootHeader = roots.length > 0;
-    if (showRootHeader) {
-      rows.push({
-        kind: 'root',
-        key: `root:${section.rootKey}`,
-        rootKey: section.rootKey,
-        label: section.label,
-        path: section.path,
-        repoCount: matchedRepoEntries.length,
-        dirtyWorktreeCount: sectionDirtyWtCount,
-        collapsed: rootCollapsed,
-      });
-    }
-
-    if (showRootHeader && rootCollapsed) {
-      continue;
-    }
-
-    for (const { repo, matchedWtIds, dirtyCount } of matchedRepoEntries) {
-      const repoCollapsed = Boolean(collapsedRepos[repo.id]);
-      rows.push({
-        kind: 'repo',
-        key: `repo:${repo.id}`,
-        repoId: repo.id,
-        name: repo.name,
-        rootPath: repo.rootPath,
-        missingOnDisk: repo.missingOnDisk,
-        worktreeCount: repo.worktreeIds.length,
-        dirtyWorktreeCount: dirtyCount,
-        collapsed: repoCollapsed,
-      });
-
-      if (repoCollapsed) continue;
-
-      for (const wtId of matchedWtIds) {
-        const wt = byWorktreeId[wtId];
-        if (!wt) continue;
-        rows.push({
-          kind: 'worktree',
-          key: `wt:${wtId}`,
-          worktreeId: wtId,
-          repoId: repo.id,
-          isMain: wt.isMain,
-        });
+    for (const wt of trees) {
+      const tier = attentionTier(wt);
+      if (filter === 'pending' && tier === 4) continue;
+      if (matchRepo || [wt.name, wt.branch, wt.headShortSha, wt.path].some(matches)) {
+        rows.push({ kind: 'worktree', wt, repo, tier });
       }
     }
   }
 
-  return rows;
+  return rows.sort((a, b) =>
+    (filter === 'pending' ? a.tier - b.tier : 0) ||
+    alphabetical.compare(a.repo.name, b.repo.name) ||
+    a.repo.id.localeCompare(b.repo.id) ||
+    (a.kind === 'worktree' && b.kind === 'worktree'
+      ? Number(b.wt.isMain) - Number(a.wt.isMain) ||
+        alphabetical.compare(a.wt.name, b.wt.name) || a.wt.id.localeCompare(b.wt.id)
+      : 0)
+  );
 }
 
 function worktreesShallowEqual(
@@ -351,6 +139,11 @@ function worktreesShallowEqual(
     prev.id === next.id &&
     prev.repoId === next.repoId &&
     prev.path === next.path &&
+    prev.repoName === next.repoName &&
+    prev.repoCommonGitDir === next.repoCommonGitDir &&
+    prev.isMain === next.isMain &&
+    prev.conflictState.preparedMessage === next.conflictState.preparedMessage &&
+    prev.conflictState.canAbort === next.conflictState.canAbort &&
     prev.name === next.name &&
     prev.branch === next.branch &&
     prev.headShortSha === next.headShortSha &&
@@ -443,45 +236,36 @@ export interface RadarState {
   error: string | null;
   filter: RadarFilter;
   query: string;
-  collapsedRoots: Record<string, boolean>;
-  collapsedRepos: Record<string, boolean>;
-
+  intakePreview: IntakePreview | null;
+  intakeBusy: boolean;
+  intakeNavigation: { worktreeId?: string } | null;
+  skippedItems: SkippedItem[];
   allDirtyBundle: DiffBundle | null;
   allDirtyLoading: boolean;
   allDirtyError: string | null;
-  allDirtyNotImplemented: boolean;
   allDirtyRepoFilter: string | null;
-  allDirtyLayout: DiffViewLayout;
-  allDirtyViewMode: AllDirtyViewMode;
-  allDirtyWordWrap: boolean;
-  allDirtyShowWhitespace: boolean;
-  allDirtyCollapseUnchanged: boolean;
   selectedAllDirtyFileKey: string | null;
 
   applySnapshot: (snapshot: WorkspaceSnapshot) => void;
   applyWorktreeUpdate: (worktree: WorktreeSummary) => void;
   setFilter: (filter: RadarFilter) => void;
   setQuery: (query: string) => void;
-  toggleRootCollapsed: (rootKey: string) => void;
-  toggleRepoCollapsed: (repoId: string) => void;
   setEditors: (editors: ExternalEditor[]) => void;
   setDefaultEditorId: (editorId: string | undefined) => void;
   setAllDirtyRepoFilter: (repoId: string | null) => void;
-  setAllDirtyLayout: (layout: DiffViewLayout) => void;
-  setAllDirtyViewMode: (viewMode: AllDirtyViewMode) => void;
-  setAllDirtyWordWrap: (wrap: boolean) => void;
-  setAllDirtyShowWhitespace: (show: boolean) => void;
-  setAllDirtyCollapseUnchanged: (collapse: boolean) => void;
   setSelectedAllDirtyFileKey: (key: string | null) => void;
   clearError: () => void;
+  reportError: (err: unknown) => void;
 
   loadWorkspace: (options?: { cachedFirst?: boolean }) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
-  addWorkspaceRoot: (path: string, label?: string) => Promise<void>;
+  pickFoldersForIntake: () => Promise<void>;
+  handleDropIntake: (outcome: IntakeOutcome) => void;
+  confirmWorkspaceIntake: (choices: IntakeParentChoice[]) => Promise<void>;
+  cancelWorkspaceIntake: () => Promise<void>;
+  pickFolderForRelocate: (repoId: string) => Promise<void>;
   removeWorkspaceRoot: (rootId: string) => Promise<void>;
-  addRepoPath: (path: string) => Promise<void>;
   removeRepo: (repoId: string) => Promise<void>;
-  relocateRepo: (repoId: string, newPath: string) => Promise<void>;
   loadEditors: () => Promise<ExternalEditor[]>;
   saveDefaultEditor: (editorId: string) => Promise<void>;
   loadAllDirtyDiff: (worktreeIds?: string[]) => Promise<void>;
@@ -501,40 +285,55 @@ const initialState = {
   loading: false,
   refreshing: false,
   error: null as string | null,
-  filter: 'all' as RadarFilter,
+  filter: readUiPrefs().sidebarFilter,
   query: '',
-  collapsedRoots: {} as Record<string, boolean>,
-  collapsedRepos: {} as Record<string, boolean>,
-
+  intakePreview: null as IntakePreview | null,
+  intakeBusy: false,
+  intakeNavigation: null as RadarState['intakeNavigation'],
+  skippedItems: [] as SkippedItem[],
   allDirtyBundle: null as DiffBundle | null,
   allDirtyLoading: false,
   allDirtyError: null as string | null,
-  allDirtyNotImplemented: false,
   allDirtyRepoFilter: null as string | null,
-  allDirtyLayout: 'split' as DiffViewLayout,
-  allDirtyViewMode: 'continuous' as AllDirtyViewMode,
-  allDirtyWordWrap: true,
-  allDirtyShowWhitespace: false,
-  allDirtyCollapseUnchanged: true,
   selectedAllDirtyFileKey: null as string | null,
 };
 
+// A later snapshot (especially a completed intake) supersedes an in-flight scan.
+let workspaceRequest = 0;
+let diffRequest = 0;
+
+async function runWorkspaceCommand(command: string, args?: Record<string, string>) {
+  if (!isTauriRuntime()) return;
+  const request = ++workspaceRequest;
+  useRadarStore.setState({ refreshing: true, loading: false, error: null });
+  try {
+    const snapshot = await invoke<WorkspaceSnapshot | null>(command, args);
+    if (snapshot && request === workspaceRequest) useRadarStore.getState().applySnapshot(snapshot);
+  } catch (err) {
+    if (request === workspaceRequest) useRadarStore.getState().reportError(err);
+  } finally {
+    if (request === workspaceRequest) useRadarStore.setState({ refreshing: false });
+  }
+}
+
 export const useRadarStore = create<RadarState>((set, get) => ({
   ...initialState,
-
-  applySnapshot: (snapshot) =>
-    set((state) => {
-      const normalized = normalizeSnapshot(snapshot, state.byWorktreeId);
-      return {
-        ...normalized,
-        error: null,
-      };
-    }),
+  applySnapshot: (snapshot) => {
+    ++workspaceRequest;
+    ++diffRequest;
+    set((state) => ({
+      ...normalizeSnapshot(snapshot, state.byWorktreeId),
+      loading: false,
+      refreshing: false,
+      allDirtyLoading: false,
+      ...(snapshot.repos.length ? {} : { allDirtyBundle: null, allDirtyRepoFilter: null }),
+    }));
+  },
 
   applyWorktreeUpdate: (worktree) =>
     set((state) => {
       const existing = state.byWorktreeId[worktree.id];
-      if (worktreesShallowEqual(existing, worktree)) {
+      if (!existing || existing.path !== worktree.path) {
         return state;
       }
       return {
@@ -542,175 +341,116 @@ export const useRadarStore = create<RadarState>((set, get) => ({
           ...state.byWorktreeId,
           [worktree.id]: worktree,
         },
-        worktreeIdByPath: {
-          ...state.worktreeIdByPath,
-          [worktree.path]: worktree.id,
-        },
       };
     }),
 
-  setFilter: (filter) => set({ filter }),
+  setFilter: (filter) => {
+    patchUiPrefs({ sidebarFilter: filter });
+    set({ filter });
+  },
   setQuery: (query) => set({ query }),
-
-  toggleRootCollapsed: (rootKey) =>
-    set((state) => ({
-      collapsedRoots: {
-        ...state.collapsedRoots,
-        [rootKey]: !state.collapsedRoots[rootKey],
-      },
-    })),
-
-  toggleRepoCollapsed: (repoId) =>
-    set((state) => ({
-      collapsedRepos: {
-        ...state.collapsedRepos,
-        [repoId]: !state.collapsedRepos[repoId],
-      },
-    })),
-
   setEditors: (editors) => set({ editors }),
   setDefaultEditorId: (defaultEditorId) => set({ defaultEditorId }),
   setAllDirtyRepoFilter: (allDirtyRepoFilter) => set({ allDirtyRepoFilter }),
-  setAllDirtyLayout: (allDirtyLayout) => set({ allDirtyLayout }),
-  setAllDirtyViewMode: (allDirtyViewMode) => set({ allDirtyViewMode }),
-  setAllDirtyWordWrap: (allDirtyWordWrap) => set({ allDirtyWordWrap }),
-  setAllDirtyShowWhitespace: (allDirtyShowWhitespace) =>
-    set({ allDirtyShowWhitespace }),
-  setAllDirtyCollapseUnchanged: (allDirtyCollapseUnchanged) =>
-    set({ allDirtyCollapseUnchanged }),
-  setSelectedAllDirtyFileKey: (selectedAllDirtyFileKey) =>
-    set({ selectedAllDirtyFileKey }),
-  clearError: () => set({ error: null }),
+  setSelectedAllDirtyFileKey: (selectedAllDirtyFileKey) => set({ selectedAllDirtyFileKey }),
+  clearError: () => set({ error: null, skippedItems: [] }),
+  reportError: (err) => set({ error: formatAppErrorSummary(extractAppError(err)) }),
 
-  loadWorkspace: async (options = {}) => {
-    if (!isTauriRuntime()) return;
-    const { cachedFirst = true } = options;
+  loadWorkspace: async ({ cachedFirst = true } = {}) => {
+    if (!isTauriRuntime() || get().loading) return;
+    const request = ++workspaceRequest;
     set({ loading: true, error: null });
-
     if (cachedFirst) {
       try {
-        const cached = await invoke<WorkspaceSnapshot>(
-          'get_workspace_snapshot',
-          { cachedOnly: true }
-        );
-        if (cached && (cached.repos.length > 0 || cached.roots.length > 0)) {
-          get().applySnapshot(cached);
+        const cached = await invoke<WorkspaceSnapshot>('get_workspace_snapshot', { cachedOnly: true });
+        if (request !== workspaceRequest) return;
+        if (cached?.repos.length || cached?.roots.length) {
+          set((state) => normalizeSnapshot(cached, state.byWorktreeId));
         }
       } catch {
-        // Cached pre-hydration is best-effort; live scan below is authoritative.
+        // The live scan is authoritative if the optional cache is unavailable.
       }
     }
-
+    if (request !== workspaceRequest) return;
     try {
       const live = await invoke<WorkspaceSnapshot>('get_workspace_snapshot');
-      get().applySnapshot(live);
+      if (request === workspaceRequest) get().applySnapshot(live);
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-    } finally {
-      set({ loading: false });
+      if (request === workspaceRequest) {
+        set({ loading: false });
+        get().reportError(err);
+      }
     }
   },
 
-  refreshWorkspace: async () => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
+  refreshWorkspace: () => runWorkspaceCommand('refresh_workspace'),
+  removeWorkspaceRoot: (rootId) => runWorkspaceCommand('remove_workspace_root', { rootId }),
+  removeRepo: (repoId) => runWorkspaceCommand('remove_repo', { repoId }),
+  pickFolderForRelocate: (repoId) => runWorkspaceCommand('pick_folder_for_relocate', { repoId }),
+
+  pickFoldersForIntake: async () => {
+    if (get().intakeBusy || get().intakePreview) return;
+    if (!isTauriRuntime()) return set({ error: '请在 macOS 应用中选择文件夹' });
+    set({ intakeBusy: true, error: null, skippedItems: [] });
     try {
-      const live = await invoke<WorkspaceSnapshot>('refresh_workspace');
-      get().applySnapshot(live);
+      const outcome = await invoke<IntakeOutcome | null>('pick_folders_for_intake');
+      if (outcome) get().handleDropIntake(outcome);
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
+      get().reportError(err);
     } finally {
-      set({ refreshing: false });
+      set({ intakeBusy: false });
     }
   },
 
-  addWorkspaceRoot: async (path, label) => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
+  handleDropIntake: (outcome) => {
+    set({ error: null, skippedItems: outcome.skippedItems });
+    if (outcome.kind === 'empty') {
+      if (!outcome.skippedItems.length) set({ error: '未发现 Git 仓库' });
+      return;
+    }
+    if (outcome.kind === 'needs_confirmation') {
+      if (outcome.autoCommittedSnapshot) get().applySnapshot(outcome.autoCommittedSnapshot);
+      const previous = get().intakePreview;
+      if (previous && previous.intakeToken !== outcome.intakeToken) {
+        void invoke('cancel_workspace_intake', { intakeToken: previous.intakeToken })
+          .catch(get().reportError);
+      }
+      set({ intakePreview: outcome, skippedItems: [] });
+      return;
+    }
+    get().applySnapshot(outcome.snapshot);
+    const single = outcome.addedRepoIds.length === 1;
+    const main = single && outcome.snapshot.repos.find((repo) => repo.id === outcome.addedRepoIds[0]);
+    const worktreeId = main ? outcome.focusWorktreeId ?? main.worktrees.find((wt) => wt.isMain)?.id : undefined;
+    set({ intakeNavigation: { worktreeId }, query: '', allDirtyRepoFilter: null });
+  },
+
+  confirmWorkspaceIntake: async (choices) => {
+    const { intakePreview, intakeBusy } = get();
+    if (!intakePreview || intakeBusy) return;
+    const { intakeToken } = intakePreview;
+    set({ intakeBusy: true, error: null });
     try {
-      const snapshot = await invoke<WorkspaceSnapshot>('add_workspace_root', {
-        path,
-        label: label?.trim() ? label.trim() : null,
-      });
-      get().applySnapshot(snapshot);
+      const result = await invoke<IntakeCommitResult>('confirm_workspace_intake', { intakeToken, choices });
+      get().applySnapshot(result.snapshot);
+      set({ intakeNavigation: {}, query: '', allDirtyRepoFilter: null });
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-      throw err;
+      // Tokens are consumed even on validation failure. A new picker must issue a fresh one.
+      get().reportError(err);
     } finally {
-      set({ refreshing: false });
+      set({ intakeBusy: false });
+      if (get().intakePreview === intakePreview) set({ intakePreview: null });
     }
   },
 
-  removeWorkspaceRoot: async (rootId) => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
+  cancelWorkspaceIntake: async () => {
+    const { intakePreview, intakeBusy } = get();
+    if (!intakePreview || intakeBusy) return;
+    set({ intakePreview: null });
     try {
-      const snapshot = await invoke<WorkspaceSnapshot>(
-        'remove_workspace_root',
-        { rootId }
-      );
-      get().applySnapshot(snapshot);
+      await invoke('cancel_workspace_intake', { intakeToken: intakePreview.intakeToken });
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-      throw err;
-    } finally {
-      set({ refreshing: false });
-    }
-  },
-
-  addRepoPath: async (path) => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
-    try {
-      const snapshot = await invoke<WorkspaceSnapshot>('add_repo_path', {
-        path,
-      });
-      get().applySnapshot(snapshot);
-    } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-      throw err;
-    } finally {
-      set({ refreshing: false });
-    }
-  },
-
-  removeRepo: async (repoId) => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
-    try {
-      const snapshot = await invoke<WorkspaceSnapshot>('remove_repo', {
-        repoId,
-      });
-      get().applySnapshot(snapshot);
-    } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-      throw err;
-    } finally {
-      set({ refreshing: false });
-    }
-  },
-
-  relocateRepo: async (repoId, newPath) => {
-    if (!isTauriRuntime()) return;
-    set({ refreshing: true, error: null });
-    try {
-      const snapshot = await invoke<WorkspaceSnapshot>('relocate_repo', {
-        repoId,
-        newPath,
-      });
-      get().applySnapshot(snapshot);
-    } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
-      throw err;
-    } finally {
-      set({ refreshing: false });
+      get().reportError(err);
     }
   },
 
@@ -724,8 +464,7 @@ export const useRadarStore = create<RadarState>((set, get) => ({
       set({ editors: detected });
       return detected;
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
+      get().reportError(err);
       return get().editors;
     } finally {
       set({ editorsLoading: false });
@@ -741,23 +480,23 @@ export const useRadarStore = create<RadarState>((set, get) => ({
       await invoke<void>('set_default_editor', { editorId });
       set({ defaultEditorId: editorId || undefined, error: null });
     } catch (err) {
-      const parsed = extractAppError(err);
-      set({ error: parsed.message });
+      get().reportError(err);
       throw err;
     }
   },
 
   loadAllDirtyDiff: async (worktreeIds) => {
     if (!isTauriRuntime()) return;
+    const request = ++diffRequest;
     set({
       allDirtyLoading: true,
       allDirtyError: null,
-      allDirtyNotImplemented: false,
     });
     try {
       const payload =
         worktreeIds && worktreeIds.length > 0 ? { worktreeIds } : { worktreeIds: null };
       const bundle = await invoke<DiffBundle>('get_all_dirty_diff', payload);
+      if (request !== diffRequest) return;
       set((state) => {
         const keys = new Set(
           bundle.files.map((f) => `${f.worktreeId}:${f.path}`)
@@ -772,22 +511,23 @@ export const useRadarStore = create<RadarState>((set, get) => ({
           allDirtyBundle: bundle,
           allDirtyLoading: false,
           allDirtyError: null,
-          allDirtyNotImplemented: false,
           selectedAllDirtyFileKey: selectedKey,
         };
       });
     } catch (err) {
       const parsed = extractAppError(err);
-      const isNotImpl =
-        parsed.code === 'NOT_IMPLEMENTED' ||
-        parsed.message.toLowerCase().includes('not yet implemented');
+      if (request !== diffRequest) return;
       set({
+        allDirtyBundle: null,
         allDirtyLoading: false,
-        allDirtyNotImplemented: isNotImpl,
-        allDirtyError: isNotImpl ? null : parsed.message,
+        allDirtyError: formatAppErrorSummary(parsed),
       });
     }
   },
 
-  reset: () => set({ ...initialState }),
+  reset: () => {
+    ++workspaceRequest;
+    ++diffRequest;
+    set({ ...initialState, filter: readUiPrefs().sidebarFilter });
+  },
 }));

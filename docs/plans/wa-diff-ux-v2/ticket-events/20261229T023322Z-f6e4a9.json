@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T023322Z-f6e4a9",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T02:33:22Z",
+  "seq": 1798511602731591000,
+  "branch": "feat/ux-task-002-onboarding-radar-inbox-prefs",
+  "data": {
+    "branch": "feat/ux-task-002-onboarding-radar-inbox-prefs",
+    "base": "main@6a229429",
+    "tasks": [
+      "TASK-002"
+    ],
+    "purpose": "feat/ux-task-002-onboarding-radar-inbox-prefs"
+  }
+}
