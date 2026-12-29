@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T043145Z-774659",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T04:31:45Z",
+  "seq": 1798518705535459000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "Manual review after the two safety issues. Require new scenarios for drafts and pinning of force push to the actual upstream. Original thresholds apply."
+  }
+}
