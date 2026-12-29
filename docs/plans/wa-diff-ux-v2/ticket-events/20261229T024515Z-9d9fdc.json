@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T024515Z-9d9fdc",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T02:45:15Z",
+  "seq": 1798512315618088000,
+  "branch": "main",
+  "data": {
+    "text": "Delegated performance review. Screen-on WebKit preflight showed a 158 ms scroll frame on the inherited viewer (v1 used display-asleep timing), reproduced on an empty scrolling element. Use a draggable overlay scrollbar for DiffVirtualizer in TASK-004. Same 30-repo fixture with native scrollbar disabled in an isolated build passed five runs (cold p95 1154 ms, refresh 348 ms, peak idle 217.22 MB, scroll max 39 ms). Preserve all release thresholds and separately check first launch. No change to harness."
+  }
+}
