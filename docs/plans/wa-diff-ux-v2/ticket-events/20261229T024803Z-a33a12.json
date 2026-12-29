@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261229T024803Z-a33a12",
+  "ticket": "wa-diff-ux-v2",
+  "type": "handoff",
+  "at": "2026-12-29T02:48:03Z",
+  "seq": 1798512483596368000,
+  "branch": "feat/ux-task-002-onboarding-radar-inbox-prefs",
+  "data": {
+    "summary": "TASK-002 ready. Shared review labels are owned by TASK-004. TASK-003 is updating obsolete English diagnostics assertions.",
+    "next_steps": [
+      "TASK-005 mounts useRadarWorkspace, RadarOverlays, PreferencesModal and NotesDrawer. Re-run integrated suite for translated diagnostics assertions."
+    ],
+    "blockers": []
+  }
+}

@@ -4,6 +4,7 @@ import type {
   DiffBundle,
   DiffFileEntry,
   ExternalEditor,
+  IntakePreview,
   WorkspaceSnapshot,
   WorktreeSummary,
 } from '../../types/ipc';
@@ -18,6 +19,7 @@ import type {
     window: win,
     document: win.document,
     navigator: win.navigator,
+    localStorage: win.localStorage,
     HTMLElement: win.HTMLElement,
     HTMLInputElement: win.HTMLInputElement,
     HTMLSelectElement: win.HTMLSelectElement,
@@ -40,9 +42,12 @@ const { act, cleanup, fireEvent, render, waitFor } = await import(
   '@testing-library/react'
 );
 const { RadarSidebar } = await import('./RadarSidebar');
-const { WorkspaceSettingsModal } = await import('./WorkspaceSettingsModal');
+const { PreferencesModal } = await import('./PreferencesModal');
+const { RadarOverlays } = await import('./IntakeConfirmSheet');
+const { useReviewStore } = await import('../review/reviewStore');
+const { readUiPrefs, patchUiPrefs } = await import('../../utils/uiPrefs');
 const { AllDirtyAggregator } = await import('./AllDirtyAggregator');
-const { useRadarStore } = await import('./radarStore');
+const { useRadarStore, buildRadarRows } = await import('./radarStore');
 
 type InvokeHandler = (
   cmd: string,
@@ -324,7 +329,9 @@ function makeDiffFile(overrides: Partial<DiffFileEntry> = {}): DiffFileEntry {
 let activeMock: InstalledTauriMock | null = null;
 
 beforeEach(() => {
+  patchUiPrefs({ layout: 'split', sidebarFilter: 'pending', wordWrap: true });
   useRadarStore.getState().reset();
+  useReviewStore.getState().reset();
 });
 
 afterEach(() => {
@@ -333,8 +340,8 @@ afterEach(() => {
   activeMock = null;
 });
 
-describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)', () => {
-  it('filters accurately across All, Dirty Only, Ahead/Behind, Has Notes, Conflicts and incremental search', async () => {
+describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
+  it('filters by attention, tracks conflict, note, dirty and ahead/behind indicators and searches incrementally', async () => {
     const snapshot = makeRichSnapshot();
     activeMock = installTauriMock((cmd) => {
       if (cmd === 'get_workspace_snapshot' || cmd === 'refresh_workspace') {
@@ -359,18 +366,21 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
       expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
     });
 
-    // Verify filter chip live counts
-    expect(view.getByTestId('radar-filter-count-all').textContent).toBe('4');
-    expect(view.getByTestId('radar-filter-count-dirty').textContent).toBe('2');
-    expect(view.getByTestId('radar-filter-count-ahead_behind').textContent).toBe('2');
-    expect(view.getByTestId('radar-filter-count-has_notes').textContent).toBe('1');
-    expect(view.getByTestId('radar-filter-count-conflicts').textContent).toBe('1');
+    const ids = () => Array.from(view.container.querySelectorAll('[data-testid^="radar-worktree-"],[data-testid^="radar-repo-missing-"]'))
+      .map((elem) => elem.getAttribute('data-testid'));
+    expect(ids()).toEqual(['radar-worktree-wt-alpha-feat', 'radar-repo-missing-repo-gamma', 'radar-worktree-wt-alpha-main']);
+    expect(view.getByTestId('radar-all-dirty-count').textContent).toBe('4');
+    expect(view.getByTestId('radar-conflict-badge-wt-alpha-feat').title).toContain('1');
+    expect(view.getByTestId('radar-notes-badge-wt-alpha-main').title).toContain('2');
+    expect(view.getByTestId('radar-worktree-wt-alpha-main').textContent).toContain('↑2');
+    expect(view.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
 
-    // Detached HEAD short SHA & non-local Manual refresh badge visible
-    expect(view.getByText('detached@9f8e7d6')).toBeTruthy();
-    expect(view.getByTestId('radar-nonlocal-badge-wt-beta-main').textContent).toContain(
-      'Manual refresh'
-    );
+    fireEvent.click(view.getByTestId('radar-filter-all'));
+    expect(ids()).toHaveLength(4);
+    expect(readUiPrefs().sidebarFilter).toBe('all');
+    expect(view.getByText('9f8e7d6')).toBeTruthy();
+    expect(view.getByTestId('radar-worktree-wt-beta-main').textContent).toContain('↓4');
+    expect(view.getByTestId('radar-manual-refresh-wt-beta-main').title).toContain('手动刷新');
 
     // Clicking manual refresh on non-local worktree triggers refresh_workspace
     fireEvent.click(view.getByTestId('radar-manual-refresh-wt-beta-main'));
@@ -378,31 +388,8 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
       expect(activeMock!.calls.some((c) => c.cmd === 'refresh_workspace')).toBe(true);
     });
 
-    // Dirty Only isolates wt-alpha-main & wt-alpha-feat
-    fireEvent.click(view.getByTestId('radar-filter-dirty'));
-    expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
-    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
+    fireEvent.click(view.getByTestId('radar-filter-pending'));
     expect(view.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
-
-    // Ahead/Behind isolates wt-alpha-main (+2) & wt-beta-main (-4)
-    fireEvent.click(view.getByTestId('radar-filter-ahead_behind'));
-    expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
-    expect(view.getByTestId('radar-worktree-wt-beta-main')).toBeTruthy();
-    expect(view.queryByTestId('radar-worktree-wt-alpha-feat')).toBeNull();
-
-    // Has Notes isolates wt-alpha-main
-    fireEvent.click(view.getByTestId('radar-filter-has_notes'));
-    expect(view.getByTestId('radar-worktree-wt-alpha-main')).toBeTruthy();
-    expect(view.queryByTestId('radar-worktree-wt-alpha-feat')).toBeNull();
-    expect(view.queryByTestId('radar-worktree-wt-beta-main')).toBeNull();
-
-    // Conflicts isolates wt-alpha-feat
-    fireEvent.click(view.getByTestId('radar-filter-conflicts'));
-    expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
-    expect(view.getByTestId('radar-conflict-badge-wt-alpha-feat').textContent).toContain(
-      'Conflict (1)'
-    );
-    expect(view.queryByTestId('radar-worktree-wt-alpha-main')).toBeNull();
 
     // Reset to All and test incremental search by branch name
     fireEvent.click(view.getByTestId('radar-filter-all'));
@@ -426,13 +413,13 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     });
     await waitFor(() => {
       expect(view.getByTestId('radar-dirty-badge-wt-alpha-feat').textContent).toContain(
-        '5 dirty'
+        '5'
       );
     });
     expect(useRadarStore.getState().byWorktreeId['wt-beta-main']).toBe(prevBetaRef);
   });
 
-  it('supports Missing on Disk inline Relocate flow preserving repo identity', async () => {
+  it('supports Missing on Disk native Relocate flow preserving repo identity', async () => {
     const initial = makeRichSnapshot();
     const relocatedSnapshot: WorkspaceSnapshot = {
       ...initial,
@@ -460,7 +447,7 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
 
     activeMock = installTauriMock((cmd) => {
       if (cmd === 'get_workspace_snapshot') return initial;
-      if (cmd === 'relocate_repo') return relocatedSnapshot;
+      if (cmd === 'pick_folder_for_relocate') return relocatedSnapshot;
       return initial;
     });
 
@@ -478,26 +465,21 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     });
 
     fireEvent.click(view.getByTestId('radar-relocate-open-repo-gamma'));
-    const input = view.getByTestId('radar-relocate-input-repo-gamma');
-    fireEvent.input(input, {
-      target: { value: '/Users/lim/archive/gamma-moved' },
-    });
     fireEvent.click(view.getByTestId('radar-relocate-submit-repo-gamma'));
 
     await waitFor(() => {
       expect(view.queryByTestId('radar-repo-missing-repo-gamma')).toBeNull();
     });
 
-    const relocateCall = activeMock.calls.find((c) => c.cmd === 'relocate_repo');
+    const relocateCall = activeMock.calls.find((c) => c.cmd === 'pick_folder_for_relocate');
     expect(relocateCall).toBeDefined();
     expect(relocateCall?.args).toEqual({
       repoId: 'repo-gamma',
-      newPath: '/Users/lim/archive/gamma-moved',
     });
-    expect(view.getByTestId('radar-notes-badge-wt-gamma-main').textContent).toContain('1');
+    expect(view.getByTestId('radar-notes-badge-wt-gamma-main').title).toContain('1');
   });
 
-  it('lists detected editors and persists Default External Editor preference in WorkspaceSettingsModal (FR-021)', async () => {
+  it('lists detected editors and persists Default External Editor preference in Preferences', async () => {
     const detectedEditors: ExternalEditor[] = [
       {
         id: 'intellij-idea',
@@ -538,12 +520,11 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     activeMock = installTauriMock((cmd) => {
       if (cmd === 'detect_external_editors') return detectedEditors;
       if (cmd === 'set_default_editor') return null;
-      if (cmd === 'add_workspace_root') return snapshot;
       return null;
     });
 
     const onClose = mock(() => {});
-    const view = render(<WorkspaceSettingsModal open={true} onClose={onClose} />);
+    const view = render(<PreferencesModal initialTab="editor" onClose={onClose} />);
 
     await waitFor(() => {
       expect(view.getByTestId('editor-card-vscode')).toBeTruthy();
@@ -551,8 +532,10 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
 
     const select = view.getByTestId('default-editor-select') as HTMLSelectElement;
     expect(select.value).toBe('intellij-idea');
-    expect(view.getByText('OpenIDEA')).toBeTruthy();
-    expect(view.getByText('Visual Studio Code')).toBeTruthy();
+    expect(view.getByTestId('editor-card-openidea').textContent).toContain('OpenIDEA');
+    expect(view.getByTestId('editor-card-vscode').textContent).toContain('Visual Studio Code');
+    expect(view.getByTestId('editor-card-vscode').title).toBe('/Applications/Visual Studio Code.app');
+    expect(view.container.textContent).not.toContain('/Applications/');
     expect(view.getByText('iTerm 2')).toBeTruthy();
 
     fireEvent.change(select, { target: { value: 'vscode' } });
@@ -569,6 +552,10 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
   });
 
   it('aggregates and groups dirty files across >= 2 repos & >= 2 worktrees under canonical scope_key = uncommitted', async () => {
+    const initial = makeRichSnapshot();
+    initial.repos[1].worktrees[0].path = '/Users/lim/code/beta';
+    initial.repos[1].worktrees[0].dirtyFileCount = 1;
+    useRadarStore.getState().applySnapshot(initial);
     const bundle: DiffBundle = {
       scopeKey: 'uncommitted',
       totalInsertions: 25,
@@ -634,13 +621,14 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     expect(
       view.getByTestId('all-dirty-aggregator').getAttribute('data-scope-key')
     ).toBe('uncommitted');
-    expect(view.getByTestId('all-dirty-scope-badge').textContent).toContain(
-      'scope: uncommitted'
-    );
+    expect(view.queryByTestId('all-dirty-scope-badge')).toBeNull();
+    expect(view.container.textContent).not.toMatch(/uncommitted|Stage|Discard|Commit/);
+    expect(view.getByTestId('viewed-badge-src/app.ts').getAttribute('data-viewed-status')).toBe('viewed');
+    expect(view.getByTestId('viewed-badge-src/radar.ts').getAttribute('data-viewed-status')).toBe('stale');
 
     // Viewed progress bar shows 1/3 viewed
     expect(view.getByTestId('all-dirty-viewed-progress').textContent).toContain(
-      '1/3 viewed'
+      '已审阅 1/3'
     );
 
     // Grouped across 2 repos and 3 worktrees (>= 2 repos & >= 2 worktrees)
@@ -648,10 +636,17 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     expect(view.getByTestId('all-dirty-group-wt-alpha-feat')).toBeTruthy();
     expect(view.getByTestId('all-dirty-group-wt-beta-main')).toBeTruthy();
 
-    // Default wordWrap = true (GATE-001 WebKit memory optimization)
+    fireEvent.click(view.getByTestId('inbox-view-options'));
     expect(
       view.getByTestId('all-dirty-wrap-toggle').getAttribute('aria-pressed')
     ).toBe('true');
+
+    fireEvent.click(view.getByTestId('all-dirty-layout-unified'));
+    fireEvent.click(view.getByTestId('all-dirty-wrap-toggle'));
+    expect(readUiPrefs().layout).toBe('unified');
+    expect(readUiPrefs().wordWrap).toBe(false);
+    expect(view.getAllByTestId('diff-renderer-fallback')[0].getAttribute('data-layout')).toBe('unified');
+    fireEvent.click(view.getByTestId('inbox-view-options'));
 
     // Repo filter pill isolates beta only
     fireEvent.click(view.getByTestId('all-dirty-repo-pill-repo-beta'));
@@ -689,5 +684,203 @@ describe('RadarSidebar, WorkspaceSettingsModal & AllDirtyAggregator (TASK-005)',
     });
     expect(view.getByTestId('all-dirty-fallback-wt-wt-alpha-main')).toBeTruthy();
     expect(view.getByTestId('all-dirty-fallback-wt-wt-alpha-feat')).toBeTruthy();
+  });
+});
+
+const preview: IntakePreview = {
+  kind: 'needs_confirmation',
+  intakeToken: 'single-use',
+  expiresAt: '2027-01-01T00:00:00Z',
+  autoCommittedRepoIds: ['repo-alpha'],
+  parentCandidates: [
+    { path: '/dev/work', name: 'work', repos: ['/dev/work/a', '/dev/work/b'], worktreeCount: 3, truncated: true },
+    { path: '/dev/apps', name: 'apps', repos: ['/dev/apps/c'], worktreeCount: 1, truncated: false },
+  ],
+  skippedItems: [{ path: '/dev/log.md', reason: '不是文件夹' }],
+};
+
+describe('Native intake and preferences', () => {
+  it('shows only honest onboarding and navigates immediately to a single added main Worktree', async () => {
+    const snapshot = makeRichSnapshot();
+    activeMock = installTauriMock((cmd) => cmd === 'pick_folders_for_intake' ? {
+      kind: 'committed', snapshot, addedRepoIds: ['repo-alpha'], addedRootIds: [], skippedItems: preview.skippedItems,
+    } : null);
+    const select = mock((_tree: WorktreeSummary) => {});
+    const all = mock(() => {});
+    const view = render(<>
+      <AllDirtyAggregator refreshNonce={0} onSelectWorktree={select} />
+      <RadarOverlays onSelectWorktree={select} onSelectAllDirty={all} />
+    </>);
+    expect(view.queryByTestId('inbox-topbar')).toBeNull();
+    expect(view.queryByTestId('all-dirty-clean-empty')).toBeNull();
+    expect(view.container.textContent).not.toMatch(/干净|clean|暂无未提交改动|编辑器/);
+    expect(activeMock.calls).toHaveLength(0);
+    expect(view.getAllByRole('button')).toHaveLength(1);
+    await act(async () => { fireEvent.click(view.getByText('选择文件夹或仓库…')); });
+    await waitFor(() => expect(select).toHaveBeenCalledWith(snapshot.repos[0].worktrees[0]));
+    expect(activeMock.calls[0].cmd).toBe('pick_folders_for_intake');
+    expect(activeMock.calls[0].args).toEqual({});
+    expect(view.queryByTestId('intake-confirm-sheet')).toBeNull();
+    expect(view.getByTestId('intake-skipped-items').textContent).toContain('不是文件夹');
+    expect(all).not.toHaveBeenCalled();
+    await act(async () => useRadarStore.getState().handleDropIntake({
+      kind: 'committed', snapshot, addedRepoIds: ['repo-alpha', 'repo-beta'], addedRootIds: [], skippedItems: [],
+    }));
+    expect(all).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits direct mixed items before confirmation, lets each parent choose monitoring or subset and goes to Inbox', async () => {
+    const snapshot = makeRichSnapshot();
+    activeMock = installTauriMock((cmd) => cmd === 'confirm_workspace_intake' ? {
+      snapshot, addedRepoIds: ['repo-alpha'], addedRootIds: ['root-code'], focusWorktreeId: 'wt-alpha-main',
+    } : null);
+    const all = mock(() => {});
+    const view = render(<RadarOverlays onSelectWorktree={() => {}} onSelectAllDirty={all} />);
+    act(() => useRadarStore.getState().handleDropIntake({ ...preview, autoCommittedSnapshot: snapshot }));
+    expect(useRadarStore.getState().repoIds).toContain('repo-alpha');
+    expect(view.container.textContent).toContain('3 个 Worktree');
+    expect(view.container.textContent).toContain('前 100 个仓库');
+    expect(view.getByTestId('intake-skipped-items').textContent).toContain('不是文件夹');
+    expect((view.getByTestId('intake-root-0') as HTMLInputElement).checked).toBe(true);
+    expect((view.getByTestId('intake-root-1') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(view.getByTestId('intake-root-0'));
+    fireEvent.click(view.getByTestId('intake-repo-0-1'));
+    fireEvent.click(view.getByTestId('intake-confirm'));
+    await waitFor(() => expect(all).toHaveBeenCalledTimes(1));
+    expect(view.queryByTestId('intake-confirm-sheet')).toBeNull();
+    expect(activeMock.calls).toEqual([{ cmd: 'confirm_workspace_intake', args: {
+      intakeToken: 'single-use', choices: [
+        { parentIndex: 0, addAsRoot: false, selectedRepoIndices: [0] },
+        { parentIndex: 1, addAsRoot: true },
+      ],
+    } }]);
+  });
+
+  it('cancels the token on Escape, preserves auto-commits and ignores null picker results', async () => {
+    const snapshot = makeRichSnapshot();
+    activeMock = installTauriMock(() => null);
+    const view = render(<RadarOverlays onSelectWorktree={() => {}} onSelectAllDirty={() => {}} />);
+    act(() => useRadarStore.getState().handleDropIntake({ ...preview, autoCommittedSnapshot: snapshot }));
+    fireEvent.keyDown(view.getByTestId('intake-confirm-sheet'), { key: 'Escape' });
+    expect(activeMock.calls[0]).toEqual({ cmd: 'cancel_workspace_intake', args: { intakeToken: 'single-use' } });
+    expect(view.queryByTestId('intake-confirm-sheet')).toBeNull();
+    await act(() => useRadarStore.getState().pickFoldersForIntake());
+    expect(useRadarStore.getState().repoIds).toContain('repo-alpha');
+    expect(useRadarStore.getState().intakeNavigation).toBeNull();
+  });
+
+  it('shows skipped reasons inline after an empty drop and localizes invalid token errors', async () => {
+    const view = render(<AllDirtyAggregator refreshNonce={0} onSelectWorktree={() => {}} />);
+    const radar = useRadarStore.getState();
+    act(() => radar.handleDropIntake({ kind: 'empty', skippedItems: preview.skippedItems }));
+    expect(view.getByTestId('intake-skipped-items').textContent).toContain('不是文件夹');
+    expect(useRadarStore.getState().repoIds).toHaveLength(0);
+    activeMock = installTauriMock(() => Promise.reject({ code: 'INVALID_PATH', message: 'expired' }));
+    act(() => radar.handleDropIntake(preview));
+    await act(() => radar.confirmWorkspaceIntake([{ parentIndex: 0, addAsRoot: true }]));
+    expect(useRadarStore.getState().intakePreview).toBeNull();
+    expect(view.getByTestId('radar-error-banner').textContent).toContain('路径无效');
+  });
+
+  it('orders conflicts, missing entries without Worktrees, dirty or annotated trees, and ahead-only items before idle', () => {
+    const names = ['zz-conflicted', 'q-ahead', 'aaa-behind', 'b-outdated', 'c-dirty', 'a-notes', 'z-missing'];
+    const snapshot = makeRichSnapshot();
+    snapshot.repos = names.map((name, index) => ({
+      ...snapshot.repos[0], id: name, name, missingOnDisk: index === 6,
+      worktrees: index === 6 ? [] : [makeWorktree({
+        id: name, repoId: name, repoName: name, dirtyFileCount: Number(index === 4),
+        outdatedNoteCount: Number(index === 3), openNoteCount: Number(index === 5),
+        ahead: Number(index === 1 || index === 4), behind: Number(index === 2),
+        conflictState: { ...makeWorktree().conflictState, conflictedFiles: index === 0 ? ['file.ts'] : [] },
+      })],
+    }));
+    useRadarStore.getState().applySnapshot(snapshot);
+    const rows = buildRadarRows(useRadarStore.getState(), 'pending', '');
+    expect(rows.map((row) => row.tier)).toEqual([0, 1, 2, 2, 2, 3]);
+    expect(rows.map((row) => row.repo.name)).toEqual([
+      'zz-conflicted', 'z-missing', 'a-notes', 'b-outdated', 'c-dirty', 'q-ahead',
+    ]);
+    expect(buildRadarRows(useRadarStore.getState(), 'all', '')).toHaveLength(7);
+    patchUiPrefs({ layout: 'unified' });
+    useRadarStore.getState().setFilter('all');
+    useRadarStore.getState().reset();
+    expect(useRadarStore.getState().filter).toBe('all');
+    expect(readUiPrefs().layout).toBe('unified');
+  });
+
+  it('manages roots and repos, routes native add, opens the diagnostics tab and copies stderr', async () => {
+    useRadarStore.getState().applySnapshot(makeRichSnapshot());
+    activeMock = installTauriMock((cmd) => {
+      if (cmd === 'get_diagnostics_snapshot') return {
+        envHints: { shell: '/bin/zsh', pathPresent: true, sshAuthSockPresent: false, probeDurationMs: 12 },
+        watchedRepoCount: 3, memory: { totalMb: 130, processes: [], attributionMethod: 'responsible_pid' },
+        recentCommands: [{ id: 'cmd', timestamp: '2026-01-01', args: ['status'], repoPath: '/dev/work', exitCode: 1, stderrPreview: 'test failure' }],
+      };
+      if (cmd.startsWith('remove_')) return makeRichSnapshot();
+      return null;
+    });
+    const view = render(<PreferencesModal initialTab="repos" onClose={() => {}} />);
+    expect(view.getAllByRole('tab')).toHaveLength(3);
+    expect(view.queryByTestId('default-editor-select')).toBeNull();
+    expect(view.queryByRole('textbox')).toBeNull();
+    await act(async () => { fireEvent.click(view.getByTestId('settings-add')); });
+    await act(async () => { fireEvent.click(view.getByLabelText('移除仓库 alpha')); });
+    await act(async () => { fireEvent.click(view.getByLabelText('移除监控目录 Code Workspace')); });
+    expect(activeMock.calls.map((c) => c.cmd)).toEqual(['pick_folders_for_intake', 'remove_repo', 'remove_workspace_root']);
+    view.rerender(<PreferencesModal initialTab="diagnostics" onClose={() => {}} />);
+    await waitFor(() => expect(view.getByTestId('diagnostics-memory-pill').textContent).toContain('130.0 MB'));
+    expect(view.getByTestId('diagnostics-watched-count').textContent).toBe('正在监控 3 个仓库');
+    expect(view.getByTestId('env-hint-ssh').textContent).toContain('未设置');
+    const log = view.getByTestId('diagnostics-cmd-row-cmd');
+    fireEvent.click(log.querySelector('summary')!);
+    fireEvent.click(view.getByTestId('diagnostics-copy-cmd'));
+    await waitFor(() => expect(view.getByText('已复制')).toBeTruthy());
+    expect(activeMock.calls.at(-1)).toEqual({ cmd: 'copy_to_clipboard', args: { text: 'test failure' } });
+    expect(view.container.innerHTML).not.toMatch(/(?:FR|BR|DR|IR|SEC|NFR|OBS|AC|DEC)-\d{3}|scope:\s*uncommitted/);
+  });
+
+  it('shares file-specific Viewed and inline notes with the Worktree and opens the external file target', async () => {
+    const snapshot = makeRichSnapshot();
+    useRadarStore.getState().applySnapshot(snapshot);
+    const notes: Record<string, unknown>[] = [];
+    activeMock = installTauriMock((cmd, args) => {
+      if (cmd === 'get_all_dirty_diff') return {
+        files: [makeDiffFile()], totalFiles: 1, scopeKey: 'uncommitted',
+      };
+      if (cmd === 'list_annotations') return [...notes];
+      if (cmd === 'create_annotation') {
+        const created = { ...(args?.input as object), status: 'open', id: 'new-note', createdAt: '2026-12-29' };
+        notes.push(created);
+        return created;
+      }
+      if (cmd === 'detect_external_editors') return [
+        { kind: 'editor', available: true, id: 'vscode' },
+        { kind: 'editor', available: true, id: 'intellij-idea' },
+      ];
+      return null;
+    });
+    const toggle = mock(() => {});
+    const selected = mock((_tree: WorktreeSummary) => {});
+    const view = render(<AllDirtyAggregator refreshNonce={0} onSelectWorktree={selected} onToggleNotes={toggle} />);
+    await waitFor(() => expect(view.getByTestId('viewed-badge-src/index.ts')).toBeTruthy());
+    fireEvent.click(view.getByTestId('inbox-notes'));
+    expect(toggle).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(view.getByTestId('viewed-badge-src/index.ts')); });
+    expect(activeMock.calls.find((c) => c.cmd === 'set_file_viewed')?.args).toMatchObject({
+      worktreePath: '/Users/lim/code/alpha', filePath: 'src/index.ts', scopeKey: 'uncommitted', diffSha256: 'sha-1', viewed: true,
+    });
+    fireEvent.click(view.getByTestId('review-add-note-btn-src/index.ts'));
+    fireEvent.change(view.getByTestId('composer-body-textarea'), { target: { value: '这里需要复核' } });
+    fireEvent.click(view.getByTestId('composer-submit-btn'));
+    await waitFor(() => expect(view.getByTestId('annotation-card-new-note')).toBeTruthy());
+    expect(notes[0]).toMatchObject({
+      worktreePath: '/Users/lim/code/alpha', filePath: 'src/index.ts', scopeKey: 'uncommitted', bodyMarkdown: '这里需要复核',
+    });
+    fireEvent.click(view.getByTestId('annotation-thread-close-btn'));
+    fireEvent.click(view.getByTestId('inbox-external-wt-alpha-main-src/index.ts'));
+    await waitFor(() => expect(activeMock!.calls.find((c) => c.cmd === 'open_in_external_tool')?.args)
+      .toMatchObject({ editorId: 'intellij-idea', targetPath: '/Users/lim/code/alpha/src/index.ts' }));
+    fireEvent.click(view.getByTestId('all-dirty-card-jump-wt-alpha-main-src/index.ts'));
+    expect(selected).toHaveBeenCalledWith(snapshot.repos[0].worktrees[0]);
   });
 });
