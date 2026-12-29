@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "20261229T034349Z-9899e8",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T03:43:49Z",
+  "seq": 1798515829475311000,
+  "branch": "fix/ux-task-004-inline-threads",
+  "data": {
+    "branch": "fix/ux-task-004-inline-threads",
+    "base": "main@f6de2dfb",
+    "tasks": [
+      "TASK-001",
+      "TASK-004",
+      "TASK-005"
+    ],
+    "purpose": "Reduce concurrent Git reads and WebKit viewport overscan in normal and benchmark launches"
+  }
+}

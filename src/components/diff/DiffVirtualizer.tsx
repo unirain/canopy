@@ -14,13 +14,15 @@ export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof 
     const slider = rail.current;
     if (!(viewport instanceof HTMLElement) || !slider) return;
 
+    const position = () => {
+      slider.value = String(viewport.scrollTop);
+    };
     const sync = () => {
-      const { clientHeight, scrollHeight, scrollTop } = viewport;
+      const { clientHeight, scrollHeight } = viewport;
       const max = Math.max(0, scrollHeight - clientHeight);
       slider.hidden = !max;
       slider.max = String(max);
-      slider.value = String(scrollTop);
-      slider.setAttribute('aria-valuetext', max ? Math.round(scrollTop * 100 / max) + '%' : '0%');
+      position();
       const size = Math.max(24, clientHeight * clientHeight / (scrollHeight || 1));
       slider.style.setProperty('--thumb-size', Math.round(size) + 'px');
     };
@@ -28,20 +30,20 @@ export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof 
     const resize = new ResizeObserver(sync);
     resize.observe(viewport);
     if (viewport.firstElementChild) resize.observe(viewport.firstElementChild);
-    viewport.addEventListener('scroll', sync, { passive: true });
+    viewport.addEventListener('scroll', position, { passive: true });
     slider.addEventListener('input', move);
     sync();
     return () => {
       resize.disconnect();
       slider.removeEventListener('input', move);
-      viewport.removeEventListener('scroll', sync);
+      viewport.removeEventListener('scroll', position);
     };
   }, []);
 
   const { height, width, flex, ...viewportStyle } = style;
   return (
     <div ref={host} className="diff-viewport" style={{ flex, height, width }}>
-      <Virtualizer {...props} style={{ ...viewportStyle, height: '100%', scrollbarWidth: 'none' }} />
+      <Virtualizer {...props} style={{ ...viewportStyle, minWidth: 0, flex: 1, height: '100%', scrollbarWidth: 'none' }} />
       <input ref={rail} className="diff-scroll-rail" type="range" aria-label="滚动 Diff"
         aria-orientation="vertical" hidden min={0} defaultValue={0} />
     </div>

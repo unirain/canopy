@@ -58,13 +58,15 @@ function resolveActiveTheme(): 'pierre-dark' | 'pierre-light' {
 }
 
 export const COMPACT_VIRTUALIZER_CONFIG = {
-  overscrollSize: 120,
-  intersectionObserverMargin: 400,
+  overscrollSize: 72,
+  intersectionObserverMargin: 280,
 } as const;
 
 const COMPACT_VIRTUAL_METRICS = {
-  hunkLineCount: 25,
-  lineHeight: 20,
+  // The renderer rounds up in chunks and adds a spare chunk on both sides.
+  // Use small chunks so scrolling a split diff does not repaint two extra screens.
+  hunkLineCount: 8,
+  lineHeight: 19,
   diffHeaderHeight: 44,
   spacing: 8,
 } as const;

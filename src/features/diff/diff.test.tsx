@@ -34,7 +34,7 @@ Object.assign(globalThis, {
   customElements: activeWin.customElements,
 });
 
-const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
 
 /**
  * Simulates typing into a controlled React text input reliably whether `react-dom` initialized
@@ -618,7 +618,9 @@ describe('DiffWorkbench scopes, toggles, keyboard navigation, and slots', () => 
       expect(view.getByTestId('fallback-card-large')).toBeTruthy();
     });
 
-    fireEvent.click(view.getByTestId('fallback-load-anyway'));
+    await act(async () => {
+      fireEvent.click(view.getByTestId('fallback-load-anyway'));
+    });
 
     await waitFor(() => {
       expect(view.queryByTestId('fallback-card-large')).toBeNull();

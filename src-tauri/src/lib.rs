@@ -54,7 +54,7 @@ impl AppState {
     }
 
     /// Returns the single process-wide `GitExecutor` shared across all Tauri commands so
-    /// the bounded read semaphore (8) and per-`CanonicalCommonGitDir` write mutex serialize
+    /// the bounded read semaphore (6) and per-`CanonicalCommonGitDir` write mutex serialize
     /// operations consistently across `workspace`, `diff`, `review`, `commit`, `git_ops`,
     /// `graph`, `blame_history`, and `edit` (`IR-001`, `NFR-005`).
     pub fn git_executor(&self) -> GitExecutor {
@@ -67,7 +67,10 @@ impl AppState {
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
+                // Leave capacity for WebKit and FSEvents when Git also fans out
+                // index reads on several linked Worktrees at once.
                 GitExecutor::new()
+                    .with_max_read_concurrency(6)
                     .with_diagnostics(Arc::clone(&self.diagnostics))
                     .with_env(env_map)
             })

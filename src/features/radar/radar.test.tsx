@@ -468,7 +468,9 @@ describe('RadarSidebar, PreferencesModal & AllDirtyAggregator', () => {
     });
 
     fireEvent.click(view.getByTestId('radar-relocate-open-repo-gamma'));
-    fireEvent.click(view.getByTestId('radar-relocate-submit-repo-gamma'));
+    await act(async () => {
+      fireEvent.click(view.getByTestId('radar-relocate-submit-repo-gamma'));
+    });
 
     await waitFor(() => {
       expect(view.queryByTestId('radar-repo-missing-repo-gamma')).toBeNull();

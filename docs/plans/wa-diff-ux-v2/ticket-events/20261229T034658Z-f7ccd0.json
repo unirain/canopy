@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T034658Z-f7ccd0",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T03:46:58Z",
+  "seq": 1798516018264040000,
+  "branch": "fix/ux-task-004-inline-threads",
+  "data": {
+    "text": "Under the user’s explicit delegation of approvals, authorize a timing-only change to two existing Builder tests: await React act for mocked relocation and oversized-load completions, with every assertion and timeout unchanged. Independent repro files stay untouched. Restore the lock immediately."
+  }
+}
