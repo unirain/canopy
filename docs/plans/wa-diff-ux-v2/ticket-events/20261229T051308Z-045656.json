@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T051308Z-045656",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T05:13:08Z",
+  "seq": 1798521188288496000,
+  "branch": "main",
+  "data": {
+    "text": "GATE-003 delegated acceptance under lim's 2026-12-29 request. Reviewed verbatim independent reports test-5643cf56 and check-848ffe01, visuals, manual checks, and benchmark. Approve local release 7191935922500b050f786520bd311527701a8d167489c21a119f712d9244cc0f, require v1 bundle and SQLite snapshot before replacement. Accept documented lint advisory, first-use variability and post-scroll transient peak for the trial. AC-012 remains manual after release; no claim of seven days completed."
+  }
+}
