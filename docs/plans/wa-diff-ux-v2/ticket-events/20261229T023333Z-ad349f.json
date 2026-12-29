@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T023333Z-ad349f",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T02:33:33Z",
+  "seq": 1798511613880210000,
+  "branch": "main",
+  "data": {
+    "text": "GATE-001 passed on 2ce7042. 136 Rust tests, Clippy, OSS, UI preferences and typecheck green. 30 repo discovery p95 0.541 ms. Keep core:default. Release parallel work."
+  }
+}
