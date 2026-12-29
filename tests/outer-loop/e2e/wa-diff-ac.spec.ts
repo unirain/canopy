@@ -23,6 +23,18 @@ interface E2eHarnessOptions {
   failInlineSaveWithConflict?: boolean;
 }
 
+type Availability = 'present' | 'missing' | 'overflow';
+declare global {
+  interface Window {
+    safetyTest: {
+      calls: { cmd: string; args?: Record<string, unknown> }[];
+      upstream?: string;
+      forkTip: string;
+      notify: (state: Availability) => number;
+    };
+  }
+}
+
 /**
  * Installs a stateful Tauri IPC bridge in the live WebKit browser context so the real Vite +
  * React 19 + `@pierre/diffs` Shiki Worker + CodeMirror 6 + Canvas Commit Graph bundle executes
@@ -46,6 +58,9 @@ async function installStatefulTauriBridge(
     let engineStaged = false;
     let commitAttempts = 0;
     let inlineSaveAttempts = 0;
+    let availability: Availability = 'present';
+    const removedRepos = new Set<string>();
+    const removedRoots = new Set<string>();
     const crashStorageKey = '__wa_diff_outer_e2e_crashed_once__';
 
     const makeWorktrees = () => {
@@ -703,6 +718,7 @@ async function installStatefulTauriBridge(
     const buildWorkspaceSnapshot = () => {
       const { wtAlphaMain, wtAlphaDetached, wtMergeConflict, wtStashConflict, wtMoved } =
         makeWorktrees();
+      wtAlphaMain.missingOnDisk = availability === 'missing';
       return {
         roots: [
           {
@@ -711,7 +727,7 @@ async function installStatefulTauriBridge(
             label: 'Code',
             addedAt: '2026-12-25T10:00:00Z',
           },
-        ],
+        ].filter(root => !removedRoots.has(root.id)),
         repos: [
           {
             id: 'repo-alpha',
@@ -719,7 +735,7 @@ async function installStatefulTauriBridge(
             name: 'alpha',
             rootPath: '/Users/lim/code/alpha',
             rootId: 'root-code',
-            worktrees: [wtAlphaMain, wtAlphaDetached],
+            worktrees: availability === 'overflow' ? [wtAlphaDetached] : [wtAlphaMain, wtAlphaDetached],
             missingOnDisk: false,
           },
           {
@@ -740,12 +756,31 @@ async function installStatefulTauriBridge(
             worktrees: [wtMoved],
             missingOnDisk: !missingRelocated,
           },
-        ],
+        ].filter(repo => !removedRoots.has(repo.rootId) && !removedRepos.has(repo.id)),
         defaultEditorId,
         scannedAt: '2026-12-26T09:40:00Z',
       };
     };
 
+    // Drive real subscribers through the same event and IPC boundaries as Tauri.
+    window.safetyTest = {
+      calls: [],
+      upstream: 'origin/feat/review-v1',
+      forkTip: 'cabed002'.repeat(5),
+      notify(state) {
+        availability = state;
+        const { wtAlphaMain } = makeWorktrees();
+        const event = 'worktree-changed';
+        const subscribers = listeners.get(event);
+        const payload = {
+          worktreePath: wtAlphaMain.path,
+          isOverflowRescan: state === 'overflow',
+          worktree: state === 'overflow' ? undefined : { ...wtAlphaMain, missingOnDisk: state === 'missing' },
+        };
+        subscribers?.forEach((cb, id) => cb({ event, id, payload }));
+        return subscribers?.size ?? 0;
+      },
+    };
     const winRecord = window as unknown as Record<string, unknown>;
     winRecord.__TAURI_INTERNALS__ = {
       metadata: {
@@ -784,7 +819,14 @@ async function installStatefulTauriBridge(
           return null;
         }
 
+        window.safetyTest.calls.push({ cmd, args });
         switch (cmd) {
+          case 'remove_repo':
+            removedRepos.add(String(args?.repoId));
+            return buildWorkspaceSnapshot();
+          case 'remove_workspace_root':
+            removedRoots.add(String(args?.rootId));
+            return buildWorkspaceSnapshot();
           case 'get_workspace_snapshot':
           case 'refresh_workspace': {
             const snap = buildWorkspaceSnapshot();
@@ -843,9 +885,9 @@ async function installStatefulTauriBridge(
                     ? `commit:${scope.sha ?? 'a1b2c3d'}`
                     : `refs:${scope.refA ?? 'main'}..${scope.refB ?? 'HEAD'}`;
             const wtPath = String(args?.worktreePath ?? '');
-            const files = wtPath.includes('beta')
-              ? [makeBetaRouterFile()]
-              : makeAlphaFiles(scopeKey);
+            const files = wtPath.endsWith('/alpha-detached')
+              ? [makeDetachedWorkerFile()]
+              : wtPath.includes('beta') ? [makeBetaRouterFile()] : makeAlphaFiles(scopeKey);
             return {
               scopeKey,
               files,
@@ -1003,11 +1045,19 @@ async function installStatefulTauriBridge(
                 name: 'feat/review-v1',
                 isCurrent: true,
                 isRemote: false,
-                upstream: 'origin/feat/review-v1',
+                upstream: window.safetyTest.upstream,
                 ahead: 2,
                 behind: 1,
-                headSha: 'a1b2c3d',
+                headSha: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
                 merged: false,
+              },
+              {
+                name: 'fork/release/next', isRemote: true, isCurrent: false,
+                ahead: 0, behind: 0, headSha: window.safetyTest.forkTip, merged: false,
+              },
+              {
+                name: 'origin/feat/review-v1', isRemote: true, isCurrent: false,
+                ahead: 0, behind: 0, headSha: 'cabed002'.repeat(5), merged: false,
               },
               {
                 name: 'main',
@@ -1191,6 +1241,15 @@ async function installStatefulTauriBridge(
               },
             ];
           case 'open_inline_edit':
+            if (args?.filePath === 'src/worker.ts') {
+              return {
+                worktreePath: '/Users/lim/worktrees/alpha-detached', filePath: 'src/worker.ts',
+                content: 'export function poll() {\n  // detached worktree edit\n  return true;\n}\n',
+                lineEnding: 'lf', dev: 16777234, ino: 551123, mtimeNs: 1798276000000000,
+                baseContent: 'export function poll() {\n  return true;\n}\n',
+                byteSize: 70, contentSha256: 'sha-worker', hasStagedHunks: false,
+              };
+            }
             return {
               worktreePath: '/Users/lim/code/alpha',
               filePath: 'src/engine.ts',
@@ -1261,6 +1320,193 @@ function attachErrorCollectors(page: Page): {
   });
   return { consoleErrors, pageErrors };
 }
+
+function safetyCalls(page: Page, command: string) {
+  return page.evaluate(cmd => window.safetyTest.calls.filter(call => call.cmd === cmd)
+    .map(call => call.args ?? {}), command);
+}
+
+async function enterDraft(page: Page, file: string) {
+  await page.getByTestId('file-edit-btn-' + file).click();
+  const editor = page.getByTestId('inline-codemirror-host').locator('.cm-content');
+  await editor.click();
+  await page.keyboard.insertText('/* 未保存的修改 7351 */');
+  await expect(page.getByTestId('inline-edit-dirty-badge')).toBeVisible();
+  await expect(editor).toContainText('未保存的修改 7351');
+  // The small fixture fits fully in CodeMirror. Include line breaks and the final blank line.
+  const text = (await editor.locator('.cm-line').allTextContents()).join('\n');
+  expect(text).toContain('未保存的修改 7351');
+  return { editor, text };
+}
+
+test.describe('UX v2 safety regressions', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  const failures = new WeakMap<Page, ReturnType<typeof attachErrorCollectors>>();
+  test.beforeEach(async ({ page }) => {
+    const errors = attachErrorCollectors(page);
+    failures.set(page, errors);
+    page.on('response', response => {
+      if (response.status() >= 400) errors.consoleErrors.push(response.status() + ' ' + response.url());
+    });
+    await installStatefulTauriBridge(page);
+    await page.goto('/');
+    await expect(page.getByTestId('all-dirty-aggregator')).toBeVisible();
+  });
+
+  test.afterEach(async ({ page }) => {
+    expect(failures.get(page)).toEqual({ consoleErrors: [], pageErrors: [] });
+  });
+
+  for (const linked of [false, true]) {
+    test('AC-009 protects the active repository and root during ' + (linked ? 'linked' : 'main') + ' edits', async ({ page }) => {
+      const id = (key: string) => page.getByTestId(key);
+      const repo = page.getByRole('button', { name: '移除仓库 alpha', exact: true });
+      const root = page.getByRole('button', { name: '移除监控目录 Code', exact: true });
+      const unrelated = page.getByRole('button', { name: '移除仓库 beta', exact: true });
+      const linkedRemove = id('worktree-remove-wt-alpha-detached');
+      const openWorktrees = async () => {
+        await id('git-op-branches-btn').click();
+        await id('bw-tab-worktrees').click();
+        await expect(linkedRemove).toBeVisible();
+      };
+      await id(linked ? 'radar-worktree-wt-alpha-detached' : 'radar-worktree-wt-alpha-main').click();
+      if (linked) {
+        await openWorktrees();
+        await expect(linkedRemove).toBeEnabled();
+        await page.keyboard.press('Escape');
+      }
+      const { editor, text } = await enterDraft(page, linked ? 'src/worker.ts' : 'src/engine.ts');
+      if (linked) {
+        await openWorktrees();
+        await expect(linkedRemove).toBeDisabled();
+        await expect(linkedRemove).toHaveAttribute('title', /草稿/);
+        await page.keyboard.press('Escape');
+      }
+      await id('radar-settings-btn').click();
+      await expect(repo).toBeDisabled();
+      await expect(root).toBeDisabled();
+      await expect(page.getByText(/alpha 有未保存的编辑/)).toBeVisible();
+      await expect(unrelated).toBeEnabled();
+      if (linked) {
+        await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
+        await page.screenshot({ path: screenshotPath('linked-removal-1280x800') });
+      }
+      await unrelated.click();
+      await expect(unrelated).toHaveCount(0);
+      expect(await safetyCalls(page, 'remove_repo')).toEqual([{ repoId: 'repo-beta' }]);
+      expect(await safetyCalls(page, 'remove_workspace_root')).toHaveLength(0);
+      await expect(repo).toBeDisabled();
+      await expect(root).toBeDisabled();
+      await id('settings-close').click();
+      await id('radar-all-dirty-btn').click();
+      await expect(id('unsaved-draft-guard')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(id('unsaved-draft-guard')).toHaveCount(0);
+      await expect(id('inline-edit-dirty-badge')).toBeVisible();
+      expect((await editor.locator('.cm-line').allTextContents()).join('\n')).toBe(text);
+      await id('inline-edit-cancel-btn').click();
+      await id('unsaved-guard-discard').click();
+      await expect(editor).toHaveCount(0);
+      await id('radar-settings-btn').click();
+      await expect(repo).toBeEnabled();
+      await expect(root).toBeEnabled();
+      expect(await safetyCalls(page, 'save_inline_edit')).toHaveLength(0);
+    });
+  }
+
+  for (const reason of ['missing', 'overflow'] as const) {
+    test('AC-009 keeps a copyable draft after watcher event (' + reason + ')', async ({ page }) => {
+      const id = (key: string) => page.getByTestId(key);
+      await id('radar-worktree-wt-alpha-main').click();
+      const { editor, text } = await enterDraft(page, 'src/engine.ts');
+      expect(await page.evaluate(state => window.safetyTest.notify(state), reason)).toBe(1);
+      const warning = id('draft-worktree-missing');
+      await expect(warning).toBeVisible();
+      expect(await safetyCalls(page, 'refresh_workspace')).toHaveLength(reason === 'overflow' ? 1 : 0);
+      await expect(id('inline-edit-save-btn')).toBeDisabled();
+      await expect(id('inline-edit-dirty-badge')).toBeVisible();
+      await expect(editor).toContainText('未保存的修改 7351');
+      await id('copy-unavailable-draft').click();
+      await expect(id('copy-unavailable-draft')).toHaveText('已复制草稿');
+      expect(await safetyCalls(page, 'copy_to_clipboard')).toEqual([{ text }]);
+      await page.screenshot({ path: screenshotPath('draft-' + reason + '-1280x800') });
+      const leave = warning.getByRole('button', { name: '返回收件箱' });
+      await leave.click();
+      await id('unsaved-draft-keep').click();
+      await expect(warning).toBeVisible();
+      expect((await editor.locator('.cm-line').allTextContents()).join('\n')).toBe(text);
+      if (reason === 'missing') {
+        expect(await page.evaluate(() => window.safetyTest.notify('present'))).toBe(1);
+        await expect(warning).toHaveCount(0);
+        await expect(id('inline-edit-save-btn')).toBeEnabled();
+        await expect(id('inline-edit-dirty-badge')).toBeVisible();
+        expect((await editor.locator('.cm-line').allTextContents()).join('\n')).toBe(text);
+      } else {
+        await leave.click();
+        await id('unsaved-draft-discard').click();
+        await expect(id('all-dirty-aggregator')).toBeVisible();
+        await expect(editor).toHaveCount(0);
+      }
+      expect(await safetyCalls(page, 'save_inline_edit')).toHaveLength(0);
+    });
+  }
+
+  async function requestLease(page: Page) {
+    await page.getByTestId('sync-dropdown').click();
+    await page.getByTestId('git-op-force-push-lease').click();
+  }
+
+  for (const change of ['upstream', 'tip'] as const) {
+    test('BR-003 refuses a changed ' + change + ' until fresh strong consent', async ({ page }) => {
+      const id = (key: string) => page.getByTestId(key);
+      const impact = id('strong-confirm-impact');
+      await id('radar-worktree-wt-alpha-main').click();
+      await page.evaluate(() => { window.safetyTest.upstream = 'fork/release/next'; });
+      await requestLease(page);
+      await expect(impact).toContainText('feat/review-v1');
+      await expect(impact).toContainText('fork/release/next');
+      await expect(impact).not.toContainText('origin/');
+      await expect(impact).toContainText('本地领先 2 个提交，远端可能被覆盖 1 个提交');
+      await expect(impact).toContainText('--force-with-lease');
+      await expect(impact).not.toContainText(/--force(?!-with-lease)/);
+      await expect(id('confirm-modal-submit')).toBeDisabled();
+      if (change === 'upstream') await page.screenshot({ path: screenshotPath('lease-fork-1280x800') });
+      await id('strong-confirm-checkbox').check();
+      // Change only one value. Both destinations initially point at the same commit.
+      await page.evaluate(field => {
+        if (field === 'upstream') window.safetyTest.upstream = 'origin/feat/review-v1';
+        else window.safetyTest.forkTip = 'aacceeff'.repeat(5);
+      }, change);
+      await id('confirm-modal-submit').click();
+      await expect(id('git-ops-notice')).toContainText('重新确认');
+      await expect(id('confirm-modal')).toHaveCount(0);
+      expect(await safetyCalls(page, 'git_push')).toHaveLength(0);
+
+      await requestLease(page);
+      const destination = change === 'upstream' ? 'origin/feat/review-v1' : 'fork/release/next';
+      await expect(impact).toContainText(destination);
+      await expect(id('strong-confirm-checkbox')).not.toBeChecked();
+      await expect(id('confirm-modal-submit')).toBeDisabled();
+      await id('strong-confirm-checkbox').check();
+      await id('confirm-modal-submit').click();
+      await expect(id('git-ops-notice')).toContainText(destination);
+      expect(await safetyCalls(page, 'git_push')).toEqual([
+        { worktreePath: '/Users/lim/code/alpha', forceWithLease: true },
+      ]);
+    });
+  }
+
+  for (const upstream of [undefined, 'fork/unknown']) {
+    test('BR-003 fails closed with ' + (upstream ? 'no tracking ref' : 'no upstream'), async ({ page }) => {
+      await page.getByTestId('radar-worktree-wt-alpha-main').click();
+      await page.evaluate(value => { window.safetyTest.upstream = value; }, upstream);
+      await requestLease(page);
+      await expect(page.getByTestId('git-ops-notice')).toContainText('无法确认远端分支');
+      await expect(page.getByTestId('confirm-modal')).toHaveCount(0);
+      expect(await safetyCalls(page, 'git_push')).toHaveLength(0);
+    });
+  }
+});
 
 test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
   test('AC-001, AC-002, AC-017, AC-018: RadarSidebar filters/Relocate/Non-local, Editor Settings & All Dirty Overview (1440x900 dark)', async ({
@@ -1501,6 +1747,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     // Strong confirmation modal for `--force-with-lease` (BR-002)
     await page.getByTestId('git-op-force-push-lease').click();
     await expect(page.getByTestId('confirm-modal')).toBeVisible();
+    await expect(page.getByTestId('strong-confirm-impact')).toContainText('origin/feat/review-v1');
     await expect(page.getByTestId('strong-confirm-impact')).toContainText('--force-with-lease');
     await expect(page.getByTestId('confirm-modal-submit')).toBeDisabled();
     await page.getByTestId('strong-confirm-checkbox').check();

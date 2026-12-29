@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T043920Z-be95c7",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T04:39:20Z",
+  "seq": 1798519160559503000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "task": "TASK-007",
+    "status": "Done",
+    "commit": "",
+    "note": "Added eight WebKit safety regressions for dirty and missing Worktrees and confirmed push leases. All 37 WebKit, 142 Rust, 73 frontend and 62 functional tests passed. Signed 98b43c92 smoke and five runs passed. Independent audit pending."
+  }
+}

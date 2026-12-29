@@ -151,8 +151,11 @@ async function host(page: Page, start: 'empty' | 'loading' | 'inbox') {
           return '1122334455667788';
         case 'list_stashes': return [{ index: 0, refName: 'stash@{0}', message: '工作区调整',
           branch: 'main', createdAt: date }];
-        case 'list_branches': return [{ name: 'main', isCurrent: true, isRemote: false, ahead: 0,
-          behind: 0, headSha: sha, merged: true }];
+        case 'list_branches': return [
+          { name: 'main', isCurrent: true, isRemote: false, upstream: 'fork/main',
+            ahead: Number(committed), behind: 0, headSha: committed ? '11223344'.repeat(5) : sha, merged: true },
+          { name: 'fork/main', isCurrent: false, isRemote: true, ahead: 0, behind: 0, headSha: sha, merged: true },
+        ];
         case 'get_commit_graph': return { nodes: [{ sha, shortSha: sha.slice(0, 7), parents: [],
           authorName: 'Wei', authorEmail: 'wei@example.test', timestamp: 1798275000, subject: '调整缓存上限',
           refs: ['main'], worktreeNames: ['alpha'], isHead: true, isWip: false }], hasMore: false, nextSkip: 1 };
@@ -521,6 +524,8 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('git-op-force-push-lease').click();
         await expect(id('confirm-modal')).toHaveAttribute('data-confirm-tier', 'strong');
         await expect(id('strong-confirm-impact')).toContainText('--force-with-lease');
+        await expect(id('strong-confirm-impact')).toContainText('fork/main');
+        await expect(id('strong-confirm-impact')).not.toContainText('origin/');
         await expect(id('confirm-modal-submit')).toBeDisabled();
         await id('strong-confirm-checkbox').check();
         await expect(id('confirm-modal-submit')).toBeEnabled();

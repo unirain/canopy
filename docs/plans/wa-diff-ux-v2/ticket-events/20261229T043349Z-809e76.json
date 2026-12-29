@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T043349Z-809e76",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T04:33:49Z",
+  "seq": 1798518829244379000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "branch": "feat/ux-task-007-outer-loop-verify",
+    "base": "main@2debd8f8",
+    "tasks": [
+      "TASK-007"
+    ],
+    "purpose": "Supervised independent retest for guarded drafts and explicit push leases on release 98b43c92"
+  }
+}
