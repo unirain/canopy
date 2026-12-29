@@ -972,10 +972,11 @@ function DiffWorkbenchInner({
                           if (!isActive) guardedAction(() => setActiveFileKey(fileKey));
                         }}
                         style={{
-                          borderRadius: 8,
+                          // Avoid a large rounded clipping layer around long virtualized files.
+                          borderRadius: file.lineCount > 300 ? 0 : 8,
                           border: '1px solid var(--border-subtle)',
                           background: 'var(--bg-surface)',
-                          overflow: 'hidden',
+                          overflow: 'clip',
                           boxShadow: '0 1px 2px rgba(0,0,0,.025)',
                           scrollMarginTop: 10,
                         }}

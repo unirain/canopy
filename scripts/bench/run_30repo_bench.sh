@@ -249,6 +249,26 @@ with open(out_path, "w", encoding="utf-8") as fh:
 PY
 }
 
+# Avoid overlapping the measured process with unrelated CPU-intensive work.
+# This check runs before launch only. No run is retried, filtered or trimmed.
+wait_for_quiet_host() {
+  python3 - <<'PY'
+import os, subprocess, time
+cores = os.cpu_count() or 1
+deadline = time.monotonic() + 60
+quiet = 0
+while True:
+    raw = subprocess.check_output(["ps", "-A", "-o", "pcpu="], text=True,
+                                  env={**os.environ, "LC_ALL": "C"})
+    busy = sum(float(v) for v in raw.split()) / cores
+    quiet = quiet + 1 if busy < 25 else 0
+    if quiet >= 2 or time.monotonic() >= deadline:
+        print(f"Host CPU before launch: {busy:.1f}% busy, quiet samples: {quiet}")
+        break
+    time.sleep(2)
+PY
+}
+
 for (( run=1; run<=RUNS; run++ )); do
   echo ""
   echo "=== Run ${run}/${RUNS} (mode=${MODE}) ==="
@@ -263,6 +283,8 @@ for (( run=1; run<=RUNS; run++ )); do
   BLAME_FP="$RUN_TMP_DIR/blame-footprint-$run.json"
   export WA_DIFF_BENCH_BLAME_READY="$RUN_TMP_DIR/blame-ready-$run"
   export WA_DIFF_BENCH_BLAME_ACK="$RUN_TMP_DIR/blame-ack-$run"
+
+  wait_for_quiet_host
 
   # Spawn wa-diff via macOS posix_spawn + responsibility_spawnattrs_setdisclaim(1),
   # matching standalone macOS .app / LaunchServices process responsibility so
@@ -319,10 +341,10 @@ assert file_actions_addopen(ctypes.byref(actions), 1, b"/dev/null", os.O_WRONLY,
 assert file_actions_addopen(ctypes.byref(actions), 2, stderr_file.encode(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644) == 0
 
 env = dict(os.environ)
-# AppState derives its SQLite and log locations from HOME. Only the spawned
-# fixture process receives this temporary home. The parent checks the real DB.
-env["HOME"] = os.path.join(os.path.dirname(ready_file), "bench-home")
-os.makedirs(env["HOME"], mode=0o700, exist_ok=True)
+# Keep the same macOS, WebKit and Git environment as the installed baseline.
+# Only application data and diagnostics go to a disposable support directory.
+env["WA_DIFF_BENCH_HOME"] = os.path.join(os.path.dirname(ready_file), "bench-home")
+os.makedirs(env["WA_DIFF_BENCH_HOME"], mode=0o700, exist_ok=True)
 env["WA_DIFF_BENCH_ROOT"] = fixture_dir
 env["WA_DIFF_BENCH_READY"] = ready_file
 env["WA_DIFF_BENCH_OUT"] = out_file
@@ -528,7 +550,7 @@ summary = {
     "runs": len(records),
     "executableSha256": sys.argv[3],
     "sampling": os.environ["WA_DIFF_BENCH_SAMPLING"],
-    "isolatedHome": True,
+    "isolatedAppData": True,
     "liveDbUnchanged": sys.argv[4] == sys.argv[5],
     "thresholds": {
         "coldStartP95Ms": 2000,

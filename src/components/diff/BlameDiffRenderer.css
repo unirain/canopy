@@ -23,6 +23,9 @@
   position: sticky;
   left: 0;
   width: 100cqi;
+  /* WKWebView's overlay scrollbar intercepts pointer events along the lower
+     edge even after it fades. Keep the last row outside its hit area. */
+  padding-bottom: 18px;
 }
 .blame-viewport[data-wrap=false] code { min-width: 0; overflow: clip; }
 .blame-viewport[data-wrap=false] .blame-source {

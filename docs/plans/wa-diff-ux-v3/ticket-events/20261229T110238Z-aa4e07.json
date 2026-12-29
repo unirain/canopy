@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T110238Z-aa4e07",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-29T11:02:38Z",
+  "seq": 1798542158238230000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "Rework 2/2 verification snapshot only. Preserve raw failed timings for both 5-round runs of signed candidate 0ceb37f0. No release authorization. UI regression fixes rechecked across three sizes and two layouts with actual wheel clicks. Protected tests unchanged. Isolate app data while retaining normal host Git/WebKit environment. Request fresh independent verdict."
+  }
+}

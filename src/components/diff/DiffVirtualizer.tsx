@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, type ComponentProps } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type ComponentProps } from 'react';
 import { Virtualizer } from '@pierre/diffs/react';
 import './DiffVirtualizer.css';
 
 // WebKit stalls on the first scroll when it creates an overlay scrollbar for a
 // large virtual surface. Keep native scrolling and use a separate narrow rail.
 // Scroll position is intentionally independent of React and the diff cache.
-export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof Virtualizer>) {
+export function DiffScrollFrame({ style, children }: { style?: CSSProperties; children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLInputElement>(null);
 
@@ -42,12 +42,20 @@ export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof 
     };
   }, []);
 
-  const { height, width, flex, ...viewportStyle } = style;
   return (
-    <div ref={host} className="diff-viewport" style={{ flex, height, width }}>
-      <Virtualizer {...props} style={{ ...viewportStyle, minWidth: 0, flex: 1, height: '100%', scrollbarWidth: 'none' }} />
+    <div ref={host} className="diff-viewport" style={style}>
+      {children}
       <input ref={rail} className="diff-scroll-rail" type="range" aria-label="滚动 Diff"
         aria-orientation="vertical" min={0} defaultValue={0} />
     </div>
+  );
+}
+
+export function DiffVirtualizer({ style = {}, ...props }: ComponentProps<typeof Virtualizer>) {
+  const { height, width, flex, ...viewportStyle } = style;
+  return (
+    <DiffScrollFrame style={{ flex, height, width }}>
+      <Virtualizer {...props} style={{ ...viewportStyle, minWidth: 0, flex: 1, height: '100%', scrollbarWidth: 'none' }} />
+    </DiffScrollFrame>
   );
 }

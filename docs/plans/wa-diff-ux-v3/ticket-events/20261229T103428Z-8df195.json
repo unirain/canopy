@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "20261229T103428Z-8df195",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-29T10:34:28Z",
+  "seq": 1798540468662350000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "22d90854f6e49e4969da22d951049156d414542f",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-test-22d90854.md",
+    "note": "154 Rust、1 IPC、120 前端、94 功能、78 开发 WebKit、49 生产预览通过。Hunk 裁切已修复。额外横向滚动检查及签名包冒烟、五轮性能失败。三份哈希均未变化。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      }
+    ],
+    "round": 2,
+    "blockers": [
+      "AC-004、005、009 / NFR-003，BlameDiffRenderer.css:19–32、BlameDiffRenderer.tsx:251–259。连续 Split 关闭换行，横向滚动后末行作者及代码命中 .blame-track，无法点击作者查看提交。1024、1280、1440 均复现，滚回 0 仍失效。",
+      "AC-008 / NFR-001，ad7b3cc0 冒烟冷启 2140 ms，关闭 Blame 静置 Rust/CLI 325.71/308.39 MB。五轮冷启动 p95 3790 ms，超 2000 ms。",
+      "AC-008 / NFR-002，ad7b3cc0 五轮开启 Blame，首轮静置 footprint CLI 318.46 MB，超过 300 MB，前两轮滚动最长各 298 ms，超过 100 ms。"
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-004",
+      "TASK-006"
+    ]
+  }
+}

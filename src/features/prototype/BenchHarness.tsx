@@ -1229,8 +1229,8 @@ function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string)
                     <div
                       style={{
                         border: '1px solid var(--border-subtle)',
-                        borderRadius: 8,
-                        overflow: 'hidden',
+                        borderRadius: activeFile.lineCount > 300 ? 0 : 8,
+                        overflow: 'clip',
                         background: 'var(--bg-surface)',
                       }}
                     >
@@ -1253,9 +1253,14 @@ function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string)
               )}
             </>
           ) : (
-            <div style={{ padding: 24, color: 'var(--text-muted)' }}>
-              {phase}
-            </div>
+            <DiffWorkerPoolProvider onWorkerError={onWorkerError}>
+              {/* Start the shared pool during the native scan so worker
+                  initialization and Git discovery can overlap. */}
+              <WorkerMonitor pool={workerPoolRef} />
+              <div style={{ padding: 24, color: 'var(--text-muted)' }}>
+                {phase}
+              </div>
+            </DiffWorkerPoolProvider>
           )}
         </section>
       </div>

@@ -4,6 +4,7 @@ import { zhCN } from '../../i18n/zhCN';
 import type { BlameLine, DiffLine } from '../../types/ipc';
 import { tokenizeCodeLine, tokenColor } from '../../utils/codeTokenizer';
 import type { DiffRendererAdapterProps } from './DiffRendererAdapter';
+import { DiffScrollFrame } from './DiffVirtualizer';
 import { blameRows } from './blameRows';
 import { blameKey, useBlameStore } from './blameStore';
 import type { Result } from './blameStore';
@@ -248,9 +249,11 @@ export function BlameDiffRenderer({
   // Wrapped code and controls can grow between ResizeObserver deliveries.
   const items = virtual ? list.getVirtualItems() : [];
   const paddingTop = items.length ? Math.max(0, items[0].start - offset) : 0;
-  return <div ref={viewport} data-testid="blame-diff-renderer" data-layout={layout}
+  const useRail = virtual && wordWrap;
+  const body = <div ref={viewport} data-testid="blame-diff-renderer" data-layout={layout}
     data-scroll={flow ? 'flow' : continuous ? 'bounded' : 'single'} data-wrap={!!wordWrap}
-    data-compact={!!compactBlame} className={['blame-viewport', className].filter(Boolean).join(' ')} style={style}
+    data-compact={!!compactBlame} className={['blame-viewport', className].filter(Boolean).join(' ')}
+    style={useRail ? { flex: 1, scrollbarWidth: 'none' } : style}
     onScroll={wordWrap ? undefined : event => {
       const host = event.currentTarget;
       host.style.setProperty('--blame-x', -host.scrollLeft + 'px');
@@ -280,4 +283,7 @@ export function BlameDiffRenderer({
     </div>
     {popover && <CommitBlamePopover {...popover} onInspectCommit={onInspectCommit} close={close} />}
   </div>;
+  return useRail
+    ? <DiffScrollFrame style={{ height: continuous ? '75vh' : '100%', ...style }}>{body}</DiffScrollFrame>
+    : body;
 }

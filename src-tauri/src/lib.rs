@@ -36,7 +36,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn new_default() -> Self {
-        let home = std::env::var_os("HOME")
+        // Only the native fixture launcher can redirect benchmark app data.
+        // Leave the user's Git and WebKit environment intact for the cold scan.
+        let home = std::env::var_os("WA_DIFF_BENCH_ROOT")
+            .and_then(|_| std::env::var_os("WA_DIFF_BENCH_HOME"))
+            .filter(|path| !path.is_empty() && std::path::Path::new(path).is_absolute())
+            .or_else(|| std::env::var_os("HOME"))
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/tmp"));
         let app_support = home.join("Library/Application Support/wa-diff");
