@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "20261229T040144Z-ed734a",
+  "ticket": "wa-diff-ux-v2",
+  "type": "verification",
+  "at": "2026-12-29T04:01:44Z",
+  "seq": 1798516904811960000,
+  "branch": "feat/ux-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8305cfe4fade07a233ac75e6cd99a216ab7e7e56",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v2-test-8305cfe4.md",
+    "note": "Supervised Stage 1 stopped on confirmed UI crash. Retained three test files, traces and screenshots. Signed package benchmark not reached.",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v2/intent.md",
+        "sha256": "c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/spec.md",
+        "sha256": "e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v2/plan.md",
+        "sha256": "a5949ec94fb7ddcf714733f19015171bde1218712d6ac3535713f07e6ee4d6a3"
+      }
+    ],
+    "round": 4,
+    "blockers": [
+      "AC-004 FR-003: tests/outer-loop/e2e/wa-diff-ux-v2.spec.ts:545–547 disabling context collapse replaces the workbench with ErrorBoundary: FileDiff: loadDiffFiles is required to load full files for a partial diff. Confirmed on 3 runs.",
+      "WebKit pageerror during Inbox and view changes: ResizeObserver loop completed with undelivered notifications. Captured at 1440x900 and 1024x680."
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-004",
+      "TASK-005"
+    ]
+  }
+}
