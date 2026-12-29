@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T091723Z-06cd74",
+  "ticket": "wa-diff-ux-v3",
+  "type": "integrated",
+  "at": "2026-12-29T09:17:23Z",
+  "seq": 1798535843409593000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/ux-v3-task-003-blame-diff-and-workbench",
+    "into": "main",
+    "commit": "6d4547c00f920681e8052097dbc7418d4bddff99"
+  }
+}
