@@ -2,7 +2,7 @@
 
 ID: IMPR-001
 Type: Improvement
-Status: Draft
+Status: Approved
 Version: 0.2
 Owner: lim (local macOS developer & sole decision owner)
 Intent: [docs/plans/wa-diff-ux-v2/intent.md](intent.md) (Approved, sha256: `c5ef0da93ce53cff88d15e02e7a945a294d8c0c9acaba448a20e51eb1a4caf58`)
@@ -12,7 +12,7 @@ Repository: `/Users/lim/workspace/code/unirain/wa-diff` (local Git repository, b
 Base revision: `ecd820df5d7b8c58b3e0b9d5e6755c5fd38b43bd`
 Verification tier: standard
 Verification tier rationale: Multi-TASK cross-layer UX redesign touching Rust native dialog/drop/menu IPC, SEC-001/SEC-002 security boundaries (FU-001/FU-002), and every user-facing React workbench surface requires full dual-loop independent testing, multi-resolution visual verification, and pure read-only audit.
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ## Planning Objective
 
@@ -236,10 +236,10 @@ flowchart LR
 
 ## Human Approval
 
-- Decision: Pending
-- Approver: Pending
-- Approved plan version: Pending
+- Decision: Approved
+- Approver: lim
+- Approved plan version: 0.2
 - Specification version: 0.2 (sha256: `e89645f6e72a65b1d7535aa3ffc8c085e536387499d9a552621f1914ca1f5c6b`)
 - Repository base revision: `ecd820df5d7b8c58b3e0b9d5e6755c5fd38b43bd`
-- Approval evidence: Pending
-- Conditions and accepted risks: None
+- Approval evidence: On 2026-12-29 lim linked this plan and explicitly approved implementation and delegated subsequent approval work to Codex (“批准，并实现。 有你来完成审批工作，最后交付我结果”). Evaluated bundle SHA-256 `5b78e8eef3e1bdba859fac45b36b3b84d4147e4b2b778c66e6fe3333691a4ed3` at `cc94164`, independent review 94/100.
+- Conditions and accepted risks: A-PLAN-02 ratified for the seven tasks, local main integration, two parallel Builder lanes and standard verification. The delegate will evaluate the gates including release against actual evidence. Preserve the v1 app and SQLite backups before installation. Track the seven days of real use separately. Apply the review findings on backend error text and review interface compatibility.
