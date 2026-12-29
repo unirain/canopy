@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T050028Z-207e17",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T05:00:28Z",
+  "seq": 1798520428196429000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "Manual approval to verify live editing baseline separation. Preserve all six new independent cases."
+  }
+}

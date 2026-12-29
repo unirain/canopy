@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261229T050027Z-4eb6af",
+  "ticket": "wa-diff-ux-v2",
+  "type": "integrated",
+  "at": "2026-12-29T05:00:27Z",
+  "seq": 1798520427995733000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/ux-task-006-release-build-and-rollout",
+    "into": "main",
+    "commit": "f5a3a895e3aa71d5cdb9447418c04167216677cc"
+  }
+}
