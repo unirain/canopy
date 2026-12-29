@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261229T043145Z-017771",
+  "ticket": "wa-diff-ux-v2",
+  "type": "task",
+  "at": "2026-12-29T04:31:45Z",
+  "seq": 1798518705024324000,
+  "branch": "fix/ux-task-006-safety",
+  "data": {
+    "task": "TASK-006",
+    "status": "Done",
+    "commit": "",
+    "note": "Safety release 98b43c92, 5-run p95 866/341 ms, idle 207.41 MB, 28ms frame. Native fork/main confirmation and cancel verified, app-support DB SHA unchanged."
+  }
+}

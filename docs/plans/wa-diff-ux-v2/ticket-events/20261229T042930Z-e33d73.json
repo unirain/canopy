@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042930Z-e33d73",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T04:29:30Z",
+  "seq": 1798518570804437000,
+  "branch": "fix/ux-task-006-safety",
+  "data": {
+    "branch": "fix/ux-task-006-safety",
+    "base": "main@53742401",
+    "tasks": [
+      "TASK-006"
+    ],
+    "purpose": "Verify signed safety revision after pure read-only review"
+  }
+}
