@@ -1,6 +1,9 @@
 use tauri::State;
 
-use crate::commands::{validate_new_worktree_target, validate_registered_worktree_path};
+use crate::commands::{
+    push_confirmed, unknown_target, validate_new_worktree_target, validate_registered_worktree_path,
+    PushLease,
+};
 use crate::env::EnvResolver;
 use crate::git::branch_worktree;
 use crate::git::conflicts;
@@ -173,7 +176,22 @@ pub async fn git_push(
 ) -> AppResult<()> {
     let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    remote::git_push(&executor, &wt, force_with_lease)
+    if force_with_lease {
+        let lease = state
+            .push_lease
+            .lock()
+            .map_err(|_| unknown_target())?
+            .take()
+            .ok_or_else(unknown_target)?;
+        let current = branch_worktree::list_branches(&executor, &wt).await?;
+        if PushLease::from_branches(wt, &current).as_ref() != Some(&lease) {
+            return Err(unknown_target());
+        }
+        return push_confirmed(&executor, &lease)
+            .await
+            .map_err(enrich_diagnostic_error);
+    }
+    remote::git_push(&executor, &wt, false)
         .await
         .map_err(enrich_diagnostic_error)
 }
@@ -185,9 +203,12 @@ pub async fn list_branches(
 ) -> AppResult<Vec<BranchInfo>> {
     let wt = validate_registered_worktree_path(&state, &worktree_path)?;
     let executor = shared_git_ops_executor(&state);
-    branch_worktree::list_branches(&executor, &wt)
+    let branches = branch_worktree::list_branches(&executor, &wt)
         .await
-        .map_err(enrich_diagnostic_error)
+        .map_err(enrich_diagnostic_error)?;
+    *state.push_lease.lock().map_err(|_| unknown_target())? =
+        PushLease::from_branches(wt, &branches);
+    Ok(branches)
 }
 
 #[tauri::command]

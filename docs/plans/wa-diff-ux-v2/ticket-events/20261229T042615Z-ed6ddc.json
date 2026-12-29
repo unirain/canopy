@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042615Z-ed6ddc",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T04:26:15Z",
+  "seq": 1798518375423286000,
+  "branch": "fix/ux-task-003-safety",
+  "data": {
+    "text": "Safety repair boundary. Authorize the two existing Tauri command bodies in src-tauri/src/commands/git_ops.rs for exact-lease checks. Rust command macros cannot be duplicated or shadowed safely in commands/mod.rs. Preserve the existing list_branches and git_push names, signatures, approval controls and configuration. Permit only additive safety regression coverage and representative upstream fixture data for the force-push test; no assertion removal or lowered limits."
+  }
+}

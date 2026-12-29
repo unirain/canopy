@@ -45,10 +45,18 @@ function Workspace() {
   const [refreshNonce, setRefreshNonce] = useState(0);
   useRadarWorkspace(refreshNonce);
 
-  const hasWorkspace = useRadarStore(s => s.roots.length > 0 || s.repoIds.length > 0);
+  const registered = useRadarStore(s => s.roots.length > 0 || s.repoIds.length > 0);
   const ready = useRadarStore(s => s.scannedAt !== null || !!s.error) || !isTauriRuntime();
   const selected = useRadarStore(s => selectedId ? s.byWorktreeId[selectedId] : null);
-  const worktree = selected && !selected.missingOnDisk ? selected : null;
+  const draft = useDiffStore(s => s.draftOwner);
+  const unavailable = !!draft && draft.id === selectedId && (
+    !selected || selected.missingOnDisk || selected.path !== draft.path ||
+    selected.repoCommonGitDir !== draft.repoCommonGitDir
+  );
+  // A live rescan can remove or relocate the selected tree. Preserve the same
+  // editor instance until its owner returns or the user resolves the draft.
+  const hasWorkspace = registered || unavailable;
+  const worktree = unavailable ? draft : selected && !selected.missingOnDisk ? selected : null;
   const inbox = !worktree || mode === 'all_dirty';
 
   const refresh = useCallback(() => setRefreshNonce(current => current + 1), []);
@@ -176,14 +184,20 @@ function Workspace() {
                   onToggleNotes={toggleNotes} notesOpen={notesOpen} onRequestRefresh={refresh} />
               ) : (
                 <>
-                  <WorkbenchTopbar mode={mode} worktree={worktree} scope={scope}
+                  {unavailable ? (
+                    <div role="alert" className="wb-conflict wb-row" data-testid="draft-worktree-missing">
+                      <strong>当前 Worktree 不可用，已保留未保存的草稿</strong>
+                      <button className="btn" onClick={refresh}>重新检查</button>
+                      <button className="btn" onClick={showInbox}>返回收件箱</button>
+                    </div>
+                  ) : <WorkbenchTopbar mode={mode} worktree={worktree} scope={scope}
                     onScopeChange={changeScope} onModeChange={changeMode} onRequestRefresh={refresh}
                     onSelectWorktree={id => selectTree(useRadarStore.getState().byWorktreeId[id])}
                     onToggleNotes={toggleNotes} notesOpen={notesOpen}
-                    openNoteCount={worktree.openNoteCount + worktree.outdatedNoteCount} />
-                  <ConflictBanner worktree={worktree} onComplete={showCommit} onMutated={refresh} />
+                    openNoteCount={worktree.openNoteCount + worktree.outdatedNoteCount} />}
+                  {!unavailable && <ConflictBanner worktree={worktree} onComplete={showCommit} onMutated={refresh} />}
                   {mode === 'diff' && (
-                    <DiffWorkbench hideInternalTopbar mode={mode} worktree={worktree} scope={scope}
+                    <DiffWorkbench unavailable={unavailable} hideInternalTopbar mode={mode} worktree={worktree} scope={scope}
                       onScopeChange={setScope} onModeChange={setMode} onRequestRefresh={refresh} />
                   )}
                   {mode === 'graph' && (
@@ -192,7 +206,7 @@ function Workspace() {
                   {mode === 'files' && (
                     <FilesBlameSlot key={worktree.path} worktree={worktree} mode="files_tab" onInspectCommit={inspectCommit} />
                   )}
-                  <GitOpsOverlays hideConflictBanner worktree={worktree} onMutated={refresh} onOpenCommitDrawer={showCommit} />
+                  {!unavailable && <GitOpsOverlays hideConflictBanner worktree={worktree} onMutated={refresh} onOpenCommitDrawer={showCommit} />}
                 </>
               )}
             </main>

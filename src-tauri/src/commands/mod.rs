@@ -13,7 +13,7 @@ pub mod workspace;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::ipc::types::{AppError, AppErrorCode, AppResult, WorktreeSummary};
+use crate::ipc::types::{AppError, AppErrorCode, AppResult, BranchInfo, WorktreeSummary};
 use crate::os::trash::canonicalize_inside_roots;
 use crate::store::ReviewStore;
 use crate::AppState;
@@ -210,6 +210,103 @@ fn registered_workspace_roots(state: &AppState) -> AppResult<Vec<PathBuf>> {
         .filter_map(|root| fs::canonicalize(root.path).ok()).collect())
 }
 
+// A force-push must use the same registered Worktree, commits and upstream
+// that were displayed. Only one local confirmation can be active at a time.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct PushLease {
+    root: PathBuf,
+    branch: String,
+    head: String,
+    upstream: String,
+    expected: String,
+    ahead: usize,
+    behind: usize,
+}
+
+impl PushLease {
+    fn from_branches(root: PathBuf, list: &[BranchInfo]) -> Option<Self> {
+        let local = list
+            .iter()
+            .find(|item| item.is_current && !item.is_remote)?;
+        let upstream = local.upstream.as_ref()?;
+        let remote = list
+            .iter()
+            .find(|item| item.is_remote && item.name == *upstream)?;
+        Some(Self {
+            root,
+            branch: local.name.clone(),
+            head: local.head_sha.clone(),
+            upstream: upstream.clone(),
+            expected: remote.head_sha.clone(),
+            ahead: local.ahead,
+            behind: local.behind,
+        })
+    }
+}
+
+fn unknown_target() -> AppError {
+    AppError::new(
+        AppErrorCode::GitError,
+        "推送目标或提交已变化，请先 Fetch 并重新确认",
+    )
+}
+
+async fn push_confirmed(
+    executor: &crate::git::executor::GitExecutor,
+    lease: &PushLease,
+) -> AppResult<()> {
+    // Ask Git for the configured remote and remote ref separately. Both names
+    // can contain slashes, and the upstream branch need not match the local one.
+    let local_ref = format!("refs/heads/{}", lease.branch);
+    let result = executor.run_read(&lease.root, &[
+        "for-each-ref",
+        "--format=%(HEAD)%00%(objectname)%00%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)%00%(push:remoteref)",
+        &local_ref,
+    ]).await?;
+    let raw = result.stdout_lossy();
+    let fields: Vec<_> = raw.trim_end().split('\0').collect();
+    let [marker, head, upstream, remote, destination, push_remote, push_ref] = fields.as_slice()
+    else {
+        return Err(unknown_target());
+    };
+    let Some(name) = destination.strip_prefix("refs/heads/") else {
+        return Err(unknown_target());
+    };
+    if *marker != "*"
+        || *head != lease.head
+        || *upstream != lease.upstream
+        || remote.is_empty()
+        || *remote == "."
+        || remote.starts_with('-')
+        || lease.upstream != format!("{remote}/{name}")
+        || (!push_remote.is_empty() && push_remote != remote)
+        || (!push_ref.is_empty() && push_ref != destination)
+    {
+        return Err(unknown_target());
+    }
+    let urls = executor
+        .run_read(
+            &lease.root,
+            &["remote", "get-url", "--push", "--all", remote],
+        )
+        .await?;
+    if urls.stdout_lossy().lines().count() != 1 {
+        return Err(unknown_target());
+    }
+    // Never let push.default, multiple configured refspecs, or a concurrent
+    // fetch silently widen the update or relax the confirmed remote tip.
+    let guard = format!("--force-with-lease={destination}:{}", lease.expected);
+    let refspec = format!("{}:{destination}", lease.head);
+    executor
+        .run_remote(
+            &lease.root,
+            &["push", "--no-follow-tags", &guard, "--", remote, &refspec],
+        )
+        .await
+        .map(|_| ())
+        .map_err(crate::git::remote::enrich_remote_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -387,5 +484,68 @@ mod tests {
             assert_eq!(validate_new_worktree_target(&state, &registered_repo, target).unwrap_err().code, AppErrorCode::InvalidPath);
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn lease_pins_a_custom_remote_and_rejects_changed_tip_or_routing() {
+        use crate::git::{branch_worktree::list_branches, executor::GitExecutor};
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("client");
+        init_git_repo(&path);
+        let repo = path.canonicalize().unwrap();
+        let bare = temp.path().join("fork.git");
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&["init", "--bare", bare.to_str().unwrap()]);
+        git(&["remote", "add", "fork", bare.to_str().unwrap()]);
+        git(&["push", "--set-upstream", "fork", "main"]);
+        let executor = GitExecutor::new();
+        let original = git(&["rev-parse", "HEAD"]);
+        git(&["commit", "--allow-empty", "-m", "new"]);
+        let rows = list_branches(&executor, &repo).await.unwrap();
+        let approved = PushLease::from_branches(repo.clone(), &rows).unwrap();
+        assert_eq!(approved.upstream, "fork/main");
+        assert_eq!(approved.expected, original);
+        assert_eq!(approved.ahead, 1);
+        assert_eq!(approved.behind, 0);
+
+        git(&["remote", "add", "alternate", bare.to_str().unwrap()]);
+        git(&["config", "branch.main.pushRemote", "alternate"]);
+        assert!(push_confirmed(&executor, &approved).await.is_err());
+        git(&["config", "--unset", "branch.main.pushRemote"]);
+        push_confirmed(&executor, &approved).await.unwrap();
+
+        // Move the remote behind the client's back. A new local tracking value
+        // must not relax the lease attached to an already approved update.
+        git(&["commit", "--allow-empty", "-m", "another"]);
+        let rows = list_branches(&executor, &repo).await.unwrap();
+        let stale = PushLease::from_branches(repo.clone(), &rows).unwrap();
+        git(&[
+            "--git-dir",
+            bare.to_str().unwrap(),
+            "update-ref",
+            "refs/heads/main",
+            &original,
+        ]);
+        git(&["fetch", "fork"]);
+        assert!(push_confirmed(&executor, &stale).await.is_err());
+        assert_eq!(
+            git(&["--git-dir", bare.to_str().unwrap(), "rev-parse", "main"]),
+            original
+        );
+        git(&["branch", "--unset-upstream"]);
+        let rows = list_branches(&executor, &repo).await.unwrap();
+        assert!(PushLease::from_branches(repo, &rows).is_none());
     }
 }

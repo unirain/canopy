@@ -31,6 +31,7 @@ pub struct AppState {
     pub watched_repo_count: Mutex<usize>,
     git_executor: OnceLock<GitExecutor>,
     intake: workspace::intake::IntakeRegistry,
+    push_lease: Mutex<Option<commands::PushLease>>,
 }
 
 impl AppState {
@@ -50,6 +51,7 @@ impl AppState {
             watched_repo_count: Mutex::new(0),
             git_executor: OnceLock::new(),
             intake: Default::default(),
+            push_lease: Mutex::new(None),
         }
     }
 

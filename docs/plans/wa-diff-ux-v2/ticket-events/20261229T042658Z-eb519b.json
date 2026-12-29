@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042658Z-eb519b",
+  "ticket": "wa-diff-ux-v2",
+  "type": "test_lock",
+  "at": "2026-12-29T04:26:58Z",
+  "seq": 1798518418798881000,
+  "branch": "fix/ux-task-003-safety",
+  "data": {
+    "action": "unlock",
+    "reason": "Supervised safety decision 20261229T042615Z-ed6ddc under the owner’s delegation. Supply real upstream fixtures to the affected GitOps tests, add non-origin, changed-tip, and local-only Git tests. Do not remove or weaken any assertions. Outer-loop changes only by independent tester."
+  }
+}

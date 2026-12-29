@@ -1,3 +1,4 @@
+import { useDiffStore } from '../diff/diffStore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -44,6 +45,7 @@ export function BranchWorktreeControls({
   onClose,
   onSelectWorktree,
 }: BranchWorktreeControlsProps) {
+  const draftPath = useDiffStore(s => s.draftOwner?.path);
   const [tab, setTab] = useState<'branches' | 'worktrees'>(initialTab);
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
@@ -673,9 +675,9 @@ export function BranchWorktreeControls({
                     type="button"
                     className="btn"
                     data-testid={`worktree-remove-${wt.id}`}
-                    disabled={busy || wt.isMain}
+                    disabled={busy || wt.isMain || draftPath === wt.path}
                     title={
-                      wt.isMain
+                      draftPath === wt.path ? '请先保存或放弃草稿' : wt.isMain
                         ? '无法移除主 Worktree'
                         : `移除 Worktree · ${wt.name}`
                     }

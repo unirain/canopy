@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042659Z-9b3ffb",
+  "ticket": "wa-diff-ux-v2",
+  "type": "test_lock",
+  "at": "2026-12-29T04:26:59Z",
+  "seq": 1798518419307924000,
+  "branch": "fix/ux-task-003-safety",
+  "data": {
+    "action": "lock",
+    "reason": "Stronger inner fixtures and regressions in place. All independent tests unchanged."
+  }
+}

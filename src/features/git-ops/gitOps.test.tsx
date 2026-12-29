@@ -36,7 +36,7 @@ Object.assign(globalThis, {
   customElements: activeWin.customElements,
 });
 
-const { cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
+const { act, cleanup, fireEvent, render, waitFor } = await import('@testing-library/react');
 
 function typeIntoField(element: HTMLElement, value: string): void {
   fireEvent.focus(element);
@@ -308,6 +308,10 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     const pushCalls: Array<{ worktreePath: string; forceWithLease: boolean }> = [];
     mockInvokeImpl = async (cmd, args) => {
       if (cmd === 'detect_external_editors') return SAMPLE_EDITORS;
+      if (cmd === 'list_branches') return [
+        { isCurrent: true, name: 'feat/rewrite', headSha: 'abc', upstream: 'origin/feat/rewrite', ahead: 3, behind: 2 },
+        { isRemote: true, name: 'origin/feat/rewrite', headSha: 'def' },
+      ];
       if (cmd === 'git_push') {
         pushCalls.push({
           worktreePath: String(args?.worktreePath ?? ''),
@@ -327,7 +331,9 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
     );
 
     fireEvent.click(view.getByTestId('sync-dropdown'));
-    fireEvent.click(view.getByTestId('git-op-force-push-lease'));
+    await act(async () => {
+      fireEvent.click(view.getByTestId('git-op-force-push-lease'));
+    });
 
     const modal = view.getByTestId('confirm-modal');
     expect(modal.getAttribute('data-confirm-tier')).toBe('strong');
@@ -352,6 +358,33 @@ describe('Normal vs Strong Confirmation Modals (BR-001, BR-002, BR-003, FR-016, 
       worktreePath: '/tmp/repo-01',
       forceWithLease: true,
     });
+  });
+
+  it('names the actual upstream and rejects an update to a changed target', async () => {
+    let upstream = 'fork/release';
+    let pushes = 0;
+    mockInvokeImpl = async (cmd) => {
+      if (cmd === 'list_branches') return [
+        { isCurrent: true, name: 'feat/rewrite', headSha: 'abc', upstream, ahead: 3, behind: 2 },
+        { isRemote: true, name: upstream, headSha: 'def' },
+      ];
+      if (cmd === 'git_push') pushes++;
+      return null;
+    };
+    const view = render(<GitWorkbench worktree={makeWorktree({branch:'feat/rewrite'})}
+      onMutated={() => {}} onOpenCommitDrawer={() => {}} />);
+    fireEvent.click(view.getByTestId('sync-dropdown'));
+    await act(async () => { fireEvent.click(view.getByTestId('git-op-force-push-lease')); });
+    const impact = view.getByTestId('strong-confirm-impact').textContent;
+    expect(impact).toContain('fork/release');
+    expect(impact).toContain('领先 3');
+    expect(impact).toContain('覆盖 2');
+    expect(impact).not.toContain('origin/');
+    fireEvent.click(view.getByTestId('strong-confirm-checkbox'));
+    upstream = 'elsewhere/main';
+    await act(async () => { fireEvent.click(view.getByTestId('confirm-modal-submit')); });
+    expect(pushes).toBe(0);
+    expect(view.getByTestId('git-ops-notice').textContent).toContain('重新确认');
   });
 
   it('supports confirmed Revert Commit and Stash save/apply/pop/confirmed-drop (FR-016)', async () => {

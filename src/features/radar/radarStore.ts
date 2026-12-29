@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useDiffStore } from '../diff/diffStore';
 import { invoke } from '@tauri-apps/api/core';
 import type {
   AppError,
@@ -304,6 +305,12 @@ let diffRequest = 0;
 
 async function runWorkspaceCommand(command: string, args?: Record<string, string>) {
   if (!isTauriRuntime()) return;
+  const owner = useDiffStore.getState().draftOwner;
+  if (owner && (args?.repoId === owner.repoId ||
+      (args?.rootId && useRadarStore.getState().reposById[owner.repoId]?.rootId === args.rootId))) {
+    useRadarStore.getState().reportError('请先保存或放弃该仓库中的编辑草稿');
+    return;
+  }
   const request = ++workspaceRequest;
   useRadarStore.setState({ refreshing: true, loading: false, error: null });
   try {

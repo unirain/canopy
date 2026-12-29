@@ -184,16 +184,43 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
       else reportError(error, () => sync(command));
     } finally { setBusy(false); }
   };
-  const forcePush = () => {
+  const readLease = async () => {
+    const rows = await invoke<BranchInfo[]>('list_branches', { worktreePath });
+    const local = rows?.find(row => row.isCurrent && !row.isRemote && row.name === branch);
+    const tip = rows?.find(row => row.isRemote && row.name === local?.upstream);
+    if (!local?.upstream || !tip?.headSha || !local.headSha) return null;
+    return { branch, upstream: local.upstream, head: local.headSha, expected: tip.headSha,
+      ahead: local.ahead, behind: local.behind };
+  };
+  const forcePush = async () => {
+    if (busy || blocked) return;
     close();
-    requestConfirm({
-      kind: 'force_push_lease', worktreePath, repoName, branch,
-      remoteBranch: `origin/${branch}`, ahead, behind,
-    }, async () => {
-      await invoke('git_push', { worktreePath, forceWithLease: true });
-      mutated();
-      showNotice(`已安全强推 · ${branch}`);
-    });
+    setBusy(true);
+    try {
+      const lease = await readLease();
+      if (!lease) {
+        showNotice('无法确认远端分支，请先 Fetch 并检查上游设置', true);
+        return;
+      }
+      requestConfirm({
+        kind: 'force_push_lease', worktreePath, repoName, branch,
+        remoteBranch: lease.upstream, ahead: lease.ahead, behind: lease.behind,
+      }, async () => {
+        const latest = await readLease();
+        if (!latest || latest.upstream !== lease.upstream || latest.head !== lease.head ||
+          latest.expected !== lease.expected || latest.ahead !== lease.ahead || latest.behind !== lease.behind) {
+          showNotice('分支、提交或推送目标已变化，请重新确认', true);
+          return;
+        }
+        await invoke('git_push', { worktreePath, forceWithLease: true });
+        mutated();
+        showNotice(`已安全强推到 ${lease.upstream}`);
+      });
+    } catch (err) {
+      reportError(normalizeAppError(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (

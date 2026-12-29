@@ -4,6 +4,7 @@ import { zhCN } from '../../i18n/zhCN';
 import type { PreferencesModalProps, PreferencesTab } from '../../types/slots';
 import { DiagnosticsPanel } from '../diagnostics/DiagnosticsDrawer';
 import { RadarNotice, Sheet } from './IntakeConfirmSheet';
+import { useDiffStore } from '../diff/diffStore';
 import { useRadarStore } from './radarStore';
 
 const tabs = [
@@ -13,6 +14,7 @@ const tabs = [
 ] as const;
 
 function RepositoryPreferences() {
+  const editing = useDiffStore(s => s.draftOwner);
   const roots = useRadarStore((s) => s.roots);
   const repos = useRadarStore((s) => s.reposById);
   const busy = useRadarStore((s) => s.intakeBusy || s.refreshing);
@@ -24,6 +26,9 @@ function RepositoryPreferences() {
         <button className="btn" disabled={busy} title={zhCN.intake} onClick={pickFoldersForIntake}
           data-testid="settings-add"><Plus size={13} />添加…</button>
       </div>
+      {editing && <p role="status" className="radar-warning">
+        {editing.repoName} 有未保存的编辑。请先保存或放弃草稿，再移除仓库或监控目录。
+      </p>}
       <div className="radar-group">
         {!roots.length && <p>添加父目录后，可自动发现其中的 Git 仓库。</p>}
         {roots.map((root) => (
@@ -33,7 +38,7 @@ function RepositoryPreferences() {
               {root.label || root.path}
               {root.label && <div className="radar-caption radar-ellipsis">{root.path}</div>}
             </div>
-            <button className="radar-link" aria-label={`移除监控目录 ${root.label || root.path}`} disabled={busy}
+            <button className="radar-link" aria-label={`移除监控目录 ${root.label || root.path}`} disabled={busy || (!!editing && repos[editing.repoId]?.rootId === root.id)}
               onClick={() => void removeWorkspaceRoot(root.id)}>移除</button>
           </div>
         ))}
@@ -48,9 +53,9 @@ function RepositoryPreferences() {
               {repo.name}
               <div className="radar-caption radar-ellipsis">{repo.rootPath}</div>
             </div>
-            {repo.missingOnDisk && <button className="radar-link" disabled={busy}
+            {repo.missingOnDisk && <button className="radar-link" disabled={busy || editing?.repoId === repo.id}
               onClick={() => void pickFolderForRelocate(repo.id)}>重新定位…</button>}
-            <button className="radar-link" aria-label={`移除仓库 ${repo.name}`} disabled={busy}
+            <button className="radar-link" aria-label={`移除仓库 ${repo.name}`} disabled={busy || editing?.repoId === repo.id}
               onClick={() => void removeRepo(repo.id)}>移除</button>
           </div>
         ))}

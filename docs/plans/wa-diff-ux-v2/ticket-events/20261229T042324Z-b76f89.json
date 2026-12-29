@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261229T042324Z-b76f89",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T04:23:24Z",
+  "seq": 1798518204300782000,
+  "branch": "fix/ux-task-003-safety",
+  "data": {
+    "branch": "fix/ux-task-003-safety",
+    "base": "main@734cf1e3",
+    "tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003",
+      "TASK-004",
+      "TASK-005"
+    ],
+    "purpose": "Pin dirty Worktrees and exact lease destinations per stage 2 report 8f1b0632"
+  }
+}

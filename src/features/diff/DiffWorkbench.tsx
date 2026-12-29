@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
@@ -173,7 +173,10 @@ function FilePatch({ controls, blocked, onMutated, file, ...options }: DiffRende
   );
 }
 
+type WorkbenchProps = DiffWorkbenchProps & { unavailable?: boolean };
+
 function DiffWorkbenchInner({
+  unavailable = false,
   mode,
   hideInternalTopbar,
   worktree,
@@ -182,7 +185,7 @@ function DiffWorkbenchInner({
   onScopeChange,
   onModeChange,
   onRequestRefresh,
-}: DiffWorkbenchProps) {
+}: WorkbenchProps) {
   const layout = useDiffStore((s) => s.layout);
   const viewMode = useDiffStore((s) => s.viewMode);
   const collapseUnchanged = useDiffStore((s) => s.collapseUnchanged);
@@ -230,6 +233,12 @@ function DiffWorkbenchInner({
   const [oversizedErrors, setOversizedErrors] = useState<Record<string, string>>({});
   const [editingFileKey, setEditingFileKey] = useState<string | null>(null);
   const [inlineEditDirty, setInlineEditDirty] = useState(false);
+
+  useLayoutEffect(() => {
+    const draftOwner = editingFileKey && inlineEditDirty ? worktree : null;
+    useDiffStore.setState({ draftOwner });
+  }, [editingFileKey, inlineEditDirty, worktree]);
+  useLayoutEffect(() => () => useDiffStore.setState({ draftOwner: null }), []);
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
   const [blameDrawer, setBlameDrawer] = useState<BlameDrawerState | null>(null);
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLElement } | null>(null);
@@ -296,6 +305,7 @@ function DiffWorkbenchInner({
 
   // Load diff bundle from IPC (or use `allDirtyFiles` prop when provided).
   useEffect(() => {
+    if (unavailable) return;
     if (mode === 'all_dirty' && allDirtyFiles !== undefined) {
       setLoadError(null);
       setIsLoading(false);
@@ -338,6 +348,7 @@ function DiffWorkbenchInner({
     };
   }, [
     allDirtyFiles,
+    unavailable,
     bundleKey,
     effectiveScope,
     refreshVersion,
@@ -685,11 +696,12 @@ function DiffWorkbenchInner({
   );
 
   const renderedFiles = useMemo(() => {
+    if (unavailable && editingSnapshot) return [editingSnapshot];
     if (viewMode === 'single') {
       return activeFile ? [activeFile] : [];
     }
     return filteredFiles;
-  }, [activeFile, filteredFiles, viewMode]);
+  }, [activeFile, filteredFiles, viewMode, unavailable, editingSnapshot]);
 
   const groupByWorktree = useMemo(() => {
     if (mode === 'all_dirty') return true;
@@ -697,7 +709,7 @@ function DiffWorkbenchInner({
     return distinctWorktrees.size > 1;
   }, [effectiveFiles, mode]);
 
-  const isUncommittedContext = mode === 'diff' && scope.kind === 'uncommitted' && !!worktree;
+  const isUncommittedContext = !unavailable && mode === 'diff' && scope.kind === 'uncommitted' && !!worktree;
   const currentFiles = isUncommittedContext && (cachedBundlesByRepo[repoKey]?.[bundleKey] || lastBundle?.key === bundleKey)
     ? rawBundle.files : null;
   const stagedCount = currentFiles ? currentFiles.filter((file) => file.staged).length : worktree?.stagedCount ?? 0;
@@ -874,7 +886,7 @@ function DiffWorkbenchInner({
             overflow: 'hidden',
           }}
         >
-          {!fileTreeCollapsed && (
+          {!unavailable && !fileTreeCollapsed && (
             <DiffFileTree
               files={filteredFiles}
               activeFileKey={resolvedActiveFileKey}
@@ -913,7 +925,7 @@ function DiffWorkbenchInner({
               background: 'var(--bg-app)',
             }}
           >
-            {fileTreeCollapsed && <div className="wb-expand">
+            {!unavailable && fileTreeCollapsed && <div className="wb-expand">
               <button className="wb-button" data-testid="expand-file-tree" onClick={toggleFileTreeCollapsed}>
                 <PanelLeftOpen size={14} />展开文件与 Commit{stagedCount > 0 && ` · 已暂存 ${stagedCount}`}
               </button>
@@ -1014,7 +1026,7 @@ function DiffWorkbenchInner({
                               </span>}
                             </span>}
                           </div>
-                          <div className="wb-file-actions">
+                          <div className="wb-file-actions" inert={unavailable}>
                             <div data-testid={`review-overlay-slot-${file.path}`}>
                               <ReviewOverlaySlot file={file} scopeKey={rawBundle.scopeKey} annotations={fileAnnotations}
                                 onRefreshRequested={handleRequestRefresh} />
@@ -1042,6 +1054,7 @@ function DiffWorkbenchInner({
                         {isFileEditing ? (
                           <div data-testid={`inline-edit-host-${file.path}`}>
                             <InlineEditSlot
+                              unavailable={unavailable}
                               file={file}
                               layout={layout}
                               onSaved={() => {
@@ -1050,10 +1063,9 @@ function DiffWorkbenchInner({
                                 handleRequestRefresh();
                               }}
                               onCancel={() => {
-                                guardedAction(() => {
-                                  setEditingFileKey(null);
-                                  setInlineEditDirty(false);
-                                });
+                                // InlineEditSlot has already confirmed any discard.
+                                setEditingFileKey(null);
+                                setInlineEditDirty(false);
                               }}
                               onDirtyChange={setInlineEditDirty}
                             />
@@ -1170,7 +1182,7 @@ function DiffWorkbenchInner({
   );
 }
 
-export function DiffWorkbench(props: DiffWorkbenchProps) {
+export function DiffWorkbench(props: WorkbenchProps) {
   const [workerError, setWorkerError] = useState<string | null>(null);
 
   return (

@@ -185,12 +185,13 @@ function isValidInlineEditSession(value: unknown): value is InlineEditSession {
 }
 
 export function InlineEditSlot({
+  unavailable = false,
   file,
   layout,
   onSaved,
   onCancel,
   onDirtyChange,
-}: InlineEditSlotProps) {
+}: InlineEditSlotProps & { unavailable?: boolean }) {
   const [session, setSession] = useState<InlineEditSession | null>(null);
   const [draft, setDraft] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -200,7 +201,7 @@ export function InlineEditSlot({
   const [conflictError, setConflictError] = useState<ParsedError | null>(null);
   const [conflictCopied, setConflictCopied] = useState<boolean>(false);
   const [symlinkAlert, setSymlinkAlert] = useState<string | null>(null);
-  const [symlinkCopied, setSymlinkCopied] = useState<boolean>(false);
+  const [draftCopied, setDraftCopied] = useState<boolean>(false);
   const [previewDiff, setPreviewDiff] = useState<boolean>(false);
   const [showUnsavedGuard, setShowUnsavedGuard] = useState<boolean>(false);
 
@@ -211,6 +212,8 @@ export function InlineEditSlot({
   const isDirty = Boolean(session && draft !== session.content);
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
+
+  useEffect(() => setDraftCopied(false), [draft]);
 
   // Reset Preview Diff automatically if user toggles from Unified to Split mode.
   useEffect(() => {
@@ -226,7 +229,7 @@ export function InlineEditSlot({
     setConflictError(null);
     setConflictCopied(false);
     setSymlinkAlert(null);
-    setSymlinkCopied(false);
+    setDraftCopied(false);
 
     try {
       const result = await invoke<InlineEditSession>('open_inline_edit', {
@@ -287,6 +290,11 @@ export function InlineEditSlot({
 
   const performSave = useCallback(
     async (forceOverwrite: boolean, closeAfterSave: boolean) => {
+      if (unavailable) {
+        setShowUnsavedGuard(false);
+        setSaveError({ message: 'Worktree 不可用。请复制草稿，或在恢复目录后重试。' });
+        return;
+      }
       if (!session || savingRef.current) return;
 
       savingRef.current = true;
@@ -337,13 +345,13 @@ export function InlineEditSlot({
         }
         if (parsed.code === 'SYMLINK_READ_ONLY') {
           setSymlinkAlert(parsed.message);
-          setSymlinkCopied(false);
+          setDraftCopied(false);
           return;
         }
         setSaveError(parsed);
       }
     },
-    [draft, onSaved, session]
+    [draft, onSaved, session, unavailable]
   );
 
   const handleRequestSave = useCallback(() => {
@@ -359,13 +367,13 @@ export function InlineEditSlot({
     onCancel();
   }, [isSaving, onCancel]);
 
-  const handleCopyDraftToClipboard = useCallback(async (source: 'conflict' | 'symlink') => {
+  const handleCopyDraftToClipboard = useCallback(async (source: 'conflict' | 'draft') => {
     try {
       await invoke('copy_to_clipboard', { text: draft });
       if (source === 'conflict') {
         setConflictCopied(true);
       } else {
-        setSymlinkCopied(true);
+        setDraftCopied(true);
       }
     } catch (err) {
       setSaveError(parseAppError(err, '无法复制草稿'));
@@ -525,7 +533,7 @@ export function InlineEditSlot({
               type="button"
               className="btn btn-primary"
               data-testid="inline-edit-save-btn"
-              disabled={!session || isLoading || isSaving}
+              disabled={unavailable || !session || isLoading || isSaving}
               title="保存改动 (⌘S)"
               style={{ padding: '3px 10px', fontSize: 11.5 }}
               onClick={handleRequestSave}
@@ -549,6 +557,16 @@ export function InlineEditSlot({
             </button>
           </div>
         </div>
+
+        {unavailable && (
+          <div className="wb-warning wb-row">
+            <span>编辑仍在内存中，关闭应用前请复制草稿。</span>
+            <button className="btn" data-testid="copy-unavailable-draft"
+              onClick={() => void handleCopyDraftToClipboard('draft')}>
+              {draftCopied ? '已复制草稿' : '复制草稿'}
+            </button>
+          </div>
+        )}
 
         {/* Partially-Staged Working-Tree Notice Banner (`FR-026`) */}
         {session?.hasStagedHunks && (
@@ -601,10 +619,10 @@ export function InlineEditSlot({
               className="btn"
               data-testid="symlink-alert-copy-draft"
               style={{ padding: '3px 8px', fontSize: 11 }}
-              onClick={() => void handleCopyDraftToClipboard('symlink')}
+              onClick={() => void handleCopyDraftToClipboard('draft')}
             >
               <Copy size={11} />
-              {symlinkCopied ? '已复制草稿' : '复制草稿'}
+              {draftCopied ? '已复制草稿' : '复制草稿'}
             </button>
           </div>
         )}

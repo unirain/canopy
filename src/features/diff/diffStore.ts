@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
-import type { DiffBundle, DiffFileEntry } from '../../types/ipc';
+import type { DiffBundle, DiffFileEntry, WorktreeSummary } from '../../types/ipc';
 import type { DiffViewLayout } from '../../types/slots';
 
 /**
@@ -16,6 +16,8 @@ export function makeFileKey(file: Pick<DiffFileEntry, 'worktreePath' | 'path'>):
 }
 
 export interface DiffStoreState {
+  // Session only. The editor retains the text and the original on-disk identity.
+  draftOwner: WorktreeSummary | null;
   refreshVersion: number;
   layout: DiffViewLayout;
   viewMode: DiffViewMode;
@@ -60,6 +62,7 @@ export interface DiffStoreState {
 }
 
 const INITIAL_DATA = {
+  draftOwner: null,
   refreshVersion: 0,
   layout: 'split' as DiffViewLayout,
   viewMode: 'continuous' as DiffViewMode,
