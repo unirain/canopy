@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261229T045714Z-fd2130",
+  "ticket": "wa-diff-ux-v2",
+  "type": "decision",
+  "at": "2026-12-29T04:57:14Z",
+  "seq": 1798520234145821000,
+  "branch": "main",
+  "data": {
+    "text": "Supervised review of 8de1fcd4. Reject 0295b16b. Complete the approved rescan correction for editing files: live review metadata, immutable editor baseline, no changes to independent assertions, full checks required."
+  }
+}

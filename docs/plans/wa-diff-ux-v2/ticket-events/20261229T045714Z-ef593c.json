@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261229T045714Z-ef593c",
+  "ticket": "wa-diff-ux-v2",
+  "type": "phase",
+  "at": "2026-12-29T04:57:14Z",
+  "seq": 1798520234334394000,
+  "branch": "main",
+  "data": {
+    "phase": "Executing",
+    "reason": "Supervised completion of the FR-010 rescan correction for open drafts."
+  }
+}
