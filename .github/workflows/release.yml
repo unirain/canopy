@@ -31,7 +31,7 @@ concurrency:
 jobs:
   build-and-release-macos:
     name: Build macOS Apple Silicon Release
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository

@@ -115,7 +115,7 @@ bun run tauri build
 
 ## 自动打包与发布（GitHub Actions）
 
-仓库已内置 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在 `macos-15`（Apple Silicon）Runner 上自动完成校验、Tauri 编译并打包上传至 GitHub Releases：
+仓库已内置 [`.github/workflows/release.yml`](.github/workflows/release.yml)，在 `macos-latest`（Apple Silicon）Runner 上自动完成校验、Tauri 编译并打包上传至 GitHub Releases：
 
 - **产物内容**：
   - `Canopy-<version>-macos-arm64.dmg`（内含应用与 `Applications` 快捷入口）
