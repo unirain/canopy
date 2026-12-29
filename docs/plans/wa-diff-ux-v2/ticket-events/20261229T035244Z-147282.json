@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "20261229T035244Z-147282",
+  "ticket": "wa-diff-ux-v2",
+  "type": "branch",
+  "at": "2026-12-29T03:52:44Z",
+  "seq": 1798516364800731000,
+  "branch": "fix/ux-task-006-inline-release",
+  "data": {
+    "branch": "fix/ux-task-006-inline-release",
+    "base": "main@4bc78d4c",
+    "tasks": [
+      "TASK-006"
+    ],
+    "purpose": "Record supervised rework measurements and new candidate"
+  }
+}

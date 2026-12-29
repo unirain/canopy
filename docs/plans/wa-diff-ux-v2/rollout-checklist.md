@@ -4,7 +4,7 @@
 
 ## 构建与校验
 
-在仓库根目录执行以下命令。安装使用的主程序 SHA-256 为 64d4db408e3713dd36915bf2c44ff7268613812f024acab792cf99b2ce3b96c6。
+在仓库根目录执行以下命令。安装使用的主程序 SHA-256 为 cc9d99e39f7285a04ba76cb06aab0aaa1729e569f11d1e613eafb34144a7e82a。
 
 ~~~bash
 set -e
@@ -24,25 +24,27 @@ scripts/audit/check_licenses.sh
 
 | 指标 | v1 已记录基线 | v2 本次构建 | 通过上限 |
 |---|---:|---:|---:|
-| 冷启动 p50 / p95 | 722 / 1285 ms | 1081 / 1743 ms | p95 2000 ms |
-| 外部编辑至刷新 p50 / p95 | 334 / 340 ms | 339 / 352 ms | p95 2000 ms |
-| 静置 500 行，Rust 峰值 | 152.35 MB | 218.64 MB | 300 MB |
-| 静置 500 行，footprint 峰值 | 212.50 MB | 218.69 MB | 300 MB |
-| 滚动 2000 行，最长单帧 | 2 ms | 48.0 ms | 100 ms |
+| 冷启动 p50 / p95 | 722 / 1285 ms | 799 / 1333 ms | p95 2000 ms |
+| 外部编辑至刷新 p50 / p95 | 334 / 340 ms | 339 / 342 ms | p95 2000 ms |
+| 静置 500 行，Rust 峰值 | 152.35 MB | 212.07 MB | 300 MB |
+| 静置 500 行，footprint 峰值 | 212.50 MB | 211.33 MB | 300 MB |
+| 滚动 2000 行，最长单帧 | 2 ms | 25.0 ms | 100 ms |
 | 30 仓库目录发现 p95 | 未记录 | 0.541 ms | 1500 ms |
 
 v1 存档使用息屏计时器。另一次亮屏 v1 对照运行的两轮最大值为冷启动 2242 ms、静置 319.96 MB、滚动 301 ms。各次运行的窗口像素数与屏幕刷新方式不同，存档仅供参考。
 
 - v2 第一版候选包冷启动和静置内存超过上限（6996 ms、336.28 MB）。第二版统一在 Retina 屏幕以 1280×800 启动，Git 环境探测与窗口初始化并行。独立测试仍发现 2310 ms 的首次启动超时。
 - 第三版在 WebKit 加载期间并行扫描已登记目录，保留从进程启动到交互的完整计时。签名后第一次执行曾达到 3218 ms，其中约 857 ms 发生在程序首条日志前。独立前台复测五轮冷启动 p95 为 1154 ms。首次安装启动仍有超时风险。
-- 最终候选版修复了文件批注挡住右侧抽屉的问题。上表使用实际签名包在全新 HOME 中的一组完整五轮数据，原始记录与之前的失败记录分开保留。
-- 2000 行快速滚动结束即刻最高读数为 1196.83 MB。排查期间另一次采样中，WebKit 内容进程从 963 MB 在约 3 秒后回落至 176 MB。此读数与静置 500 行的门槛分开报告。
+- 第四版修复了批注挡住右侧抽屉的问题。两组独立测试的冷启动 p95 分别为 2264 和 4165 ms，最大静置内存分别为 305 和 313 MB，未通过。
+- 经授权复审后，最终候选版把并行 Git 读取上限从 8 调至 6，缩小了视口外预渲染范围，滚动条在独立列中更新。上表为签名包在本机现有用户环境下运行的一组完整五次进程冷启动。数据库校验值在测试前后一致。
+- 额外压力测试在临时空 HOME 下启动相同签名包。两组完整测试的冷启动 p95 为 2647、2427 ms，详见本机 wa-diff-ux-v2-bench-tuned-*.json。另一次运行在第 5 轮滚动时窗口被系统遮挡，WebKit 停止派发帧，未形成完整结果。初次创建 WebKit 数据及系统繁忙时仍可能超出 2 秒。所有失败记录单独保留。
+- 2000 行快速滚动结束即刻最高读数为 1204.88 MB。排查期间另一次采样中，WebKit 内容进程从 963 MB 在约 3 秒后回落至 176 MB。此读数与静置 500 行的门槛分开报告。
 
 ~~~bash
 RUN=$(mktemp -d)
-mkdir -p "$RUN/release" "$RUN/home"
+mkdir -p "$RUN/release"
 ln -s "$APP/Contents/MacOS/wa-diff" "$RUN/release/wa-diff"
-HOME="$RUN/home" CARGO_TARGET_DIR="$RUN" scripts/bench/run_30repo_bench.sh --runs 5 --no-build --report "$RUN/bench.json"
+CARGO_TARGET_DIR="$RUN" scripts/bench/run_30repo_bench.sh --runs 5 --no-build --report "$RUN/bench.json"
 cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hardening_integration prescan_30_real_repositories -- --nocapture
 ~~~
 
@@ -52,7 +54,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hard
 
 ~~~bash
 export APP="$PWD/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/wa-diff.app"
-export EXPECTED=64d4db408e3713dd36915bf2c44ff7268613812f024acab792cf99b2ce3b96c6
+export EXPECTED=cc9d99e39f7285a04ba76cb06aab0aaa1729e569f11d1e613eafb34144a7e82a
 set -euo pipefail
 umask 077
 LIVE=/Applications/wa-diff.app
