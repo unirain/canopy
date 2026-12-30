@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T061104Z-979d26",
+  "ticket": "wa-diff-graph-controls",
+  "type": "decision",
+  "at": "2026-12-30T06:11:04Z",
+  "seq": 1798611064845829000,
+  "branch": "main",
+  "data": {
+    "text": "arm64 本机包安装完成。与隐藏测试的候选包逐文件比对一致，SHA-256 70271eb34256725c31c05a52cba6a8ccc89124c56510b1373523a23152a8a601。备份了前一版与 SQLite 数据快照，未操作前台窗口。"
+  }
+}

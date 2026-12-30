@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261230T061055Z-811844",
+  "ticket": "wa-diff-graph-controls",
+  "type": "integrated",
+  "at": "2026-12-30T06:10:55Z",
+  "seq": 1798611055075476000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/graph-controls",
+    "into": "main",
+    "commit": "937a448356fdc78c7b259be1079b1969bfeb052f"
+  }
+}

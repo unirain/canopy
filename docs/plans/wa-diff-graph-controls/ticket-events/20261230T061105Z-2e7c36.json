@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T061105Z-2e7c36",
+  "ticket": "wa-diff-graph-controls",
+  "type": "phase",
+  "at": "2026-12-30T06:11:05Z",
+  "seq": 1798611065408219000,
+  "branch": "main",
+  "data": {
+    "phase": "Done",
+    "reason": "已核验、批准、合入和本地安装；用户下次自然启动时生效。"
+  }
+}

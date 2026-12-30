@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261230T061104Z-18e876",
+  "ticket": "wa-diff-graph-controls",
+  "type": "handoff",
+  "at": "2026-12-30T06:11:04Z",
+  "seq": 1798611064946210000,
+  "branch": "main",
+  "data": {
+    "summary": "七列表头可拖放、键盘调整与双击恢复，宽度在本机保存。历史范围选择支持搜索本地和远端分支，保留其他筛选。已合入本机 main 并更新应用。",
+    "next_steps": [],
+    "blockers": []
+  }
+}
