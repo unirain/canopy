@@ -177,6 +177,9 @@
 .graph-refs:has(.graph-head) .graph-ref { color: var(--text-primary); background: var(--bg-hover); }
 .graph-lanes { max-width: min(17%, 168px); flex: none; }
 .graph-columns .graph-lanes { padding-inline: 8px; }
+.wa-graph-row .graph-lanes { display: grid; grid-template-columns: minmax(0, 1fr); }
+.graph-lanes svg { grid-area: 1 / 1; }
+.graph-lanes :is(path, line) { vector-effect: non-scaling-stroke; }
 .graph-message { flex: 1; display: flex; align-items: center; gap: 4px; padding-right: 6px; }
 .wa-graph-row .graph-message { color: var(--text-primary); }
 .wa-graph-row[data-selected=true] .graph-message { font-weight: 600; }

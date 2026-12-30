@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T042334Z-080fde",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:23:34Z",
+  "seq": 1798604614060547000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "phase": "Verifying",
+    "reason": "两个独立复现转绿。连线和节点使用同一栏的两个 SVG，最窄 240px 至宽合并均覆盖。已验证 121 个前端与 20 个针对性 WebKit 用例并重新构建签名。"
+  }
+}

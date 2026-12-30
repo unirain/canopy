@@ -153,7 +153,11 @@ const GraphRowItem = memo(function GraphRowItem({
   onRevert,
 }: GraphRowItemProps) {
   const { node, column, colorIndex, passingLanes, edges } = row;
-  const cx = laneCenterX(column);
+  // Edges stretch with the column. Draw nodes in the outer viewport so their
+  // radii stay in pixels, sharing the same horizontal position as each edge.
+  const inset = 8;
+  const innerWidth = graphWidth - 2 * inset;
+  const cx = ((laneCenterX(column) - inset) / innerWidth) * 100 + '%';
   const cy = GRAPH_ROW_HEIGHT / 2;
   const nodeColor = getLaneColor(colorIndex, node.isWip);
   const isMerge = !node.isWip && node.parents.length >= 2;
@@ -191,15 +195,9 @@ const GraphRowItem = memo(function GraphRowItem({
       }}
     >
       <RefLabels node={node} remote={remoteBranchNames} />
-      <div className="graph-lanes" role="cell" data-column="lanes" style={{ width: graphWidth }}>
-        <svg
-          width="100%"
-          preserveAspectRatio="none"
-          height={GRAPH_ROW_HEIGHT}
-          viewBox={`0 0 ${graphWidth} ${GRAPH_ROW_HEIGHT}`}
-          aria-hidden="true"
-          style={{ display: 'block' }}
-        >
+      <div className="graph-lanes" role="cell" data-column="lanes" style={{ width: graphWidth, paddingInline: inset }}>
+        <svg width="100%" height={GRAPH_ROW_HEIGHT} aria-hidden="true"
+          preserveAspectRatio="none" viewBox={`${inset} 0 ${innerWidth} ${GRAPH_ROW_HEIGHT}`}>
           {/* Straight passing lanes */}
           {passingLanes.map((lane) => {
             const lx = laneCenterX(lane.column);
@@ -233,7 +231,8 @@ const GraphRowItem = memo(function GraphRowItem({
               />
             );
           })}
-
+        </svg>
+        <svg width="100%" height={GRAPH_ROW_HEIGHT} aria-hidden="true" style={{ overflow: 'visible' }}>
           {/* Commit node glyph */}
           {node.isWip ? (
             <g>

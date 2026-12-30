@@ -432,7 +432,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
           </div>
         )}
 
-        {isLoading && nodes.length === 0 ? (
+        {isLoading && nodes.length === 0 && (
           <div
             data-testid="graph-loading-state"
             style={{
@@ -448,7 +448,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
             <GitGraph size={16} />
             正在载入提交图…
           </div>
-        ) : nodes.length === 0 ? (
+        )}
+        {!isLoading && !error && nodes.length === 0 && (
           <div
             data-testid="graph-empty-state"
             style={{
@@ -485,7 +486,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
               </button>
             )}
           </div>
-        ) : (
+        )}
+        {nodes.length > 0 && (
           <CommitGraphCanvas
             layout={layout}
             selectedSha={selectedNode?.sha ?? null}
