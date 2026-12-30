@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060259Z-02c591",
+  "ticket": "wa-diff-graph-controls",
+  "type": "phase",
+  "at": "2026-12-30T06:02:59Z",
+  "seq": 1798610579477439000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "phase": "Verifying",
+    "reason": "新增回归及 121 个前端用例通过，生产预览已验证浅色和深色、窄宽、真实滚轮横移与列对齐。22 个相关 WebKit 用例分别通过，两轮各遇 1 次注入点击器错误，两个受影响用例原样独立复跑均通过。"
+  }
+}

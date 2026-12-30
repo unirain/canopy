@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown, GitBranch, GitFork, GitMerge, Globe, RotateCcw, Tag } from 'lucide-react';
+import { useGraphColumns } from './GraphColumns';
 import { Popover } from '../diff/Popover';
 import type { CommitGraphNode } from '../../types/ipc';
 import {
@@ -15,6 +16,7 @@ export const GRAPH_LANE_PADDING_X = 14;
 
 export interface CommitGraphCanvasProps {
   layout: ComputedGraphLayout;
+  paneWidth: number;
   selectedSha: string | null;
   remoteBranchNames?: ReadonlySet<string>;
   hasMore: boolean;
@@ -136,6 +138,7 @@ function Changes({ changes }: { changes: CommitGraphNode['changes'] }) {
 interface GraphRowItemProps {
   row: GraphRowLayout;
   graphWidth: number;
+  shaWidth: number;
   selected: boolean;
   remoteBranchNames?: ReadonlySet<string>;
   onSelect: (node: CommitGraphNode) => void;
@@ -146,6 +149,7 @@ interface GraphRowItemProps {
 const GraphRowItem = memo(function GraphRowItem({
   row,
   graphWidth,
+  shaWidth,
   selected,
   remoteBranchNames,
   onSelect,
@@ -164,6 +168,8 @@ const GraphRowItem = memo(function GraphRowItem({
   const date = new Date((node.committedAt ?? node.timestamp) * 1000);
   const validDate = !node.isWip && Number.isFinite(date.getTime());
   const subject = node.isWip ? '未提交改动' : node.subject;
+  const shaLength = Math.max(node.shortSha.length, Math.floor((shaWidth - 10) / 7));
+  const shaLabel = shaWidth > 72 ? node.sha.slice(0, shaLength) : node.shortSha;
 
   return (
     <div
@@ -195,7 +201,7 @@ const GraphRowItem = memo(function GraphRowItem({
       }}
     >
       <RefLabels node={node} remote={remoteBranchNames} />
-      <div className="graph-lanes" role="cell" data-column="lanes" style={{ width: graphWidth, paddingInline: inset }}>
+      <div className="graph-lanes" role="cell" data-column="lanes" style={{ paddingInline: inset }}>
         <svg width="100%" height={GRAPH_ROW_HEIGHT} aria-hidden="true"
           preserveAspectRatio="none" viewBox={`${inset} 0 ${innerWidth} ${GRAPH_ROW_HEIGHT}`}>
           {/* Straight passing lanes */}
@@ -317,7 +323,7 @@ const GraphRowItem = memo(function GraphRowItem({
         {node.isWip ? '现在' : validDate ? commitTime.format(date) : '—'}
       </time>
       <div className="graph-sha mono" role="cell" data-column="sha" title={node.isWip ? undefined : node.sha}>
-        {node.isWip ? '—' : node.shortSha}
+        {node.isWip ? '—' : shaLabel}
       </div>
     </div>
   );
@@ -325,6 +331,7 @@ const GraphRowItem = memo(function GraphRowItem({
 
 export function CommitGraphCanvas({
   layout,
+  paneWidth,
   selectedSha,
   remoteBranchNames,
   hasMore,
@@ -343,6 +350,7 @@ export function CommitGraphCanvas({
     return Math.max(raw, 68);
   }, [layout.maxColumns]);
 
+  const columns = useGraphColumns(paneWidth, graphWidth);
   const virtualizer = useVirtualizer({
     count: layout.rows.length,
     getScrollElement: () => scrollParentRef.current,
@@ -384,16 +392,9 @@ export function CommitGraphCanvas({
   }, [selectedSha]);
 
   return (
-    <div data-testid="commit-graph-canvas" className="graph-canvas" role="table" aria-label="提交历史">
-      <div className="graph-columns" role="row">
-        <div className="graph-refs" role="columnheader" data-column="refs">分支 / Tag</div>
-        <div className="graph-lanes" role="columnheader" data-column="lanes" style={{ width: graphWidth }}>图</div>
-        <div className="graph-message" role="columnheader" data-column="message">提交信息</div>
-        <div className="graph-author" role="columnheader" data-column="author">作者</div>
-        <div className="graph-changes" role="columnheader" data-column="changes">改动</div>
-        <div className="graph-date" role="columnheader" data-column="date">提交时间</div>
-        <div className="graph-sha" role="columnheader" data-column="sha">SHA</div>
-      </div>
+    <div data-testid="commit-graph-canvas" className="graph-canvas" role="table" aria-label="提交历史"
+      data-columns={columns.count} style={columns.style}>
+      {columns.header}
 
       {/* Virtualized scroll area */}
       <div
@@ -433,6 +434,7 @@ export function CommitGraphCanvas({
                 <GraphRowItem
                   row={row}
                   graphWidth={graphWidth}
+                  shaWidth={columns.shaWidth}
                   selected={selectedSha === row.node.sha}
                   remoteBranchNames={remoteBranchNames}
                   onSelect={onSelectRow}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060259Z-c14686",
+  "ticket": "wa-diff-graph-controls",
+  "type": "task",
+  "at": "2026-12-30T06:02:59Z",
+  "seq": 1798610579103179000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "task": "TASK-002",
+    "status": "Done",
+    "commit": "",
+    "note": "单个历史范围下拉可搜索本地与远端分支，并说明全部和当前历史的差异。保留已输入的其他高级筛选，只读查看。"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060258Z-e3bbf4",
+  "ticket": "wa-diff-graph-controls",
+  "type": "decision",
+  "at": "2026-12-30T06:02:58Z",
+  "seq": 1798610578347981000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "text": "签名包首组五轮冷启动及滚动达标，运行前后的本机主库校验值发生变化，不能认定通过。保留记录，使用相同候选包重新验证。"
+  }
+}

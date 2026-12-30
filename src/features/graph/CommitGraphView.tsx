@@ -389,6 +389,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
           worktree={worktree}
           values={draftFilters}
           availableBranches={availableBranchNames}
+          remoteBranches={remoteBranchNames}
           commitCount={realCommitCount}
           hasWip={hasWip}
           hasMore={hasMore}
@@ -489,6 +490,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         )}
         {nodes.length > 0 && (
           <CommitGraphCanvas
+            paneWidth={split.left}
             layout={layout}
             selectedSha={selectedNode?.sha ?? null}
             remoteBranchNames={remoteBranchNames}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060258Z-548ce5",
+  "ticket": "wa-diff-graph-controls",
+  "type": "task",
+  "at": "2026-12-30T06:02:58Z",
+  "seq": 1798610578724311000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "七列独立调宽，分隔线支持拖拽、双击与键盘。共享表头与虚拟列表的像素布局，保留逐列收起，手动加宽后可横向滚动。"
+  }
+}

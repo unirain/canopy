@@ -1,11 +1,12 @@
 import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
+  Check,
   ChevronDown,
   FileCode2,
   FilterX,
   GitBranch,
-  GitFork,
+  GitCommitHorizontal,
   Globe,
   RefreshCw,
   SlidersHorizontal,
@@ -13,6 +14,7 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { Popover } from '../diff/Popover';
 import type { WorktreeSummary } from '../../types/ipc';
 
 export interface GraphFilterValues {
@@ -35,6 +37,7 @@ export interface GraphFilterBarProps {
   worktree: WorktreeSummary;
   values: GraphFilterValues;
   availableBranches: string[];
+  remoteBranches: ReadonlySet<string>;
   commitCount: number;
   hasWip: boolean;
   hasMore: boolean;
@@ -63,10 +66,103 @@ export function countActiveGraphFilters(values: GraphFilterValues): number {
   return count;
 }
 
+function BranchScope({ values, worktree, availableBranches, remoteBranches, onChange }:
+  Pick<GraphFilterBarProps, 'values' | 'worktree' | 'availableBranches' | 'remoteBranches' | 'onChange'>) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [query, setQuery] = useState('');
+  const branch = values.branch.trim();
+  const current = branch ? !worktree.detached && branch === worktree.branch : values.worktreeScope === 'current';
+  const here = worktree.detached ? '当前 HEAD · ' + (worktree.headShortSha ?? 'HEAD')
+    : '当前分支 · ' + (worktree.branch || 'HEAD');
+  const label = current ? here : branch || '全部分支';
+  const close = () => {
+    setAnchor(null);
+    setQuery('');
+  };
+  const choose = (worktreeScope: GraphFilterValues['worktreeScope'], name = '') => {
+    onChange({ ...values, branch: name, worktreeScope }, true);
+    close();
+    anchor?.focus({ preventScroll: true });
+  };
+  const needle = query.trim().toLowerCase();
+  const matches = anchor ? availableBranches.filter(name =>
+    (worktree.detached || name !== worktree.branch) && name.toLowerCase().includes(needle)) : [];
+  const showCurrent = !needle || here.toLowerCase().includes(needle);
+  const ScopeIcon = (!current && !branch) || remoteBranches.has(branch)
+    ? Globe : worktree.detached && current ? GitCommitHorizontal : GitBranch;
+  const groups = [
+    { label: '本地分支', names: matches.filter(name => !remoteBranches.has(name)), Icon: GitBranch },
+    { label: '远端分支', names: matches.filter(name => remoteBranches.has(name)), Icon: Globe },
+  ];
+
+  return (
+    <>
+      <button type="button" className="wb-button graph-scope-trigger" data-testid="graph-scope-trigger"
+        aria-expanded={!!anchor} aria-haspopup="dialog" title={'查看范围 · ' + label}
+        onClick={event => anchor ? close() : setAnchor(event.currentTarget)}>
+        <ScopeIcon size={13} /><span className="wb-truncate">{label}</span><ChevronDown size={12} />
+      </button>
+      {anchor && (
+        <Popover anchor={anchor} panel label="选择提交范围" onClose={close}>
+          <div className="graph-scope-menu" onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
+            const container = event.currentTarget;
+            const controls = Array.from(container.querySelectorAll<HTMLElement>('input, button'));
+            const index = controls.indexOf(event.target as HTMLElement);
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              controls[(index + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length].focus();
+            } else if (event.key === 'Enter' && index === 0) {
+              event.preventDefault();
+              controls[1]?.click();
+            }
+          }}>
+            <label className="graph-field">
+              <Search size={13} />
+              <input autoFocus aria-label="搜索分支" data-testid="graph-scope-query" placeholder="搜索分支"
+                value={query} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <div className="graph-scope-list">
+              {!needle && <button type="button" data-testid="graph-scope-all" aria-pressed={!current && !branch}
+                onClick={() => choose('all')}>
+                <Globe size={14} />
+                <span>全部分支<small>包括远端分支、标签和其他工作区的历史</small></span>
+                {!current && !branch && <Check size={14} />}
+              </button>}
+              {showCurrent && <button type="button" data-testid="graph-scope-worktree" aria-pressed={current}
+                title={here} onClick={() => choose('current')}>
+                <GitCommitHorizontal size={14} />
+                <span className="wb-truncate">{here}<small>从当前 HEAD 回溯，包含已合并的提交</small></span>
+                {current && <Check size={14} />}
+              </button>}
+              {groups.map(({ names, Icon, label }) => names.length > 0 && (
+                <section key={label} aria-label={label}>
+                  <h4>{label}</h4>
+                  {names.map(name => (
+                    <button key={name} type="button" title={name} aria-pressed={branch === name}
+                      onClick={() => choose('all', name)}>
+                      <Icon size={13} /><span className="wb-truncate">{name}</span>
+                      {branch === name && <Check size={14} />}
+                    </button>
+                  ))}
+                </section>
+              ))}
+              {!showCurrent && !matches.length && <p role="status">没有匹配的分支</p>}
+            </div>
+            <footer>仅筛选提交，工作区保持原分支</footer>
+          </div>
+        </Popover>
+      )}
+    </>
+  );
+}
+
 export function GraphFilterBar({
   worktree,
   values,
   availableBranches,
+  remoteBranches,
   commitCount,
   hasWip,
   hasMore,
@@ -83,10 +179,6 @@ export function GraphFilterBar({
   const activeFilterCount = countActiveGraphFilters(values);
 
   const fieldCount = FIELDS.filter(({ name }) => values[name].trim()).length;
-  const branchLabel = worktree.detached
-    ? `detached@${worktree.headShortSha ?? 'HEAD'}`
-    : worktree.branch || worktree.headShortSha || 'HEAD';
-
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     onChange(values, true);
@@ -103,20 +195,8 @@ export function GraphFilterBar({
   return (
     <div data-testid="graph-filter-bar" className="graph-filters">
       <div className="wb-row graph-scope-row">
-        <div role="group" aria-label="Worktree 范围" className="wb-segment">
-          <button type="button" data-testid="graph-scope-all" aria-pressed={values.worktreeScope === 'all'}
-            onClick={() => updateField('worktreeScope', 'all', true)}>
-            <Globe size={12} />全部 Ref
-          </button>
-          <button type="button" data-testid="graph-scope-worktree" aria-pressed={values.worktreeScope === 'current'}
-            title={'仅显示此 Worktree 的提交 ' + worktree.path}
-            onClick={() => updateField('worktreeScope', 'current', true)}>
-            <GitFork size={12} />当前 Worktree
-          </button>
-        </div>
-        <span className="graph-branch wb-truncate mono" title={worktree.repoName + ' · ' + branchLabel}>
-          {worktree.repoName} · {branchLabel}
-        </span>
+        <BranchScope values={values} worktree={worktree} availableBranches={availableBranches}
+          remoteBranches={remoteBranches} onChange={onChange} />
         <button type="button" className="wb-button graph-advanced" data-testid="graph-advanced-search"
           aria-expanded={expanded} aria-controls={formId} aria-label="高级搜索"
           title={expanded ? '收起高级搜索' : '高级搜索'} onClick={() => setExpanded(open => !open)}>

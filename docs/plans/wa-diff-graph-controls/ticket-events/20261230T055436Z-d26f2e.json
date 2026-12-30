@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055436Z-d26f2e",
+  "ticket": "wa-diff-graph-controls",
+  "type": "test_lock",
+  "at": "2026-12-30T05:54:36Z",
+  "seq": 1798610076826752000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "action": "lock",
+    "reason": "已有范围按钮放入下拉菜单，聚合筛选仍覆盖全部五个字段。新复现未修改。",
+    "repro_tests": [
+      "tests/outer-loop/e2e/wa-diff-graph-controls.spec.ts"
+    ]
+  }
+}

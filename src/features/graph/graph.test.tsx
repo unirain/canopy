@@ -580,11 +580,13 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     expect(receivedFilters[0]).toEqual({ skip: 0, limit: 200 });
 
     // Apply all 5 filter controls: branch, author, message, path, and worktree scope
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
+    fireEvent.click(view.getByTestId('graph-scope-worktree'));
+    fireEvent.click(view.getByTestId('graph-advanced-search'));
     typeIntoInput(view.getByTestId('graph-filter-branch'), 'feat/auth');
     typeIntoInput(view.getByTestId('graph-filter-author'), 'Alice');
     typeIntoInput(view.getByTestId('graph-filter-message'), 'rotate session');
     typeIntoInput(view.getByTestId('graph-filter-path'), 'src/auth.rs');
-    fireEvent.click(view.getByTestId('graph-scope-worktree'));
     fireEvent.submit(view.getByTestId('graph-filter-form'));
 
     await waitFor(() => {
@@ -867,6 +869,7 @@ describe('Commit Graph split and read-only detail', () => {
 
   it('navigates loaded and detached parents, then follows a Blame link without changing filters or expanding', async () => {
     const { view, detail, expand, requests } = renderGraph();
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
     fireEvent.click(view.getByTestId('graph-scope-worktree'));
     await detail.findByText('详情 Merge topic');
     fireEvent.click(detail.getByTestId('commit-detail-parent-' + BASE));
@@ -891,10 +894,14 @@ describe('Commit Graph split and read-only detail', () => {
     fireEvent.click(within(view.getByTestId('commit-blame-popover')).getByText('查看此提交'));
     await detail.findByText('详情 Older commit');
     expect(requests.at(-1)).toEqual({ kind: 'commit', sha: HISTORY });
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
     expect(view.getByTestId('graph-scope-worktree').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
     expect(expand).not.toHaveBeenCalled();
     fireEvent.click(within(detail.getByTestId('commit-detail-detached')).getByText('清空筛选'));
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
     await waitFor(() => expect(view.getByTestId('graph-scope-all').getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(view.getByTestId('graph-scope-trigger'));
     expect(detail.getByTestId('commit-detail-detached').textContent).not.toContain('清空筛选');
     fireEvent.click(detail.getByTestId('commit-detail-expand'));
     expect(expand).toHaveBeenCalledWith(HISTORY);

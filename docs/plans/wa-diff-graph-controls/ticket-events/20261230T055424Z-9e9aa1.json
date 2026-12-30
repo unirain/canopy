@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055424Z-9e9aa1",
+  "ticket": "wa-diff-graph-controls",
+  "type": "test_lock",
+  "at": "2026-12-30T05:54:24Z",
+  "seq": 1798610064349669000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "action": "unlock",
+    "reason": "用户要求改用截图中的分支范围下拉。仅迁移已有 graph.test.tsx 打开菜单和选择范围的交互步骤，保留原验证字段和断言。"
+  }
+}
