@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "20261230T025846Z-4c2698",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-30T02:58:46Z",
+  "seq": 1798599526213937000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "check",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "34425e8412ce1ecf540dc7848aa91e99e750d437",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-check-34425e84.md",
+    "note": "独立只读审核通过，指纹一致，0 越界或漂移。154 Rust、额外 IPC 1、前端 120、功能 94、无头 WebKit 81 和 52、补充交互 6 组。ee1bbe4c 隐藏冒烟与五轮通过，P95 冷启动 930、刷新 331、Blame 获取最高 341.50 ms，静置最高 196.41 MB，200 帧 OFF 1/7/13、ON 8/26/28 ms。记录首次签名后冷启动与滚动后瞬时内存波动。未安装，AC-010 另记。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/acceptance-update.md",
+        "sha256": "07d0e7d11c81021dcff39ee3d8ffd94c2297548d812bcca4d46ceb576073b0c8"
+      }
+    ]
+  }
+}

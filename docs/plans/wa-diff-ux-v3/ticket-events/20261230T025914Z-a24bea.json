@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T025914Z-a24bea",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T02:59:14Z",
+  "seq": 1798599554258550000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "GATE-003 approved for local macOS release by Codex under lim's 2026-12-30 delegation. Independent test 8e8ed006 and clean read-only audit 34425e84 passed. Scope and measurements match the approved supplement. Accept one initial 3297 ms launch, 416.79 MB transient after scrolling, and hidden-window measurement limits. Signed ee1bbe4c only. No auto-launch or foreground interaction; native UX and actual trial remain for normal use."
+  }
+}
