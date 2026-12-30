@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044543Z-a57e58",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:45:43Z",
+  "seq": 1798605943018088000,
+  "branch": "main",
+  "data": {
+    "text": "本机安装已完成。arm64 已安装可执行文件与五轮受测版本一致，SHA-256 为 bfad8b82cb2f18121cfbff23f589b57c80aad482128f1c386d8d949ed59a5fd8。验证签名、旧版本备份和数据库快照，未启动或退出用户应用。"
+  }
+}

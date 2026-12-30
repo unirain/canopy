@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044543Z-890287",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:45:43Z",
+  "seq": 1798605943593279000,
+  "branch": "main",
+  "data": {
+    "phase": "Done",
+    "reason": "独立核验、合入和本机发布均已完成。下次正常启动生效。"
+  }
+}

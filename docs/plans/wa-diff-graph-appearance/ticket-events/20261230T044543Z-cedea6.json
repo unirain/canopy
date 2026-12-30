@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044543Z-cedea6",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "handoff",
+  "at": "2026-12-30T04:45:43Z",
+  "seq": 1798605943120811000,
+  "branch": "main",
+  "data": {
+    "summary": "根据当前 Worktree 状态动态进入改动或提交图，优化七列、折叠高级搜索，统一 GitHub Desktop 字体，提供跟随系统和五款主题。已合入本地 main 并完成无打扰安装。",
+    "next_steps": [],
+    "blockers": []
+  }
+}

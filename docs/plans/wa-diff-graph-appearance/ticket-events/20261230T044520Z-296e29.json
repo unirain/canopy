@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044520Z-296e29",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "integrated",
+  "at": "2026-12-30T04:45:20Z",
+  "seq": 1798605920092509000,
+  "branch": "main",
+  "data": {
+    "branch": "feat/graph-appearance",
+    "into": "main",
+    "commit": "88341a0d37316b273d71d01d89910c98bd1b5d46"
+  }
+}
