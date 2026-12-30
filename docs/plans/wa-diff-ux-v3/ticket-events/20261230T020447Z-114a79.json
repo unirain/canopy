@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T020447Z-114a79",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T02:04:47Z",
+  "seq": 1798596287712613000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "Red regression 2026-12-30. New UX v3 End test failed in 3 views with 420 lines, 105 edits. Preserve all existing cases and lock the added test before repairs."
+  }
+}
