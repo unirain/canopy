@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T082313Z-0a756e",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "verification",
+  "at": "2026-12-30T08:23:13Z",
+  "seq": 1798618993263247000,
+  "branch": "main",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "bdb6c56432b308092dc8d810b900fd9da921e12e",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-toolbar/local/reviews/wa-diff-graph-toolbar-test-bdb6c564.md",
+    "note": "延迟 checkout 跨模式禁用 Push、Pull 和安全强推，成功、拒绝与钩子失败均按实际分支恢复。WebKit 14/14、Bun 58/58、临时 Git 6/6，构建和测试边界通过。",
+    "mandate_docs": []
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T082454Z-fb1523",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "verification",
+  "at": "2026-12-30T08:24:54Z",
+  "seq": 1798619094780600000,
+  "branch": "main",
+  "data": {
+    "stage": "check",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "bdb6c56432b308092dc8d810b900fd9da921e12e",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-toolbar/local/reviews/wa-diff-graph-toolbar-check-bdb6c564.md",
+    "note": "两轮阻塞项关闭。提交图切换前按路径锁定跨模式同步，刷新失败可重试，拒绝和钩子失败按实际分支恢复。401 条历史按 200 续载，定向 4/4 通过，指纹一致。",
+    "mandate_docs": []
+  }
+}
