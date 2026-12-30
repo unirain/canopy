@@ -43,7 +43,7 @@ Whenever a change touches UI surfaces (`.html`, `.css`, `.scss`, `.jsx`, `.tsx`,
 
 - **Reference baseline**: approved mock path, design spec, or before-screenshot.
 - **Viewports & states**: target desktop/mobile viewports (e.g., `1440x900`, `390x844`), themes, and states (default, empty, loading, error, overflow).
-- **Inner-loop iteration**: Builder uses an available browser/screenshot tool (Playwright, Chrome DevTools MCP, or built-in browser tool) to iterate `implement → screenshot → compare → adjust` for **2–3 rounds**, saving screenshots locally under `<state-dir>/reviews/screenshots/<ticket-id>-<state>.png` (never commit binary screenshots to Git unless golden visual tests are planned).
+- **Inner-loop iteration**: Builder uses an available browser/screenshot tool (Playwright, Chrome DevTools MCP, or built-in browser tool) to iterate `implement → screenshot → compare → adjust` for **2–3 rounds**, saving screenshots locally under `<main-worktree>/docs/plans/<ticket-id>/local/screenshots/<ticket-id>-<state>.png` (resolve via `tickets.py path <ticket-id> --screenshots`; never commit binary screenshots to Git unless golden visual tests are planned).
 - **Outer-loop visual check**: `independent-test` (or `lite-verifier`) starts the real app/page, verifies zero console/network errors, captures fresh screenshots, and records results under `### Visual / UI Verification`. Only move visual verification into `What Was NOT Tested` when no browser/screenshot tooling exists in the runtime environment (state the exact missing capability).
 
 ## 6. Verification Tiering (`lite` / `standard` / `strict`) and Anti-Downgrade Guardrails
@@ -52,12 +52,12 @@ To keep verification thorough without turning `Verifying` into a slow serial bot
 
 | Tier | When appropriate | `Verifying` execution path |
 |---|---|---|
-| **`lite`** | Routine `fix`/`followup`, or single-module / single-`TASK` low-risk `feature` with no schema/migration, security/tenant, or cross-module contract changes and strong Builder tests | Single clean read-only **`lite-verifier`** session: starts app/CLI, exercises changed flow + **at least 2 nearest neighboring flows**, runs existing tests/lint/build, completes compact `implementation-check` + `--expect-fingerprint`, records `verify --stage check --tier lite` (skips authoring new outer-loop test files). |
-| **`standard`** *(default `feature`)* | Multi-`TASK` or cross-module features, new external contracts (API/CLI/event/schema), UI flows, or plans assigning outer-loop layers to `independent-test` | Full dual-loop isolation: **`independent-test`** (test-only write boundary, `verify --stage test --tier standard`) → **`implementation-check`** (pure read-only 3-pass audit, `verify --stage check --tier standard`). |
+| **`lite`** | Routine `fix`/`followup`, or single-module / single-`TASK` low-risk `feature` with no schema/migration, security/tenant, or cross-module contract changes and strong Builder tests | Single clean read-only **`lite-verifier`** skill (`skills/lite-verifier/SKILL.md`): exercises changed flow + **at least 2 nearest neighboring flows**, runs targeted existing tests/lint, completes compact audit + `--expect-fingerprint`, records `verify --stage check --tier lite` (skips `independent-test` unless auto-escalated). |
+| **`standard`** *(default `feature`)* | Multi-`TASK` or cross-module features, new external contracts (API/CLI/event/schema), UI flows, or plans assigning outer-loop layers to `independent-test` | Full dual-loop isolation: **`independent-test`** (test-only write boundary, `verify --stage test --tier standard`) → **`implementation-check`** (pure read-only 3-pass audit, reuses fresh `independent-test` execution evidence at the same clean `HEAD`, `verify --stage check --tier standard`). |
 | **`strict`** | Auth/permissions/tenant isolation, payments/compliance, irreversible migrations, or changes to `rules/`, `skills/`, `hooks/`, or AI guardrails | Full dual-loop (`standard`) **plus** mandatory Continuous Evals (`run_evals.py`, linked via `--eval-case`), active `pretool_guard.py`, and explicit human line-by-line review of critical-path files. |
 
 **Deterministic Auto-Escalation (`check_implementation.py`):** Even if `plan.md` declares `lite`, `check_implementation.py` sets `verification_tier.escalation_required = true` (forcing upgrade to `standard`) whenever any objective risk signal triggers:
-- Any hit on `Protected files/surfaces` or security/auth/migration/agent-config paths;
+- Any hit on `Protected files/surfaces` or real security/auth/migration/agent-config paths (repo-root `hooks/`, `rules/`, `skills/`, `.claude/`, `.codex/`, `.agents/`, `.github/workflows/`; excludes frontend `src/hooks/`);
 - More than **5** non-test files changed or changes spanning **3+** top-level modules;
 - Any `unplanned_files`, `deleted_test_files`, or `test_files_with_net_line_loss`;
 - A `feature` plan explicitly assigning outer-loop layers to `independent-test`;
