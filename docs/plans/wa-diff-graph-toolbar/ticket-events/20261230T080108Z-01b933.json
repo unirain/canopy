@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "20261230T080108Z-01b933",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "verification",
+  "at": "2026-12-30T08:01:08Z",
+  "seq": 1798617668011073000,
+  "branch": "main",
+  "data": {
+    "stage": "check",
+    "verdict": "fail-rework",
+    "scope": "fix",
+    "tier": "lite",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "a005c1482bceaee2769ccd21724536af4a121a55",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-toolbar/local/reviews/wa-diff-graph-toolbar-check-a005c148.md",
+    "note": "WebKit 模拟刷新失败复现推送目标误标。定向 Bun 30/30、WebKit 9/9 和类型检查通过。",
+    "mandate_docs": [],
+    "round": 1,
+    "blockers": [
+      "src/features/graph/GraphFilterBar.tsx:91–100 — 切换分支后刷新快照失败，工具栏仍以旧分支名放行 Push，实际目标是新分支。需先确认新分支并可重试更新。"
+    ],
+    "affected_tasks": [
+      "TASK-001"
+    ]
+  }
+}

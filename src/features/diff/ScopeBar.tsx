@@ -163,13 +163,14 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
   const setBusy = graph?.setBusy ?? setSyncing;
   const { path: worktreePath, ahead, behind, repoName } = worktree;
   const branch = worktree.branch || worktree.headShortSha || 'HEAD';
+  const pending = useRadarStore(state => state.byWorktreeId[worktree.id]?.pendingBranch);
   const blocked = worktree.conflictState.conflictedFiles.length > 0;
-  const pushBlock = blocked ? '请先解决文件冲突'
+  const pushBlock = pending ? '请先刷新工作区，确认当前分支' : blocked ? '请先解决文件冲突'
     : graph?.preview ? '请先返回当前分支 ' + branch
     : graph && worktree.detached ? '请先切换到本地分支'
     : graph && worktree.unborn ? '请先创建提交' : '';
-  const primary = ahead > 0 ? 'git_push' : behind > 0 ? 'git_pull' : 'git_fetch';
-  const title = ahead > 0 ? `↑ Push ${ahead}` : behind > 0 ? `↓ Pull ${behind}` : 'Fetch';
+  const primary = pending ? 'git_fetch' : ahead > 0 ? 'git_push' : behind > 0 ? 'git_pull' : 'git_fetch';
+  const title = pending ? 'Fetch' : ahead > 0 ? `↑ Push ${ahead}` : behind > 0 ? `↓ Pull ${behind}` : 'Fetch';
   const close = () => { setAnchor(null); setStashOpen(false); };
   const mutated = () => refreshAfterMutation(worktree, onRequestRefresh);
   useEffect(() => {
@@ -183,6 +184,13 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
 
   const sync = async (command: 'git_fetch' | 'git_push' | 'git_pull') => {
     if (busy || blocked || (command === 'git_push' && pushBlock)) return;
+    // An error banner can retry a command captured before a branch switch.
+    const current = useRadarStore.getState().byWorktreeId[worktree.id];
+    if (command !== 'git_fetch' && current && (current.pendingBranch ||
+        current.path !== worktreePath || current.branch !== worktree.branch)) {
+      showNotice('分支已变化，请刷新工作区后重试', true);
+      return;
+    }
     close();
     setBusy(true);
     try {
@@ -265,7 +273,8 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
           {([['git_fetch', 'Fetch', RefreshCw], ['git_pull', 'Pull', ArrowDown], ['git_push', 'Push', ArrowUp]] as const)
             .filter(([command]) => !graph || command === 'git_pull')
             .map(([command, name, Icon]) => <button key={command} data-testid={`git-op-${name.toLowerCase()}`}
-              disabled={busy || blocked || graph?.preview} onClick={() => void sync(command)}>
+              disabled={busy || blocked || graph?.preview || (command !== 'git_fetch' && !!pending)}
+              onClick={() => void sync(command)}>
               <Icon size={14} />{name}{graph && behind > 0 && ` ↓ ${behind}`}
             </button>)}
           <hr />
@@ -295,7 +304,8 @@ export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
   useEffect(() => { setAnchor(null); }, [worktree?.path, mode]);
   if (!worktree) return null;
   const IdentityIcon = mode === 'graph' ? FolderGit2 : GitBranch;
-  const identity = `${worktree.repoName} / ${worktree.branch || worktree.headShortSha || 'HEAD'}`;
+  const identity = byId[worktree.id]?.pendingBranch ? worktree.repoName + ' / 待刷新'
+    : `${worktree.repoName} / ${worktree.branch || worktree.headShortSha || 'HEAD'}`;
 
   return (
     <header data-testid="workbench-topbar" className="wb-topbar">

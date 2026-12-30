@@ -89,10 +89,9 @@ function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
     setBusy(true);
     try {
       await invoke('switch_branch', { worktreePath: worktree.path, name });
-      // Keep Push unavailable until the workspace snapshot reflects the new HEAD.
-      await useRadarStore.getState().refreshWorkspace();
+      const confirmed = await useRadarStore.getState().refreshSwitchedBranch(worktree, name);
       refreshAfterMutation(worktree, () => choose('current'));
-      showNotice(`已切换到 ${name}`);
+      if (confirmed) showNotice(`已切换到 ${name}`);
     } catch (err) {
       close();
       reportError(normalizeAppError(err));
@@ -197,6 +196,11 @@ export function GraphFilterBar({
   const formId = useId();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pending = useRadarStore(state => state.byWorktreeId[worktree.id]?.pendingBranch);
+  const refresh = () => {
+    if (pending) void useRadarStore.getState().refreshSwitchedBranch(worktree, pending);
+    onRefresh();
+  };
   const branch = values.branch.trim();
   const preview = !!branch && branch !== worktree.branch;
   const fieldCount = countActiveGraphFilters(values);
@@ -224,8 +228,15 @@ export function GraphFilterBar({
             {hasWip && <i aria-label="待提交" />}
           </span>
           <ChevronRight size={13} />
-          <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange}
-            busy={busy} setBusy={setBusy} />
+          {pending ? (
+            <button className="wb-button wb-caution" disabled={busy} type="button" data-testid="graph-branch-retry"
+              title={`正在确认分支 ${pending}，点击重新刷新工作区`} onClick={refresh}>
+              <RefreshCw size={13} /><span className="wb-truncate">{busy ? '刷新中…' : '重试刷新分支'}</span>
+            </button>
+          ) : (
+            <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange}
+              busy={busy} setBusy={setBusy} />
+          )}
         </div>
         <SyncButton worktree={worktree} graph={{ preview, busy, setBusy }} onRequestRefresh={() => {
           void useRadarStore.getState().refreshWorkspace();
@@ -242,7 +253,7 @@ export function GraphFilterBar({
           {canReset && <button type="button" className="wb-button" data-testid="graph-clear-filters"
             title="清空筛选" aria-label="清空筛选" onClick={onClear}><FilterX size={14} /></button>}
           <button type="button" className="wb-button" data-testid="graph-refresh-btn"
-            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading} onClick={onRefresh}>
+            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading || busy} onClick={refresh}>
             <RefreshCw size={14} />
           </button>
         </div>

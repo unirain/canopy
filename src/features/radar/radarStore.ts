@@ -225,7 +225,8 @@ export interface RadarState {
   roots: WorkspaceRoot[];
   repoIds: string[];
   reposById: Record<string, NormalizedRepo>;
-  byWorktreeId: Record<string, WorktreeSummary>;
+  // A successful checkout invalidates the old branch until a fresh scan or watcher update.
+  byWorktreeId: Record<string, WorktreeSummary & { pendingBranch?: string }>;
   worktreeIdByPath: Record<string, string>;
   defaultEditorId?: string;
   editors: ExternalEditor[];
@@ -256,6 +257,7 @@ export interface RadarState {
 
   loadWorkspace: (options?: { cachedFirst?: boolean }) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
+  refreshSwitchedBranch: (tree: WorktreeSummary, name: string) => Promise<boolean>;
   pickFoldersForIntake: () => Promise<void>;
   handleDropIntake: (outcome: IntakeOutcome) => void;
   confirmWorkspaceIntake: (choices: IntakeParentChoice[]) => Promise<void>;
@@ -394,6 +396,22 @@ export const useRadarStore = create<RadarState>((set, get) => ({
   refreshWorkspace: () => {
     useBlameStore.getState().evictAll();
     return runWorkspaceCommand('refresh_workspace');
+  },
+  refreshSwitchedBranch: async ({ id, path }, name) => {
+    // refreshWorkspace reports failures in the store rather than rejecting.
+    // Keep the guard on the worktree across tab changes and failed rescans.
+    const confirmed = () => {
+      const tree = get().byWorktreeId[id];
+      if (!tree || tree.path !== path) return false;
+      if (!tree.detached && tree.branch === name) return true;
+      if (tree.pendingBranch !== name) {
+        set(state => ({ byWorktreeId: { ...state.byWorktreeId, [id]: { ...tree, pendingBranch: name } } }));
+      }
+      return false;
+    };
+    confirmed();
+    await get().refreshWorkspace();
+    return confirmed();
   },
   removeWorkspaceRoot: (rootId) => runWorkspaceCommand('remove_workspace_root', { rootId }),
   removeRepo: async (repoId) => {
