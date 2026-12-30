@@ -30,6 +30,13 @@ test.beforeEach(async ({ page }) => {
       __TAURI_INTERNALS__: {
         transformCallback: () => ++next, unregisterCallback() {},
         async invoke(command: string, args: { handler: number; name: string; filter: { skip: number; limit: number } }) {
+          if (command === 'refresh_workspace' && sessionStorage.getItem('failRefreshOnBranch') === wt.branch) {
+            sessionStorage.removeItem('failRefreshOnBranch');
+            throw new Error('刷新工作区失败');
+          }
+          if (command === 'git_push' || command === 'git_pull') {
+            sessionStorage.setItem('lastSync', command + ' ' + wt.branch);
+          }
           switch (command) {
             case 'plugin:event|listen': return args.handler;
             case 'get_workspace_snapshot':
@@ -164,4 +171,41 @@ test('switching branches at the same commit refreshes the toolbar, refs and Push
   await id('graph-push').click();
   await expect(id('graph-push')).toHaveText('Push');
   await expect(id('graph-fetch')).toBeEnabled();
+});
+
+test('a failed refresh after checkout blocks Push and Pull until retry confirms the branch', async ({ page }) => {
+  const id = (key: string) => page.getByTestId(key);
+  const lastSync = () => page.evaluate(() => sessionStorage.getItem('lastSync'));
+  await page.evaluate(() => sessionStorage.setItem('failRefreshOnBranch', 'feature/search'));
+  await expect(id('graph-push')).toHaveAttribute('title', 'Push · master');
+  await id('graph-scope-trigger').click();
+  await page.getByRole('button', { name: '切换到 feature/search', exact: true }).click();
+  await expect(page.locator('.wa-graph-row .graph-refs').first()).toContainText('feature/search');
+  await expect(id('graph-branch-retry')).toBeEnabled();
+  await expect(id('graph-push')).toBeDisabled();
+  await expect(id('graph-push')).not.toHaveAttribute('title', /master/);
+  await id('sync-dropdown').click();
+  await expect(id('git-op-pull')).toBeDisabled();
+  await expect(id('git-op-force-push-lease')).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await id('mode-tab-diff').click();
+  await expect(id('sync-primary')).toHaveText('Fetch');
+  await id('sync-dropdown').click();
+  await expect(id('git-op-push')).toBeDisabled();
+  await expect(id('git-op-pull')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await id('mode-tab-graph').click();
+  await expect(id('graph-push')).toBeDisabled();
+  expect(await lastSync()).toBeNull();
+
+  await id('graph-branch-retry').click();
+  await expect(id('graph-scope-trigger')).toHaveText('feature/search');
+  await expect(id('graph-push')).toHaveAttribute('title', 'Push · feature/search');
+  await id('sync-dropdown').click();
+  await expect(id('git-op-pull')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await id('graph-push').click();
+  await expect.poll(lastSync).toBe('git_push feature/search');
+  await expect(id('graph-push')).toHaveText('Push');
 });

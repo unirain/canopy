@@ -524,6 +524,9 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('amend-confirm-checkbox').check();
         await expect(id('commit-submit-btn')).toBeEnabled();
         await id('radar-worktree-ahead').click();
+        await expect(id('graph-push')).toContainText('4');
+        await expect(id('graph-fetch')).toBeEnabled();
+        await id('mode-tab-diff').click();
         await expect(id('sync-primary')).toHaveText('↑ Push 4');
         await id('radar-worktree-alpha').click();
         await id('git-op-branches-btn').click();
