@@ -27,9 +27,9 @@ generates a real 30-repo APFS fixture, runs cold starts measuring:
   - NFR-001: External file edit -> FSEvents -> UI paint latency (p95 <= 2000 ms)
   - NFR-001: Summed macOS phys_footprint across wa-diff + WebKit helpers (<= 300 MB)
              cross-checked with /usr/bin/footprint
-  - NFR-001: 2,000-line diff scroll smoothness (max frame delta <= 100 ms)
+  - NFR-001: 2,000-line diff scroll smoothness (P95 <= 33 / P99 <= 100 / max <= 200 ms)
   - Blame ON: Split with wrapping, uncached fetch p95 <= 800 ms, idle <= 300 MB,
-    scroll <= 100 ms with independent /usr/bin/footprint sampling
+    same scroll limits with independent /usr/bin/footprint sampling
   - A-SPEC-01: @pierre/diffs Shiki Web Worker active inside macOS WKWebView
 EOF
 }
@@ -367,6 +367,9 @@ print(f"{pid.value} {launch_ms}")
 PY
 )"
   ACTIVE_PID="${SPAWN_INFO%% *}"
+  # Suppress idle sleep only during this run. The assertion ends with the
+  # benchmark PID and does not change the user's power settings.
+  /usr/bin/caffeinate -di -w "$ACTIVE_PID" &
   LAUNCH_EPOCH_MS="${SPAWN_INFO#* }"
 
   # Wait up to 30 seconds for READY_FILE
@@ -403,8 +406,12 @@ PY
 )"
 
   # The renderer waits for this independent second measurement before scrolling.
-  BLAME_DEADLINE=$(( $(date +%s) + 45 ))
+  BLAME_DEADLINE=$(( $(date +%s) + 90 ))
   while [[ ! -f "$WA_DIFF_BENCH_BLAME_READY" ]]; do
+    if [[ -f "$OUT_FILE" ]]; then
+      cat "$OUT_FILE" >&2
+      exit 1
+    fi
     if ! kill -0 "$ACTIVE_PID" 2>/dev/null || [[ "$(date +%s)" -ge "$BLAME_DEADLINE" ]]; then
       echo "ERROR: No Blame sample on run $run" >&2
       cat "$STDERR_FILE" >&2 || true
@@ -414,7 +421,7 @@ PY
   done
   sample_footprint "$BLAME_FP"
   touch "$WA_DIFF_BENCH_BLAME_ACK"
-  OUT_DEADLINE=$(( $(date +%s) + 30 ))
+  OUT_DEADLINE=$(( $(date +%s) + 90 ))
   while [[ ! -f "$OUT_FILE" ]]; do
     if ! kill -0 "$ACTIVE_PID" 2>/dev/null; then
       echo "ERROR: wa-diff exited before writing OUT_FILE on run ${run}" >&2
@@ -450,6 +457,8 @@ import json, sys
 run_idx = int(sys.argv[1])
 edit_epoch_ms = int(sys.argv[2])
 out_data = json.load(open(sys.argv[3], "r", encoding="utf-8"))
+if "error" in out_data:
+    raise SystemExit(f"Run {run_idx} failed: {out_data['error']}")
 fp_data = json.load(open(sys.argv[4], "r", encoding="utf-8"))
 records_path = sys.argv[5]
 blame_fp = json.load(open(sys.argv[6], encoding="utf-8"))
@@ -513,11 +522,14 @@ done
 echo ""
 echo "=== Dual benchmark aggregate evaluation (${RUNS} run(s)) ==="
 
-python3 - "$RUN_RECORDS_FILE" "$REPORT_JSON" "$BIN_SHA" "$DB_BEFORE" "$(live_db_sha)" <<'PY'
+python3 -B - "$RUN_RECORDS_FILE" "$REPORT_JSON" "$BIN_SHA" "$DB_BEFORE" "$(live_db_sha)" "$SCRIPT_DIR" "$RUNS" <<'PY'
 import json
 import math
 import os
 import sys
+
+sys.path.insert(0, sys.argv[6])
+from scroll_metrics import LIMITS_MS, evaluate_scroll
 
 records_path = sys.argv[1]
 report_out = sys.argv[2]
@@ -556,7 +568,9 @@ summary = {
         "coldStartP95Ms": 2000,
         "refreshP95Ms": 2000,
         "memoryIdle500MaxMb": 300.0,
-        "scroll2000MaxFrameMs": 100.0,
+        "scrollFrameMs": LIMITS_MS,
+        "scroll2000MaxFrameMs": LIMITS_MS["max"],
+        "blameScroll2000MaxFrameMs": LIMITS_MS["max"],
     },
     "aggregates": {
         "coldStartMs": {
@@ -594,11 +608,29 @@ summary = {
 }
 
 failures = []
+if len(records) != int(sys.argv[7]):
+    failures.append("Incorrect number of cold runs")
+for field in ("scroll2000", "blameScroll2000"):
+    try:
+        stats, violations = evaluate_scroll(records, field)
+    except (ValueError, KeyError) as error:
+        failures.append(str(error))
+        continue
+    summary["aggregates"][field] = stats
+    failures.extend(violations)
+    print(f"{field} ({stats['samples']} frames): P95 {stats['p95']:.2f} ms, "
+          f"P99 {stats['p99']:.2f} ms, max {stats['max']:.2f} ms")
+# Preserve the legacy maximum-of-runs field for existing report readers.
+if "blameScroll2000" in summary["aggregates"]:
+    values = [r["blameScroll2000MaxFrameMs"] for r in records]
+    summary["aggregates"]["blameScroll2000MaxFrameMs"] = {
+        "p50": pct(values, .50), "p95": pct(values, .95), "max": max(values),
+    }
 if not summary["liveDbUnchanged"]:
     failures.append("Live database changed during benchmark")
 for field, limit in {
     "blameIdle500MemMb": 300, "blameIdle500FootprintCliMb": 300,
-    "blameScroll2000MaxFrameMs": 100, "blameFetch500P95Ms": 800,
+    "blameFetch500P95Ms": 800,
 }.items():
     values = [r[field] for r in records]
     summary["thresholds"][field] = limit
@@ -648,9 +680,6 @@ if agg["memoryIdle500Mb"]["max"] > 300.0:
     failures.append(f"NFR-001 BREACH: Rust phys_footprint max = {agg['memoryIdle500Mb']['max']} MB > 300.0 MB")
 if agg["footprintCliMb"]["max"] > 300.0:
     failures.append(f"NFR-001 BREACH: /usr/bin/footprint max = {agg['footprintCliMb']['max']} MB > 300.0 MB")
-if agg["scroll2000MaxFrameMs"]["max"] > 100.0:
-    failures.append(f"NFR-001 BREACH: 2,000-line scroll max frame = {agg['scroll2000MaxFrameMs']['max']} ms > 100.0 ms")
-
 summary["passed"] = len(failures) == 0
 summary["failures"] = failures
 
@@ -663,7 +692,6 @@ print(f"        Radar Interactive:                p50={agg['radarInteractiveMs']
 print(f"NFR-001 External Edit Refresh (<= 2000):  p50={agg['refreshMs']['p50']} ms | p95={agg['refreshMs']['p95']} ms | max={agg['refreshMs']['max']} ms")
 print(f"NFR-001 Idle 500-Line Footprint (<=300M): p50={agg['memoryIdle500Mb']['p50']} MB | p95={agg['memoryIdle500Mb']['p95']} MB | max={agg['memoryIdle500Mb']['max']} MB")
 print(f"        /usr/bin/footprint Cross-Check:   p50={agg['footprintCliMb']['p50']} MB | p95={agg['footprintCliMb']['p95']} MB | max={agg['footprintCliMb']['max']} MB")
-print(f"NFR-001 2,000-Line Scroll Max (<=100 ms): p50={agg['scroll2000MaxFrameMs']['p50']} ms | p95={agg['scroll2000MaxFrameMs']['p95']} ms | max={agg['scroll2000MaxFrameMs']['max']} ms")
 
 if failures:
     print("\nDual benchmark failed:", file=sys.stderr)

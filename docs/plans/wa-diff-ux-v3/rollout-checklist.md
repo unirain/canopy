@@ -4,44 +4,24 @@
 
 ## 构建和复核
 
-在仓库根目录使用 Bash 运行。每次重建后，重新核对候选包 SHA-256 并使用同一份可执行文件完成验收。
+在仓库根目录使用 Bash 运行。每次重建后，重新核对候选程序 SHA-256 为 `9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3`，使用 [2026-12-30 补充决定](acceptance-update.md) 的分级标准。下表为本机构建验证。发布前须核对独立测试与只读审核结论。
 
-~~~bash
-set -euo pipefail
-export APP="$PWD/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/wa-diff.app"
-bun run tauri build --target aarch64-apple-darwin
-codesign --force --deep --sign - "$APP"
-codesign --verify --deep --strict --verbose=2 "$APP"
-lipo -archs "$APP/Contents/MacOS/wa-diff"
-shasum -a 256 "$APP/Contents/MacOS/wa-diff"
-scripts/audit/check_licenses.sh
-scripts/bench/run_30repo_bench.sh --smoke --no-build --app "$APP"
-scripts/bench/run_30repo_bench.sh --runs 5 --no-build --app "$APP" --report .codex/tickets/reviews/wa-diff-ux-v3-bench-release.json
-cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hardening_integration prescan_30_real_repositories -- --nocapture
-~~~
-
-## 验收数据
-
-候选包 SHA-256 为 `0ceb37f0b7769cd028caf3aa3c0bfed5f4aa8f4597f010a80cad22232dc7e980`。当前记录只限于候选包，不能作为安装授权。正式发布须另行查验最新的独立报告。
-
-使用 Apple Silicon、1280×800 Retina、30 个 APFS 仓库、34 个 Worktree 和 10 个有改动的仓库。两个目标文件各有 10 次不同时间和作者的提交。关闭 Blame 的冷启动、静置、外部编辑和滚动全部完成后才启动第二阶段，启用 Split 和自动换行。两组静置时间均为 3.5 秒。共用原 16 ms、40 步、强制布局的计时方案。有刷新回调时主动使用该算法会标记 `timer_requested`，无回调时标记 `timer_display_asleep`。使用 `--sampling auto` 可根据回调状态自动选择 rAF 或计时器。每轮启动前最多等 60 秒让其他 CPU 工作结束，启动后不重试、不去除慢帧。保留日常用户环境，仅把本应用的数据库和日志目录隔离到临时目录。
-
-| 指标 | v2 基线 | v3 第一组 5 轮 | v3 第二组 5 轮 | 上限 |
+| 指标 | v2 关闭 | v3 关闭 | v3 开启 | 上限 |
 |---|---:|---:|---:|---:|
-| 冷启动 p50 / p95，ms | 599 / 663 | 1052 / 1727 | 1340 / 1522 | p95 2000 |
-| 外部改动刷新 p50 / p95，ms | 337 / 349 | 333 / 450 | 341 / 634 | p95 2000 |
-| 关闭 Blame，500 行静置峰值，Rust / footprint，MB | 145.13 / 210.46 | 310.08 / 281.52 | 308.77 / 304.24 | 300 |
-| 开启 Blame，500 行静置峰值，Rust / footprint，MB | — | 240.02 / 240.02 | 238.54 / 238.54 | 300 |
-| 关闭 Blame，2000 行最长滚动耗时，ms | 2 | 39 | 211 | 100 |
-| 开启 Blame，2000 行最长滚动耗时，ms | — | 22 | 484 | 100 |
-| 每轮 5 次未缓存 Blame 的最高 p95，ms | — | 156.68 | 322.70 | 800 |
-| 30 仓库发现 p95，ms | 0.541 | 0.898 | 0.604 | 1500 |
+| 冷启动 p50 / p95，ms | 599 / 663 | 820 / 1012 | 共用启动 | p95 2000 |
+| 外部刷新 p50 / p95，ms | 337 / 349 | 336 / 346 | 共用刷新 | p95 2000 |
+| 500 行静置峰值，Rust / footprint，MB | 145.13 / 210.46 | 207.05 / 206.83 | 283.04 / 282.94 | 300 |
+| 2000 行滚动 P95，ms | 未记录 | 2 | 9 | 33 |
+| 2000 行滚动 P99，ms | 未记录 | 10 | 21 | 100 |
+| 2000 行滚动最大值，ms | 2 | 12 | 22 | 200 |
+| 未缓存 Blame 的最高 p95，ms | — | — | 51.68 | 800 |
+| 30 仓库发现 p95，ms | 0.541 | 2.279 | 共用发现 | 1500 |
 
-**结果与风险**
-
-- 两组均有超限，暂缓安装。首次签名启动另测到 2861 ms，第二次冒烟为 1056 ms。快速滚动结束时常规渲染路径的瞬时内存峰值约 1187 MB，表中列出的是静置时的进程组总量。仓库发现时间来自同版本扫描代码的两次独立五轮测试。
-- 原始数据在主工作区 `.codex/tickets/reviews/` 下的 `wa-diff-ux-v3-data-only-release.json` 和 `wa-diff-ux-v3-standard-release.json`。两次测试中数据库 SHA-256 均未改变。旧版同时运行的早期样本曾测到仓库记录时间戳变化，数据库完整性检查为 ok，该样本未用于本次比较。
-- 首轮复核发现 Hunk 按钮裁切，已将横向滚动限制在代码区域。第二轮发现 WebKit 横向滚动条会拦截末行点击，已保留底部空间。锁定的四个验收测试文件未发生变化。
+- 在 1280×800 Retina 上测量 30 个 APFS 仓库、34 个 Worktree、10 个有改动的仓库。首轮冒烟与五轮独立启动均通过。两种模式分别汇总 5 × 40 帧，按原始值排序取第 190、198 和 200 项，表格数值已四舍五入。运行 `python3 -B scripts/bench/test_scroll_metrics.py` 可验证判定边界。旧报告缺少逐帧数据，不能用各轮最大值重新推算。
+- 采用固定 16 ms 间隔、40 步强制布局，测量主线程耗时。v2 为 `timer_display_asleep`，本次五轮为 `timer_requested`。若需使用可见窗口的刷新回调，追加 `--sampling auto`。测试期间仅临时阻止系统空闲睡眠，测试进程结束后解除。脚本等待测试进程报告的超时与各项性能门槛分别判定。每轮启动前最多等待 60 秒避开其他 CPU 工作。启动后不重试、不剔除慢帧。
+- 关闭 Blame 的启动、刷新、静置及滚动完成后才加载 Blame。开启时使用 Split 和自动换行，两侧各来自真实 Git 数据，静置均等待 3.5 秒。快速滚动结束时常规渲染路径瞬时读数最高约 1221 MB，需留意大文件连续切换时的内存压力。表中 300 MB 对应 500 行静置时应用及辅助进程合计。
+- 原始证据在主工作区 `.codex/tickets/reviews/wa-diff-ux-v3-graded-release.json`。运行时只隔离应用数据和日志，真实库 SHA-256 未变。之前的 0ceb37f0 候选在不同负载下有超时和长帧记录，旧数据仍保留。
+- 长文件复现覆盖 420 行、105 处改动，连续、单文件、提交详情首次 End 均可看到第 420 行。复测需检查 Home、滚轮、切换换行、横向滚动后点击末行，以及 WebKit 页面错误。
 
 ## 备份与安装
 
@@ -55,7 +35,7 @@ LIVE=/Applications/wa-diff.app
 SUPPORT="$HOME/Library/Application Support/wa-diff"
 DB="$SUPPORT/wa-diff.db"
 OLD=7191935922500b050f786520bd311527701a8d167489c21a119f712d9244cc0f
-NEW=0ceb37f0b7769cd028caf3aa3c0bfed5f4aa8f4597f010a80cad22232dc7e980
+NEW=9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3
 if pgrep -x wa-diff >/dev/null; then echo "请先退出 wa-diff" >&2; exit 1; fi
 test -d "$LIVE" && test ! -L "$LIVE" || exit 1
 test -f "$DB"

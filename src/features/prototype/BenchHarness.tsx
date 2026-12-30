@@ -78,6 +78,8 @@ interface BenchFsRefreshEvent {
 interface ScrollBenchMetrics {
   maxFrameMs: number;
   p95FrameMs: number;
+  p99FrameMs: number;
+  frameTimesMs: number[];
   avgFrameMs: number;
   framesMeasured: number;
   scrollDistancePx: number;
@@ -133,7 +135,11 @@ function flushLayoutTurn(): Promise<void> {
     void document.body.offsetHeight;
     if (typeof MessageChannel !== 'undefined') {
       const ch = new MessageChannel();
-      ch.port1.onmessage = () => resolve();
+      ch.port1.onmessage = () => {
+        ch.port1.close();
+        ch.port2.close();
+        resolve();
+      };
       ch.port2.postMessage(null);
     } else {
       setTimeout(resolve, 0);
@@ -268,6 +274,8 @@ async function runProgrammaticScrollBench(scrollEl: HTMLElement, timerSampling =
   return {
     maxFrameMs,
     p95FrameMs: percentile(sorted, 0.95),
+    p99FrameMs: percentile(sorted, 0.99),
+    frameTimesMs: deltas,
     avgFrameMs,
     framesMeasured: deltas.length,
     scrollDistancePx: maxTop * 2,
@@ -403,6 +411,8 @@ function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string)
         let measuredScroll: ScrollBenchMetrics = {
           maxFrameMs: 0,
           p95FrameMs: 0,
+          p99FrameMs: 0,
+          frameTimesMs: [],
           avgFrameMs: 0,
           framesMeasured: 0,
           scrollDistancePx: 0,
@@ -503,6 +513,13 @@ function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string)
         const msg = err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : JSON.stringify(err);
         logBenchUi(`refresh/scroll error: ${msg}`);
         setErrorMsg(msg);
+        // Return a terminal error to the launcher instead of leaving it
+        // waiting for a success signal that can no longer arrive.
+        if (payloadRef.current?.automatedMode) {
+          await invoke('run_bench_scan', {
+            rootPath: '', signal: 'report', reportJson: JSON.stringify({ error: msg }),
+          });
+        }
       }
     },
     [captureWorkerHealth, waitForNextRenderReady]
@@ -799,7 +816,8 @@ function BenchHarnessInner({ onWorkerError }: { onWorkerError: (message: string)
           </span>
           <span
             className={`badge mono ${
-              scrollMetrics && scrollMetrics.maxFrameMs <= 100 ? 'badge-add' : ''
+              scrollMetrics && scrollMetrics.p95FrameMs <= 33 &&
+                scrollMetrics.p99FrameMs <= 100 && scrollMetrics.maxFrameMs <= 200 ? 'badge-add' : ''
             }`}
             data-testid="bench-scroll"
           >
