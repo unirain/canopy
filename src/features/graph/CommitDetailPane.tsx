@@ -168,6 +168,9 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
   const { bundle, scope, error, retry } = useCommitDetail(props);
   const wip = scope?.kind === 'uncommitted';
   const commit = wip ? null : bundle?.commitMeta ?? node;
+  const committedAt = node?.committedAt ?? commit?.committedAt;
+  const timestamp = committedAt ?? commit?.timestamp;
+  const date = timestamp != null ? new Date(timestamp * 1000) : null;
   const body = bundle?.commitMeta?.body?.trim();
   const parents = commit?.parents ?? node?.parents ?? [];
   const subject = wip ? zhCN.uncommitted : commit?.subject ?? sha ?? '';
@@ -203,9 +206,11 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
             {commit && (
               <div className="wb-row">
                 <span>{commit.authorName}{commit.authorEmail && ' <' + commit.authorEmail + '>'}</span>
-                {commit.timestamp > 0 && <time title="提交时间">
-                  {new Date((node?.committedAt ?? commit.timestamp) * 1000).toLocaleString('zh-CN')}
-                </time>}
+                {date && Number.isFinite(date.getTime()) && (
+                  <time title={committedAt != null ? '提交时间' : '作者时间'}>
+                    {date.toLocaleString('zh-CN')}
+                  </time>
+                )}
               </div>
             )}
             <div className="wb-row">

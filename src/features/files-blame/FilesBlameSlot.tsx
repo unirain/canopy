@@ -333,7 +333,7 @@ export function FilesBlameSlot({
                 fontSize: 11,
                 fontWeight: drawerView === 'blame' ? 600 : 500,
                 background: drawerView === 'blame' ? 'var(--accent-hover)' : 'transparent',
-                color: drawerView === 'blame' ? '#ffffff' : 'var(--text-secondary)',
+                color: drawerView === 'blame' ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}
             >
               <GitCommitHorizontal size={11} />
@@ -357,7 +357,7 @@ export function FilesBlameSlot({
                 fontSize: 11,
                 fontWeight: drawerView === 'history' ? 600 : 500,
                 background: drawerView === 'history' ? 'var(--accent-hover)' : 'transparent',
-                color: drawerView === 'history' ? '#ffffff' : 'var(--text-secondary)',
+                color: drawerView === 'history' ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}
             >
               <History size={11} />

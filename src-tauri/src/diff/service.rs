@@ -951,7 +951,7 @@ async fn commit_detail(
                 "show",
                 "-s",
                 "--no-show-signature",
-                "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%b",
+                "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%s%x1f%b",
                 resolved_sha,
                 "--",
             ],
@@ -960,8 +960,8 @@ async fn commit_detail(
     let invalid = || AppError::new(AppErrorCode::GitError, "Invalid commit metadata");
     let raw = out.stdout_lossy();
     let record = raw.strip_prefix('\x1e').ok_or_else(invalid)?;
-    let fields: Vec<_> = record.splitn(8, '\x1f').collect();
-    let [sha, short_sha, parents, author_name, author_email, timestamp, subject, body] =
+    let fields: Vec<_> = record.splitn(9, '\x1f').collect();
+    let [sha, short_sha, parents, author_name, author_email, timestamp, committed_at, subject, body] =
         fields.as_slice()
     else {
         return Err(invalid());
@@ -970,6 +970,7 @@ async fn commit_detail(
         return Err(invalid());
     }
     Ok(CommitDetailMeta {
+        committed_at: committed_at.parse().ok(),
         sha: sha.to_string(),
         short_sha: short_sha.to_string(),
         parents: parents.split_whitespace().map(str::to_owned).collect(),

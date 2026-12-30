@@ -380,6 +380,8 @@ pub struct DiffFileEntry {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommitDetailMeta {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub committed_at: Option<i64>,
     pub sha: String,
     pub short_sha: String,
     pub parents: Vec<String>,

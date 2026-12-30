@@ -202,7 +202,7 @@ export function EditConflictModal({
               data-testid="conflict-reload-disk"
               disabled={busy}
               onClick={onReloadDisk}
-              style={{ background: 'var(--accent-hover)', color: '#ffffff' }}
+              style={{ background: 'var(--accent-hover)', color: 'var(--on-accent)' }}
             >
               <RefreshCw size={13} />
               保留外部改动并重新载入

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T043423Z-3f11a7",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:34:23Z",
+  "seq": 1798605263575962000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "phase": "Verifying",
+    "reason": "真实 Git 提交详情输出作者与提交时间，历史标签和冲突按钮采用主题前景色。五款主题历史标签在生产预览中实测对比度为 6.42 至 9.2。156 个 Rust、Clippy、121 个前端及 12 个相关 WebKit 用例通过。"
+  }
+}

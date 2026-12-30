@@ -244,7 +244,7 @@ export function HistoryPanel({
               fontSize: 11,
               fontWeight: activeTab === 'file' ? 600 : 500,
               background: activeTab === 'file' ? 'var(--accent-hover)' : 'transparent',
-              color: activeTab === 'file' ? '#ffffff' : 'var(--text-secondary)',
+              color: activeTab === 'file' ? 'var(--on-accent)' : 'var(--text-secondary)',
             }}
           >
             <History size={11} />
@@ -268,7 +268,7 @@ export function HistoryPanel({
               fontSize: 11,
               fontWeight: activeTab === 'line' ? 600 : 500,
               background: activeTab === 'line' ? 'var(--accent-hover)' : 'transparent',
-              color: activeTab === 'line' ? '#ffffff' : 'var(--text-secondary)',
+              color: activeTab === 'line' ? 'var(--on-accent)' : 'var(--text-secondary)',
             }}
           >
             <Layers size={11} />

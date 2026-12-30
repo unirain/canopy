@@ -219,6 +219,7 @@ export interface DiffFileEntry {
 }
 
 export interface CommitDetailMeta {
+  committedAt?: number;
   sha: string;
   shortSha: string;
   parents: string[];
