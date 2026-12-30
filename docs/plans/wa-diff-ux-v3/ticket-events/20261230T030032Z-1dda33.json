@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T030032Z-1dda33",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T03:00:32Z",
+  "seq": 1798599632747829000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "Local release completed 2026-12-30 with owner-delegated approval. Signed arm64 ee1bbe4c installed in /Applications. Backup ux-v3-20261230-105914.4SHDPM includes verified v2 71919359 and SQLite snapshot. Five tables identical bidirectionally, both DB files 0600 and integrity ok. Installed hidden smoke passed at 1996ms cold, ON 7/25/25ms. App closed, no foreground operations, Finder/menu and seven-day live-use observations not claimed."
+  }
+}
