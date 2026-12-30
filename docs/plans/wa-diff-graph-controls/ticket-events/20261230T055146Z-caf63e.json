@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055146Z-caf63e",
+  "ticket": "wa-diff-graph-controls",
+  "type": "mandate",
+  "at": "2026-12-30T05:51:46Z",
+  "seq": 1798609906875110000,
+  "branch": "main",
+  "data": {
+    "docs": [],
+    "tasks": [
+      "TASK-001",
+      "TASK-002"
+    ],
+    "base": "82dfb8b",
+    "note": "限定提交图组件、样式和测试。保持 Git 只读查询和现有 IPC。",
+    "tier": "lite"
+  }
+}

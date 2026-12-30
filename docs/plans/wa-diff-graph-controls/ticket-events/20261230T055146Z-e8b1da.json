@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055146Z-e8b1da",
+  "ticket": "wa-diff-graph-controls",
+  "type": "created",
+  "at": "2026-12-30T05:51:46Z",
+  "seq": 1798609906493564000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "提交图列宽调整与分支范围选择",
+    "parent": "wa-diff-graph-appearance",
+    "goal": "提交图七列可拖拽调宽，尤其保证长提交信息易读；保留从右收起、折叠高级搜索，用单个下拉展示全部分支、当前分支和具体分支的历史范围。",
+    "base": "82dfb8b98297c23f4e8121ca2bd7293adc58b906"
+  }
+}
