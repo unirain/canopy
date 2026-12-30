@@ -16,31 +16,31 @@ lipo -archs "$APP/Contents/MacOS/wa-diff"
 shasum -a 256 "$APP/Contents/MacOS/wa-diff"
 scripts/audit/check_licenses.sh
 python3 -B scripts/bench/test_scroll_metrics.py
-caffeinate -du scripts/bench/run_30repo_bench.sh --smoke --no-build --app "$APP"
-caffeinate -du scripts/bench/run_30repo_bench.sh --runs 5 --no-build --app "$APP" --report .codex/tickets/reviews/wa-diff-ux-v3-bench-release.json
+scripts/bench/run_30repo_bench.sh --smoke --no-build --app "$APP"
+scripts/bench/run_30repo_bench.sh --runs 5 --no-build --app "$APP" --report .codex/tickets/reviews/wa-diff-ux-v3-bench-release.json
 cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hardening_integration prescan_30_real_repositories -- --nocapture
 ~~~
 
 ## 验收数据
 
-候选程序 SHA-256 为 `9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3`，使用 [2026-12-30 补充决定](acceptance-update.md) 的分级标准。下表为本机构建验证。发布前须核对独立测试与只读审核结论。
+候选程序 SHA-256 为 `ee1bbe4c48ef35934d6184be03b1039bdf25cf1c28a5ba16244009b810eb7d35`，使用 [2026-12-30 补充决定](acceptance-update.md) 的分级标准。下表为本机构建验证。发布前须核对独立测试与只读审核结论。
 
 | 指标 | v2 关闭 | v3 关闭 | v3 开启 | 上限 |
 |---|---:|---:|---:|---:|
-| 冷启动 p50 / p95，ms | 599 / 663 | 820 / 1012 | 共用启动 | p95 2000 |
-| 外部刷新 p50 / p95，ms | 337 / 349 | 336 / 346 | 共用刷新 | p95 2000 |
-| 500 行静置峰值，Rust / footprint，MB | 145.13 / 210.46 | 207.05 / 206.83 | 283.04 / 282.94 | 300 |
-| 2000 行滚动 P95，ms | 未记录 | 2 | 9 | 33 |
-| 2000 行滚动 P99，ms | 未记录 | 10 | 21 | 100 |
-| 2000 行滚动最大值，ms | 2 | 12 | 22 | 200 |
-| 未缓存 Blame 的最高 p95，ms | — | — | 51.68 | 800 |
+| 冷启动 p50 / p95，ms | 599 / 663 | 742 / 921 | 共用启动 | p95 2000 |
+| 外部刷新 p50 / p95，ms | 337 / 349 | 327 / 332 | 共用刷新 | p95 2000 |
+| 500 行静置峰值，Rust / footprint，MB | 145.13 / 210.46 | 202.52 / 201.72 | 194.24 / 194.24 | 300 |
+| 2000 行滚动 P95，ms | 未记录 | 1 | 8 | 33 |
+| 2000 行滚动 P99，ms | 未记录 | 2 | 19 | 100 |
+| 2000 行滚动最大值，ms | 2 | 2 | 22 | 200 |
+| 未缓存 Blame 的最高 p95，ms | — | — | 70.80 | 800 |
 | 30 仓库发现 p95，ms | 0.541 | 2.279 | 共用发现 | 1500 |
 
-- 在 1280×800 Retina 上测量 30 个 APFS 仓库、34 个 Worktree、10 个有改动的仓库。首轮冒烟与五轮独立启动均通过。两种模式分别汇总 5 × 40 帧，按原始值排序取第 190、198 和 200 项，表格数值已四舍五入。运行 `python3 -B scripts/bench/test_scroll_metrics.py` 可验证判定边界。旧报告缺少逐帧数据，不能用各轮最大值重新推算。
-- 采用固定 16 ms 间隔、40 步强制布局，测量主线程耗时。v2 为 `timer_display_asleep`，本次五轮为 `timer_requested`。若需使用可见窗口的刷新回调，追加 `--sampling auto`。测试期间仅临时阻止系统空闲睡眠，测试进程结束后解除。脚本等待测试进程报告的超时与各项性能门槛分别判定。每轮启动前最多等待 60 秒避开其他 CPU 工作。启动后不重试、不剔除慢帧。
-- 关闭 Blame 的启动、刷新、静置及滚动完成后才加载 Blame。开启时使用 Split 和自动换行，两侧各来自真实 Git 数据，静置均等待 3.5 秒。快速滚动结束时常规渲染路径瞬时读数最高约 1221 MB，需留意大文件连续切换时的内存压力。表中 300 MB 对应 500 行静置时应用及辅助进程合计。
-- 原始证据在主工作区 `.codex/tickets/reviews/wa-diff-ux-v3-graded-release.json`。运行时只隔离应用数据和日志，真实库 SHA-256 未变。之前的 0ceb37f0 候选在不同负载下有超时和长帧记录，旧数据仍保留。
-- 长文件复现覆盖 420 行、105 处改动，连续、单文件、提交详情首次 End 均可看到第 420 行。复测需检查 Home、滚轮、切换换行、横向滚动后点击末行，以及 WebKit 页面错误。
+- 使用 1280×800 Retina、30 个 APFS 仓库、34 个 Worktree 和 10 个有改动的仓库。两种模式各汇总 5 × 40 帧，对原值排序取第 190、198、200 项，表格数值已四舍五入。运行 `python3 -B scripts/bench/test_scroll_metrics.py` 验证边界。旧报告没有逐帧数据，不能从每轮最大值推算新标准。
+- 根据使用者的要求，自动基准使用隐藏且不可聚焦的原生 WKWebView。进程在自动测量期间不会激活应用，每次采样均要求窗口隐藏且无焦点。保留真实渲染、键盘交互的无头 WebKit 检查、工作线程、文件系统事件及进程组内存测量。五轮均记录为 `timer_display_asleep`，表示没有收到帧回调，按固定 16 ms 间隔强制布局和测量主线程耗时。此结果不能推断前台帧率。后台窗口的 GPU 分配也可能与前台不同。
+- 每轮启动前最多等 60 秒避开其他 CPU 工作，进程启动后不删除慢帧。仅对基准进程阻止系统空闲睡眠，不改变显示器设置。关闭 Blame 的冷启动、刷新、静置与滚动完成后才加载 Blame，开启时使用 Split 和自动换行。两组静置均等待 3.5 秒。常规渲染路径快速滚动后瞬时最高约 332 MB，300 MB 门槛用于 500 行静置。快速跨屏跳动期间源码、作者与行号即时显示，语法颜色在停止滚动时恢复。
+- 首次签名后冒烟冷启动耗时 3297 ms，超过 2000 ms。相同程序后续五轮全部通过，另一次冒烟 651 ms 通过。首次启动仍有波动风险。保留主工作区 `.codex/tickets/reviews/wa-diff-ux-v3-hidden-{smoke,release,smoke-repeat}.json`。仅隔离应用数据和日志，真实库 SHA-256 保持不变。
+- 长文件复现覆盖 420 行、105 处改动，需核验连续、单文件和提交详情中一次 End 到第 420 行、Home 回顶、滚轮、切换换行和窗口缩窄，并确认没有 ResizeObserver 页面错误。保留旧版失败记录。
 
 ## 备份与安装
 
@@ -54,7 +54,7 @@ LIVE=/Applications/wa-diff.app
 SUPPORT="$HOME/Library/Application Support/wa-diff"
 DB="$SUPPORT/wa-diff.db"
 OLD=7191935922500b050f786520bd311527701a8d167489c21a119f712d9244cc0f
-NEW=9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3
+NEW=ee1bbe4c48ef35934d6184be03b1039bdf25cf1c28a5ba16244009b810eb7d35
 if pgrep -x wa-diff >/dev/null; then echo "请先退出 wa-diff" >&2; exit 1; fi
 test -d "$LIVE" && test ! -L "$LIVE" || exit 1
 test -f "$DB"
@@ -92,10 +92,11 @@ fi
 mv "$STAGE/previous.app" "$SAVE/original.app"
 rmdir "$STAGE"
 shasum -a 256 "$LIVE/Contents/MacOS/wa-diff"
-open "$LIVE"
 ~~~
 
 ## 安装后检查
+
+本次安装只做后台校验，不自动拉起窗口。下列需要前台交互的步骤留到正常使用时验证。
 
 - 从 Finder 或 Dock 启动，核对工作区、仓库、已审阅记录、批注和默认编辑器。重启后确认记住上次可用的 Worktree。
 - 用 ⌘1 切换筛选，⌘O 打开原生选择框并取消，⌘, 打开偏好设置，⌘P 打开文件树并检查完整 Blame 和历史，Esc 返回。用 ⌘⇧N 查看全部仓库批注，⌘R 刷新。
@@ -134,7 +135,6 @@ if [[ "${RESTORE_DB:-0}" = 1 && "$(sqlite3 "$DB" 'PRAGMA integrity_check;')" != 
   chmod 600 "$DB"
 fi
 test "$(sqlite3 "$DB" 'PRAGMA integrity_check;')" = ok
-open "$LIVE"
 ~~~
 
 ## 七天实际使用记录

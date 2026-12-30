@@ -114,6 +114,12 @@ if [[ ! -x "$BIN_PATH" ]]; then
   exit 1
 fi
 
+# Never start older packages that activate a foreground window on every run.
+if ! LC_ALL=C grep -aFq WA_DIFF_HIDDEN_BENCH_V1 "$BIN_PATH"; then
+  echo "ERROR: Candidate lacks background benchmark support; rebuild it before testing." >&2
+  exit 1
+fi
+
 BIN_SHA="$(shasum -a 256 "$BIN_PATH" | cut -d ' ' -f 1)"
 echo "Executable: $BIN_PATH (sha256 $BIN_SHA)"
 live_db_sha() {
@@ -369,7 +375,7 @@ PY
   ACTIVE_PID="${SPAWN_INFO%% *}"
   # Suppress idle sleep only during this run. The assertion ends with the
   # benchmark PID and does not change the user's power settings.
-  /usr/bin/caffeinate -di -w "$ACTIVE_PID" &
+  /usr/bin/caffeinate -i -w "$ACTIVE_PID" &
   LAUNCH_EPOCH_MS="${SPAWN_INFO#* }"
 
   # Wait up to 30 seconds for READY_FILE
@@ -563,6 +569,7 @@ summary = {
     "executableSha256": sys.argv[3],
     "sampling": os.environ["WA_DIFF_BENCH_SAMPLING"],
     "isolatedAppData": True,
+    "windowMode": "hidden_nonactivating",
     "liveDbUnchanged": sys.argv[4] == sys.argv[5],
     "thresholds": {
         "coldStartP95Ms": 2000,

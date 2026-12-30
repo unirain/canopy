@@ -710,18 +710,20 @@ pub async fn run_bench_scan(
     signal: Option<String>,
     report_json: Option<String>,
 ) -> AppResult<BenchResult> {
+    let automated_mode = std::env::var_os("WA_DIFF_BENCH_ROOT").is_some();
+    if automated_mode {
+        let main = app.get_webview_window("main");
+        if !main.is_some_and(|win| {
+            matches!(win.is_visible(), Ok(false)) && matches!(win.is_focused(), Ok(false))
+        }) {
+            return Err(AppError::new(
+                AppErrorCode::IoError,
+                "WA_DIFF_HIDDEN_BENCH_V1: 基准窗口必须保持隐藏且无焦点",
+            ));
+        }
+    }
     if let Some(sig) = signal.as_deref() {
         return handle_bench_signal(&app, &state, sig, report_json).await;
-    }
-
-    let automated_mode = std::env::var_os("WA_DIFF_BENCH_ROOT").is_some();
-
-    if automated_mode {
-        if let Some(win) = app.get_webview_window("main") {
-            let _ = win.unminimize();
-            let _ = win.show();
-            let _ = win.set_focus();
-        }
     }
 
     // An explicit path must always go through root validation. The startup job

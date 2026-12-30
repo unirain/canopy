@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "20261230T023004Z-c21c8f",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-30T02:30:04Z",
+  "seq": 1798597804709431000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "fail-rework",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "48f12aa6148d753de6c76b4cd758c8359edefe7e",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-test-48f12aa6.md",
+    "note": "154 Rust、1 IPC、120 前端、94 功能、81 开发 WebKit、52 生产预览、3 分级统计及 5 组交互复测均通过。三视图 End 到第 420 行，横滚后可点击。冒烟和五轮 Blame 开启滚动超标，原始样本保留。未安装。用户要求停止窗口测试。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/acceptance-update.md",
+        "sha256": "07d0e7d11c81021dcff39ee3d8ffd94c2297548d812bcca4d46ceb576073b0c8"
+      }
+    ],
+    "round": 1,
+    "blockers": [
+      "AC-008 / NFR-002，签名候选 9266ed2d，冒烟开启 Blame 的 40 帧 P95 为 47 ms、P99 为 121 ms，超过 33 / 100 ms。退出 1，启动前 CPU 20.2%。详见 wa-diff-ux-v3-48f12aa6-logs/smoke.json。",
+      "AC-008 / NFR-002，签名候选 9266ed2d，五轮开启 Blame 的 200 帧 P95 为 41 ms，超过 33 ms。57 帧超 33 ms，其中 53 帧位于各轮后半程。timer_display_asleep，启动前 CPU 10.3% 至 13.3%，退出 1。详见 wa-diff-ux-v3-48f12aa6-logs/bench.json。"
+    ],
+    "affected_tasks": [
+      "TASK-003",
+      "TASK-004",
+      "TASK-006"
+    ]
+  }
+}

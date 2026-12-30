@@ -148,7 +148,11 @@ pub fn run() {
         .diagnostics
         .log_info("startup", "wa-diff initializing Tauri v2 runtime");
 
-    tauri::Builder::default()
+    let automated = std::env::var_os("WA_DIFF_BENCH_ROOT").is_some();
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!automated);
+    let application = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .menu(build_menu)
@@ -267,7 +271,7 @@ pub fn run() {
             commands::edit::open_inline_edit,
             commands::edit::save_inline_edit,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::{WebviewUrl, WebviewWindowBuilder};
             if let Some(win_cfg) = app.config().app.windows.first() {
                 let mut cfg = win_cfg.clone();
@@ -280,7 +284,16 @@ pub fn run() {
                     cfg.width = cfg.width.min(1280.0);
                     cfg.height = cfg.height.min(800.0);
                 }
-                if std::env::var_os("WA_DIFF_BENCH_ROOT").is_some() {
+                if automated {
+                    // Configure the window before creating it. Hiding it after
+                    // construction would briefly steal focus on every cold run.
+                    cfg.visible = false;
+                    cfg.focus = false;
+                    cfg.focusable = false;
+                    cfg.skip_taskbar = true;
+                    cfg.background_throttling = Some(
+                        tauri::utils::config::BackgroundThrottlingPolicy::Disabled,
+                    );
                     cfg.url = WebviewUrl::App("index.html?mode=prototype".into());
                     commands::bench::start_scan(app.handle());
                 } else if app.state::<AppState>().db_path.exists() {
@@ -292,8 +305,17 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running wa-diff Tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building wa-diff Tauri application");
+    #[cfg(target_os = "macos")]
+    let application = {
+        let mut application = application;
+        if automated {
+            application.set_activation_policy(tauri::ActivationPolicy::Prohibited);
+        }
+        application
+    };
+    application.run(|_, _| {});
 }
 
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {

@@ -92,9 +92,13 @@ const BlameCell = memo(function BlameCell({ line, label, inspect }: {
   </button>;
 });
 
+function displayText(text: string, spaces?: boolean) {
+  return spaces ? text.replace(/ /g, '·').replace(/\t/g, '→   ') : text;
+}
+
 const Source = memo(function Source({ path, text, spaces }: { path: string; text: string; spaces?: boolean }) {
   return <>{tokenizeCodeLine(text, path).map((token, index) => {
-    const value = spaces ? token.text.replace(/ /g, '·').replace(/\t/g, '→   ') : token.text;
+    const value = displayText(token.text, spaces);
     return token.kind === 'plain' ? value : <span key={index} style={{ color: tokenColor(token.kind) }}>{value}</span>;
   })}</>;
 });
@@ -122,10 +126,23 @@ export function BlameDiffRenderer({
   const flow = continuous && rows.length <= 300;
   const virtual = !flow && typeof ResizeObserver !== 'undefined' && typeof window.ResizeObserver === 'function';
   const [offset, setOffset] = useState(0);
+  // On a jump larger than the viewport, all visible rows are new. Present
+  // their text and authors immediately, then color tokens when motion stops.
+  const lastTop = useRef(0);
+  const [jumping, setJumping] = useState(false);
   const list = useVirtualizer({
+    onChange(instance, sync) {
+      const top = instance.scrollOffset ?? 0;
+      if (!instance.isScrolling) {
+        if (jumping) setJumping(false);
+      } else if (sync && !jumping && Math.abs(top - lastTop.current) >= (instance.scrollRect?.height || 480)) {
+        setJumping(true);
+      }
+      lastTop.current = top;
+    },
     count: rows.length, initialRect: { width: 640, height: 480 }, getScrollElement: () => viewport.current,
     useAnimationFrameWithResizeObserver: true,
-    estimateSize: () => wordWrap ? 34 : 19, overscan: 8, enabled: virtual, scrollMargin: offset,
+    estimateSize: () => wordWrap ? 34 : 19, overscan: jumping ? 4 : 8, enabled: virtual, scrollMargin: offset,
   });
   useLayoutEffect(() => {
     if (!virtual || !viewport.current || !content.current) return;
@@ -200,7 +217,9 @@ export function BlameDiffRenderer({
       <BlameCell line={info} label={label} inspect={inspect} />
       {(layout === 'unified' || side === 'old') && <span className="blame-number">{line.oldLine}</span>}
       {(layout === 'unified' || side === 'new') && <span className="blame-number">{line.newLine}</span>}
-      <code><span className="blame-source"><Source path={path} text={line.content} spaces={showWhitespace} /></span></code>
+      <code><span className="blame-source">{jumping && list.isScrolling
+        ? displayText(line.content, showWhitespace)
+        : <Source path={path} text={line.content} spaces={showWhitespace} />}</span></code>
     </div>;
   }
 

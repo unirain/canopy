@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T023103Z-6dcadb",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T02:31:03Z",
+  "seq": 1798597863452080000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "Owner reports foreground test windows interrupting work. All further native benchmarks must be hidden, non-activating, and use the signed candidate. Run Playwright headless only and do not auto-open the installed app. Keep the measured workload and all thresholds. Report the visibility difference."
+  }
+}
