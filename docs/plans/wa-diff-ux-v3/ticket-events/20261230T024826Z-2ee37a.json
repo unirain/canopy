@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "20261230T024826Z-2ee37a",
+  "ticket": "wa-diff-ux-v3",
+  "type": "verification",
+  "at": "2026-12-30T02:48:26Z",
+  "seq": 1798598906276481000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "full",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8e8ed006c4dfa609ce9e071129243c12df610af7",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/.codex/tickets/reviews/wa-diff-ux-v3-test-8e8ed006.md",
+    "note": "独立全量通过。154 Rust、1 IPC、120 前端、94 功能、无头 WebKit 81 开发和 52 生产、6 组补充交互。三视图 420 行和高亮恢复正常。签名 ee1bbe4c 隐藏冒烟与五轮通过，冷启动及刷新 P95 为 879 和 336 ms，静置最高 200.02 MB，滚动各 200 帧 OFF 1/2/10、ON 7/17/22 ms。首次签名后启动波动及隐藏模式局限见报告。未安装。",
+    "mandate_docs": [
+      {
+        "path": "docs/plans/wa-diff-ux-v3/intent.md",
+        "sha256": "2d77313abd7cef58ab00946ea7594dfd96361b15c646533b3868711e5b642b2e"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/spec.md",
+        "sha256": "c1f8ae6c65e5ac45dd3b9a92719fcf0053d951f969f1b2501e17c540f19b1da3"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/plan.md",
+        "sha256": "401b1b0d613af6054b517dff90825bc0232d515195b0f55027bf8ee04c7b6d3f"
+      },
+      {
+        "path": "docs/plans/wa-diff-ux-v3/acceptance-update.md",
+        "sha256": "07d0e7d11c81021dcff39ee3d8ffd94c2297548d812bcca4d46ceb576073b0c8"
+      }
+    ]
+  }
+}
