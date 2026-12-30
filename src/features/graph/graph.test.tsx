@@ -423,7 +423,7 @@ describe('laneLayout pure topological layout (DEC-007)', () => {
 });
 
 describe('CommitGraphView functional pagination, 5 filters, and commit inspect', () => {
-  it('loads page 1, paginates page 2 via Load More, and renders refs, WIP, and worktree pills', async () => {
+  it('loads page 1, paginates page 2 on scroll, and renders refs, WIP, and worktree pills', async () => {
     const headSha = '1111111111111111111111111111111111111111';
     const parentSha = '2222222222222222222222222222222222222222';
     const page2Sha = '3333333333333333333333333333333333333333';
@@ -493,8 +493,11 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     expect(view.getByTestId('graph-ref-tag-v1.0.0')).toBeTruthy();
     expect(view.getByTestId('graph-wt-pill-wt-alpha')).toBeTruthy();
 
-    // Load More appends page 2 with exact skip = 200 and limit = 200
-    fireEvent.click(view.getByTestId('graph-load-more'));
+    // Scrolling requests nextSkip from Git, independent of the WIP row count.
+    const viewport = view.getByTestId('graph-scroll-viewport');
+    Object.defineProperties(viewport, { clientHeight: { value: 80 }, scrollHeight: { value: 114 } });
+    viewport.scrollTop = 34;
+    fireEvent.scroll(viewport);
 
     await waitFor(() => {
       expect(view.getByTestId(`graph-row-${page2Sha}`)).toBeTruthy();
@@ -507,7 +510,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     expect(graphCalls).toHaveLength(2);
     expect(graphCalls[1][1]).toEqual({
       worktreePath: '/tmp/wa-diff-repo',
-      filter: { skip: 200, limit: 200 },
+      filter: { skip: 200, limit: 200, worktreePath: '/tmp/wa-diff-repo' },
     });
 
     // Revert must still open the existing confirmation flow without expanding.
@@ -577,7 +580,7 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     await waitFor(() => {
       expect(receivedFilters.length).toBeGreaterThanOrEqual(1);
     });
-    expect(receivedFilters[0]).toEqual({ skip: 0, limit: 200 });
+    expect(receivedFilters[0]).toEqual({ skip: 0, limit: 200, worktreePath: wt.path });
 
     // Apply all 5 filter controls: branch, author, message, path, and worktree scope
     fireEvent.click(view.getByTestId('graph-scope-trigger'));
@@ -614,10 +617,10 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     fireEvent.click(view.getByTestId('commit-detail-expand'));
     expect(onSelect).toHaveBeenCalledWith(targetSha);
 
-    // Clear Filters resets all 5 controls back to default unfiltered query
+    // Clear Filters resets all 5 controls to the current worktree’s HEAD
     fireEvent.click(view.getByTestId('graph-clear-filters'));
     await waitFor(() => {
-      expect(receivedFilters.at(-1)).toEqual({ skip: 0, limit: 200 });
+      expect(receivedFilters.at(-1)).toEqual({ skip: 0, limit: 200, worktreePath: wt.path });
     });
   });
 

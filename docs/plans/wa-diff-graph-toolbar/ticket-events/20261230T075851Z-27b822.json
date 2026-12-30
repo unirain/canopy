@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T075851Z-27b822",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "test_lock",
+  "at": "2026-12-30T07:58:51Z",
+  "seq": 1798617531949398000,
+  "branch": "main",
+  "data": {
+    "action": "lock",
+    "reason": "已迁移旧界面测试，补充分支同提交切换与滚动分页验证，保留冲突保护断言。",
+    "repro_tests": [
+      "src/features/graph/graphToolbar.test.tsx"
+    ]
+  }
+}

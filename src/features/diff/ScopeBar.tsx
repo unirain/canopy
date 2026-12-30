@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
-  Archive, ArrowDown, ArrowUp, Check, ChevronDown, ExternalLink, FolderOpen, GitBranch,
-  MessageSquare, RefreshCw, Settings2, ShieldAlert, Terminal,
+  Archive, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ChevronDown, ExternalLink,
+  FolderGit2, FolderOpen, GitBranch, MessageSquare, RefreshCw, Settings2, ShieldAlert, Terminal,
 } from 'lucide-react';
 import type { BranchInfo, DiffScope, StashEntry, WorktreeSummary } from '../../types/ipc';
 import type { WorkbenchTopbarProps } from '../../types/slots';
@@ -149,14 +149,25 @@ function ScopeDropdown({ scope, worktree, onScopeChange, onModeChange }: Workben
   );
 }
 
-function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; onRequestRefresh: () => void}) {
+// The graph shows both frequent actions inline. Other modes keep the single priority action.
+export function SyncButton({ worktree, onRequestRefresh, graph }: {
+  worktree: WorktreeSummary;
+  onRequestRefresh: () => void;
+  graph?: { preview: boolean; busy: boolean; setBusy: (busy: boolean) => void };
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [stashOpen, setStashOpen] = useState(false);
   const [stashCount, setStashCount] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const busy = graph?.busy ?? syncing;
+  const setBusy = graph?.setBusy ?? setSyncing;
   const { path: worktreePath, ahead, behind, repoName } = worktree;
   const branch = worktree.branch || worktree.headShortSha || 'HEAD';
   const blocked = worktree.conflictState.conflictedFiles.length > 0;
+  const pushBlock = blocked ? '请先解决文件冲突'
+    : graph?.preview ? '请先返回当前分支 ' + branch
+    : graph && worktree.detached ? '请先切换到本地分支'
+    : graph && worktree.unborn ? '请先创建提交' : '';
   const primary = ahead > 0 ? 'git_push' : behind > 0 ? 'git_pull' : 'git_fetch';
   const title = ahead > 0 ? `↑ Push ${ahead}` : behind > 0 ? `↓ Pull ${behind}` : 'Fetch';
   const close = () => { setAnchor(null); setStashOpen(false); };
@@ -171,7 +182,7 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
   }, [anchor, stashOpen, worktreePath]);
 
   const sync = async (command: 'git_fetch' | 'git_push' | 'git_pull') => {
-    if (busy || blocked) return;
+    if (busy || blocked || (command === 'git_push' && pushBlock)) return;
     close();
     setBusy(true);
     try {
@@ -194,7 +205,7 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
       ahead: local.ahead, behind: local.behind };
   };
   const forcePush = async () => {
-    if (busy || blocked) return;
+    if (busy || pushBlock) return;
     close();
     setBusy(true);
     try {
@@ -225,11 +236,22 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
   };
 
   return (
-    <div className="wb-sync" data-anchor="sync">
-      <button className="wb-button" data-testid="sync-primary" disabled={busy || blocked}
-        title={blocked ? '请先解决文件冲突' : title} onClick={() => void sync(primary)}>
-        {busy ? '同步中…' : title}
-      </button>
+    <div className={graph ? 'graph-sync' : 'wb-sync'} data-anchor="sync" aria-busy={busy}>
+      {graph ? <>
+        <button type="button" className="wb-button" data-testid="graph-push" disabled={busy || !!pushBlock}
+          title={pushBlock || `Push · ${branch}`} onClick={() => void sync('git_push')}>
+          <ArrowUpFromLine size={14} />Push{ahead > 0 && !pushBlock && <b>{ahead}</b>}
+        </button>
+        <button type="button" className="wb-button" data-testid="graph-fetch" disabled={busy || blocked}
+          title={blocked ? '请先解决文件冲突' : `Fetch · ${repoName}`} onClick={() => void sync('git_fetch')}>
+          <ArrowDownToLine size={14} />Fetch
+        </button>
+      </> : (
+        <button className="wb-button" data-testid="sync-primary" disabled={busy || blocked}
+          title={blocked ? '请先解决文件冲突' : title} onClick={() => void sync(primary)}>
+          {busy ? '同步中…' : title}
+        </button>
+      )}
       <button className="wb-button" data-testid="sync-dropdown" aria-label="同步与外部工具"
         aria-expanded={!!anchor} onClick={(e) => anchor ? close() : setAnchor(e.currentTarget)}>
         <ChevronDown size={13} />
@@ -241,8 +263,11 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
             kind: 'stash_drop', worktreePath, repoName, index: entry.index, refName: entry.refName, message: entry.message,
           }, action)} /> : <>
           {([['git_fetch', 'Fetch', RefreshCw], ['git_pull', 'Pull', ArrowDown], ['git_push', 'Push', ArrowUp]] as const)
+            .filter(([command]) => !graph || command === 'git_pull')
             .map(([command, name, Icon]) => <button key={command} data-testid={`git-op-${name.toLowerCase()}`}
-              disabled={busy || blocked} onClick={() => void sync(command)}><Icon size={14} />{name}</button>)}
+              disabled={busy || blocked || graph?.preview} onClick={() => void sync(command)}>
+              <Icon size={14} />{name}{graph && behind > 0 && ` ↓ ${behind}`}
+            </button>)}
           <hr />
           <button data-testid="git-op-stashes-btn" onClick={() => setStashOpen(true)}>
             <Archive size={14} />Stash 暂存管理…{stashCount > 0 && <span className="badge">{stashCount}</span>}
@@ -254,7 +279,7 @@ function SyncButton({ worktree, onRequestRefresh }: {worktree: WorktreeSummary; 
             </button>
           ))}
           <hr />
-          <button data-testid="git-op-force-push-lease" className="wb-caution" disabled={busy || blocked}
+          <button data-testid="git-op-force-push-lease" className="wb-caution" disabled={busy || !!pushBlock}
             onClick={forcePush}><ShieldAlert size={14} />安全强推 (--force-with-lease)…</button>
         </>}
       </Popover>}
@@ -269,6 +294,7 @@ export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
   const byId = useRadarStore((s) => s.byWorktreeId);
   useEffect(() => { setAnchor(null); }, [worktree?.path, mode]);
   if (!worktree) return null;
+  const IdentityIcon = mode === 'graph' ? FolderGit2 : GitBranch;
   const identity = `${worktree.repoName} / ${worktree.branch || worktree.headShortSha || 'HEAD'}`;
 
   return (
@@ -276,7 +302,9 @@ export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
       <div data-anchor="branch" className="wb-identity">
         <button className="wb-button" data-testid="git-op-branches-btn" title={identity} aria-expanded={!!anchor}
           onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
-          <GitBranch size={15} /><span className="wb-truncate">{identity}</span><ChevronDown size={13} />
+          <IdentityIcon size={15} />
+          <span className="wb-truncate">{mode === 'graph' ? worktree.repoName : identity}</span>
+          <ChevronDown size={13} />
         </button>
         {anchor && <Popover anchor={anchor} panel label="Branch 与 Worktree" onClose={() => setAnchor(null)}>
           <BranchWorktreeControls worktree={worktree} onError={reportError} onNotice={showNotice}
@@ -303,7 +331,7 @@ export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
           <MessageSquare size={14} />批注 ({openNoteCount})
         </button>
       </div>
-      <SyncButton key={worktree.path} worktree={worktree} onRequestRefresh={onRequestRefresh} />
+      {mode !== 'graph' && <SyncButton key={worktree.path} worktree={worktree} onRequestRefresh={onRequestRefresh} />}
     </header>
   );
 }

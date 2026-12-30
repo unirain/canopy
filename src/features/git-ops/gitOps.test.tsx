@@ -55,6 +55,7 @@ let prevTauriInternals: unknown;
 
 const { GitOpsOverlays } = await import('./GitOpsOverlays');
 const { WorkbenchTopbar } = await import('../diff/ScopeBar');
+const { CommitGraphView } = await import('../graph/CommitGraphView');
 const { DiffWorkbench } = await import('../diff/DiffWorkbench');
 const { useDiffStore } = await import('../diff/diffStore');
 function GitWorkbench({worktree, onMutated, onOpenCommitDrawer, diff = false}: {
@@ -953,11 +954,20 @@ it('queries only the active Worktree lazily, shows sync priority and exits Files
   fireEvent.click(view.getByTestId('files-exit'));
   fireEvent.click(view.getByTestId('mode-tab-graph'));
   expect(selected).toEqual(['diff', 'graph']);
-  view.rerender(top(makeWorktree({ conflictState: {
+  const conflicted = makeWorktree({ conflictState: {
     kind: 'revert', conflictedFiles: ['a.ts'], canAbort: true, readyToComplete: false,
-  }}), 'graph'));
+  }});
+  view.rerender(top(conflicted, 'diff'));
   expect((view.getByTestId('sync-primary') as HTMLButtonElement).disabled).toBe(true);
   expect(view.getByTestId('sync-primary').title).toContain('解决文件冲突');
+  await act(async () => {
+    view.rerender(<>{top(conflicted, 'graph')}<CommitGraphView worktree={conflicted} onSelectCommit={() => {}} /></>);
+  });
+  expect(view.queryByTestId('sync-primary')).toBeNull();
+  for (const id of ['graph-push', 'graph-fetch']) {
+    expect((view.getByTestId(id) as HTMLButtonElement).disabled).toBe(true);
+    expect(view.getByTestId(id).title).toContain('解决文件冲突');
+  }
   expect(view.queryByTestId('view-options-btn')).toBeNull();
   expect(view.queryByTestId('scope-dropdown')).toBeNull();
 });

@@ -148,6 +148,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const requestIdRef = useRef(0);
+  // Scroll events can arrive together before React commits the loading state.
+  const loadingPage = useRef(false);
 
   // Cleanup debounce timer on unmount.
   useEffect(() => {
@@ -175,7 +177,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
     return () => {
       cancelled = true;
     };
-  }, [worktree.path, refreshTick]);
+  }, [worktree.path, worktree.branch, worktree.headShortSha, refreshTick]);
 
   // Fetch initial page whenever worktree, applied filters, or refreshTick changes.
   useEffect(() => {
@@ -187,6 +189,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
       DEFAULT_GRAPH_PAGE_LIMIT
     );
 
+    loadingPage.current = false;
     setIsLoading(true);
     setIsLoadingMore(false);
     setError(null);
@@ -199,8 +202,9 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         if (requestIdRef.current !== reqId) return;
         const loaded = page?.nodes ?? [];
         setNodes(loaded);
-        setHasMore(Boolean(page?.hasMore));
-        setNextSkip(page?.nextSkip ?? loaded.filter((n) => !n.isWip).length);
+        const skip = page?.nextSkip ?? loaded.filter(n => !n.isWip).length;
+        setHasMore(Boolean(page?.hasMore) && skip > 0);
+        setNextSkip(skip);
         setSelectedSha((prev) => {
           if (prev && loaded.some((n) => n.sha === prev)) {
             return prev;
@@ -222,7 +226,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         }
       });
     return () => { requestIdRef.current = reqId + 1; };
-  }, [worktree.path, worktree.headShortSha, appliedFilters, refreshTick]);
+  }, [worktree.path, worktree.branch, worktree.headShortSha, appliedFilters, refreshTick]);
 
   const handleFilterChange = useCallback(
     (next: GraphFilterValues, immediate = false) => {
@@ -257,7 +261,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
   }, []);
 
   const handleLoadMore = useCallback(() => {
-    if (isLoading || isLoadingMore || !hasMore) return;
+    if (isLoading || isLoadingMore || loadingPage.current || !hasMore) return;
+    loadingPage.current = true;
     const reqId = requestIdRef.current;
     const filter = buildCommitGraphFilter(
       appliedFilters,
@@ -287,8 +292,9 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
           }
           return merged;
         });
-        setHasMore(Boolean(page?.hasMore));
-        setNextSkip(page?.nextSkip ?? nextSkip + incoming.filter((n) => !n.isWip).length);
+        const skip = page?.nextSkip ?? nextSkip + incoming.filter(n => !n.isWip).length;
+        setHasMore(Boolean(page?.hasMore) && skip > nextSkip);
+        setNextSkip(skip);
       })
       .catch((err) => {
         if (requestIdRef.current !== reqId) return;
@@ -296,6 +302,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
       })
       .finally(() => {
         if (requestIdRef.current === reqId) {
+          loadingPage.current = false;
           setIsLoadingMore(false);
         }
       });
@@ -337,11 +344,9 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
   const selectedNode = inspectedNode ?? nodes.find(n => n.sha === selectedSha);
 
   const hasWip = useMemo(() => nodes.some((n) => n.isWip), [nodes]);
-  const realCommitCount = useMemo(
-    () => nodes.filter((n) => !n.isWip).length,
-    [nodes]
-  );
   const activeFilterCount = countActiveGraphFilters(appliedFilters);
+  // An off-branch parent needs all refs, even when the toolbar is at its HEAD default.
+  const canExpandHistory = activeFilterCount > 0 || appliedFilters.worktreeScope === 'current';
 
   const handleSelectRow = useCallback((node: CommitGraphNode) => {
     setDetachedSha(null);
@@ -390,15 +395,11 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
           values={draftFilters}
           availableBranches={availableBranchNames}
           branches={branches}
-          commitCount={realCommitCount}
           hasWip={hasWip}
-          hasMore={hasMore}
           isLoading={isLoading}
-          isLoadingMore={isLoadingMore}
           onChange={handleFilterChange}
           onClear={handleClearFilters}
           onRefresh={handleRefresh}
-          onLoadMore={handleLoadMore}
         />
 
         {error && (
@@ -424,7 +425,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
             <button
               type="button"
               className="btn"
-              onClick={handleRefresh}
+              onClick={nodes.length ? handleLoadMore : handleRefresh}
               style={{ height: 22, padding: '0 8px', fontSize: 11 }}
             >
               <RefreshCw size={11} />
@@ -495,11 +496,12 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
             selectedSha={selectedNode?.sha ?? null}
             remoteBranchNames={remoteBranchNames}
             hasMore={hasMore}
+            isLoading={isLoading}
             isLoadingMore={isLoadingMore}
             onSelectRow={handleSelectRow}
             onActivateNode={handleActivateNode}
             onRevert={handleRevert}
-            onLoadMore={handleLoadMore}
+            onLoadMore={error ? undefined : handleLoadMore}
           />
         )}
       </section>
@@ -511,7 +513,9 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         refreshTick={refreshTick}
         onInspect={inspectCommit}
         onReturn={selectedNode ? () => handleSelectRow(selectedNode) : undefined}
-        onClearFilters={activeFilterCount ? handleClearFilters : undefined}
+        onClearFilters={canExpandHistory
+          ? () => handleFilterChange({ ...EMPTY_GRAPH_FILTERS, worktreeScope: 'all' }, true)
+          : undefined}
         onExpandCommit={onSelectCommit}
         onExpandWip={onExpandWip}
         onRevert={handleRevert}

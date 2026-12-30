@@ -1894,7 +1894,9 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await expect(page.getByTestId('commit-graph-view')).toBeVisible();
     await expect(page.getByTestId('graph-ref-wip')).toBeVisible();
     await expect(page.getByTestId('graph-ref-head')).toBeVisible();
-    await page.getByTestId('graph-load-more').click();
+    // This short page fits in the viewport. It should fill automatically.
+    await expect(page.getByTestId('graph-load-more')).toHaveCount(0);
+    await expect(page.getByTestId('graph-end-of-history')).toBeVisible();
     await expect(page.getByTestId('graph-row-c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')).toBeVisible();
 
     // Visual regression guard: graph lane header stays between references and commit message

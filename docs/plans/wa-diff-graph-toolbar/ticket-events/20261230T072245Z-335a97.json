@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T072245Z-335a97",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "test_lock",
+  "at": "2026-12-30T07:22:45Z",
+  "seq": 1798615365504317000,
+  "branch": "main",
+  "data": {
+    "action": "lock",
+    "reason": "",
+    "repro_tests": [
+      "src/features/graph/graphToolbar.test.tsx"
+    ]
+  }
+}

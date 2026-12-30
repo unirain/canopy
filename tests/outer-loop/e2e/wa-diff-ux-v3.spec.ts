@@ -473,7 +473,7 @@ test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navi
   await id('graph-filter-apply').click();
   await expect.poll(async () => (await calls(page, 'get_commit_graph')).filter(c =>
     (c.filter as { author?: string }).author === 'Lin')).toEqual([{
-      filter: { author: 'Lin', limit: 200, skip: 0 }, worktreePath: '/work/alpha',
+      filter: { author: 'Lin', limit: 200, skip: 0, worktreePath: '/work/alpha' }, worktreePath: '/work/alpha',
     }]);
   const scroll = await id('graph-scroll-viewport').evaluate(el => el.scrollTop);
   await id('commit-detail-parent-' + sha.first).click();

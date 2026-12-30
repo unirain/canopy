@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T072713Z-cc6b89",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "test_lock",
+  "at": "2026-12-30T07:27:13Z",
+  "seq": 1798615633392127000,
+  "branch": "main",
+  "data": {
+    "action": "unlock",
+    "reason": "用户明确要求默认当前分支、直接展示 Push 和 Fetch、删除手动分页。仅迁移依赖旧入口和旧默认范围的测试，保留冲突拦截、分页与筛选验证。"
+  }
+}

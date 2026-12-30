@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T075852Z-edf3e9",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "task",
+  "at": "2026-12-30T07:58:52Z",
+  "seq": 1798617532981073000,
+  "branch": "main",
+  "data": {
+    "task": "TASK-002",
+    "status": "Done",
+    "commit": "",
+    "note": "移除提交计数与手动分页，滚动时按 200 条续载，支持原页重试，过滤过期响应。"
+  }
+}

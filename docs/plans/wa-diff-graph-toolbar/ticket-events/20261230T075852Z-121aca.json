@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T075852Z-121aca",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "task",
+  "at": "2026-12-30T07:58:52Z",
+  "seq": 1798617532601487000,
+  "branch": "main",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "工具栏显示 Worktree 与当前分支，区分历史预览和本地切换，复用 Push 与 Fetch 同步操作。"
+  }
+}

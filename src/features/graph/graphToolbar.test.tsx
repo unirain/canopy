@@ -82,7 +82,9 @@ it('shows the linked worktree and current branch, and syncs that worktree withou
     { cmd: 'git_fetch', args: { worktreePath: path } },
   ]);
   expect(filters()).toHaveLength(3);
-  view.rerender(<CommitGraphView worktree={{ ...tree, branch: undefined, detached: true }} onSelectCommit={() => {}} />);
+  await act(async () => {
+    view.rerender(<CommitGraphView worktree={{ ...tree, branch: undefined, detached: true }} onSelectCommit={() => {}} />);
+  });
   expect(view.getByTestId('graph-scope-trigger').textContent).toContain('abcdef0');
   expect(view.getByTestId('graph-push').hasAttribute('disabled')).toBe(true);
   expect(view.getByTestId('graph-fetch').hasAttribute('disabled')).toBe(false);

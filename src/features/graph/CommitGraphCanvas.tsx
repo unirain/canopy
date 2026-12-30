@@ -1,6 +1,6 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronDown, GitBranch, GitFork, GitMerge, Globe, RotateCcw, Tag } from 'lucide-react';
+import { GitBranch, GitFork, GitMerge, Globe, RotateCcw, Tag } from 'lucide-react';
 import { useGraphColumns } from './GraphColumns';
 import { Popover } from '../diff/Popover';
 import type { CommitGraphNode } from '../../types/ipc';
@@ -20,11 +20,12 @@ export interface CommitGraphCanvasProps {
   selectedSha: string | null;
   remoteBranchNames?: ReadonlySet<string>;
   hasMore: boolean;
+  isLoading: boolean;
   isLoadingMore: boolean;
   onSelectRow: (node: CommitGraphNode) => void;
   onRevert: (node: CommitGraphNode) => void;
   onActivateNode: (node: CommitGraphNode) => void;
-  onLoadMore: () => void;
+  onLoadMore?: () => void;
 }
 
 function laneCenterX(column: number): number {
@@ -335,6 +336,7 @@ export function CommitGraphCanvas({
   selectedSha,
   remoteBranchNames,
   hasMore,
+  isLoading,
   isLoadingMore,
   onSelectRow,
   onActivateNode,
@@ -378,6 +380,19 @@ export function CommitGraphCanvas({
   });
 
   const virtualItems = virtualizer.getVirtualItems();
+  const loadNext = hasMore && !isLoading && !isLoadingMore ? onLoadMore : undefined;
+
+  useLayoutEffect(() => {
+    if (isLoading && scrollParentRef.current) scrollParentRef.current.scrollTop = 0;
+  }, [isLoading]);
+
+  // A short page may not produce a scrollbar. Fill the viewport in that case.
+  useEffect(() => {
+    const viewport = scrollParentRef.current;
+    if (viewport && viewport.clientHeight > 0 && viewport.scrollHeight <= viewport.clientHeight) {
+      loadNext?.();
+    }
+  }, [loadNext, layout.rows.length, virtualizer.scrollRect?.height]);
 
   // Follow keyboard focus just far enough to keep the active row visible.
   // Parent/Blame inspection from the right pane leaves the DAG scroll unchanged.
@@ -401,6 +416,10 @@ export function CommitGraphCanvas({
         ref={scrollParentRef}
         role="rowgroup"
         data-testid="graph-scroll-viewport"
+        onScroll={loadNext && (event => {
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+          if (scrollHeight - scrollTop - clientHeight <= GRAPH_ROW_HEIGHT * 2) loadNext();
+        })}
         style={{
           flex: 1,
           minHeight: 0,
@@ -446,43 +465,12 @@ export function CommitGraphCanvas({
           })}
         </div>
 
-        {/* Bottom pagination / end-of-history footer */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '14px 16px',
-            borderTop: '1px solid var(--border-subtle)',
-            background: 'var(--bg-app)',
-          }}
-        >
-          {hasMore ? (
-            <button
-              type="button"
-              className="btn"
-              data-testid="graph-load-more"
-              disabled={isLoadingMore}
-              onClick={onLoadMore}
-              style={{
-                height: 28,
-                padding: '0 14px',
-                fontSize: 12,
-                background: 'var(--bg-surface)',
-              }}
-            >
-              <ChevronDown size={13} />
-              {isLoadingMore ? '正在载入后续 200 条提交…' : '再载入 200 条'}
-            </button>
-          ) : (
-            <span
-              data-testid="graph-end-of-history"
-              style={{ fontSize: 11.5, color: 'var(--text-muted)' }}
-            >
-              已到最早的提交 · 已载入 {layout.rows.length} 条
-            </span>
-          )}
-        </div>
+        {(!hasMore || isLoadingMore) && (
+          <div className="graph-history-status" role="status"
+            data-testid={hasMore ? 'graph-loading-more' : 'graph-end-of-history'}>
+            {hasMore ? '正在载入…' : '已到最早的提交'}
+          </div>
+        )}
       </div>
     </div>
   );

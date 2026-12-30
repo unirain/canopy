@@ -1,12 +1,15 @@
 import { useId, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import type { FormEvent } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronRight,
   FileCode2,
   FilterX,
   GitBranch,
   GitCommitHorizontal,
+  GitFork,
   Globe,
   RefreshCw,
   SlidersHorizontal,
@@ -14,6 +17,10 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { normalizeAppError } from '../commit-drawer/commitStore';
+import { refreshAfterMutation, reportError, showNotice } from '../git-ops/gitActions';
+import { useRadarStore } from '../radar/radarStore';
+import { SyncButton } from '../diff/ScopeBar';
 import { Popover } from '../diff/Popover';
 import type { BranchInfo, WorktreeSummary } from '../../types/ipc';
 
@@ -30,7 +37,7 @@ export const EMPTY_GRAPH_FILTERS: GraphFilterValues = {
   author: '',
   message: '',
   path: '',
-  worktreeScope: 'all',
+  worktreeScope: 'current',
 };
 
 export interface GraphFilterBarProps {
@@ -38,15 +45,11 @@ export interface GraphFilterBarProps {
   values: GraphFilterValues;
   availableBranches: string[];
   branches: readonly BranchInfo[];
-  commitCount: number;
   hasWip: boolean;
-  hasMore: boolean;
   isLoading: boolean;
-  isLoadingMore: boolean;
   onChange: (next: GraphFilterValues, immediate?: boolean) => void;
   onClear: () => void;
   onRefresh: () => void;
-  onLoadMore: () => void;
 }
 
 const FIELDS = [
@@ -57,24 +60,21 @@ const FIELDS = [
 ] as const;
 
 export function countActiveGraphFilters(values: GraphFilterValues): number {
-  let count = 0;
-  if (values.branch.trim()) count += 1;
-  if (values.author.trim()) count += 1;
-  if (values.message.trim()) count += 1;
-  if (values.path.trim()) count += 1;
-  if (values.worktreeScope === 'current') count += 1;
-  return count;
+  return FIELDS.filter(({ name }) => values[name].trim()).length;
 }
 
-function BranchScope({ values, worktree, branches, onChange }:
-  Pick<GraphFilterBarProps, 'values' | 'worktree' | 'branches' | 'onChange'>) {
+function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
+  Pick<GraphFilterBarProps, 'values' | 'worktree' | 'branches' | 'onChange'> &
+  { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState('');
   const branch = values.branch.trim();
   const current = branch ? !worktree.detached && branch === worktree.branch : values.worktreeScope === 'current';
-  const here = worktree.detached ? '当前 HEAD · ' + (worktree.headShortSha ?? 'HEAD')
-    : '当前分支 · ' + (worktree.branch || 'HEAD');
-  const label = current ? here : branch || '全部分支';
+  const head = worktree.detached ? 'HEAD · ' + (worktree.headShortSha || '—') : worktree.branch || 'HEAD';
+  const here = worktree.detached ? head : '当前分支 · ' + head;
+  const label = current ? head : branch || '全部分支';
+  const { kind, conflictedFiles } = worktree.conflictState;
+  const blocked = kind === 'merge' || kind === 'revert' || conflictedFiles.length > 0;
   const close = () => {
     setAnchor(null);
     setQuery('');
@@ -83,6 +83,22 @@ function BranchScope({ values, worktree, branches, onChange }:
     onChange({ ...values, branch: name, worktreeScope }, true);
     close();
     anchor?.focus({ preventScroll: true });
+  };
+  const switchBranch = async (name: string) => {
+    if (busy || blocked) return;
+    setBusy(true);
+    try {
+      await invoke('switch_branch', { worktreePath: worktree.path, name });
+      // Keep Push unavailable until the workspace snapshot reflects the new HEAD.
+      await useRadarStore.getState().refreshWorkspace();
+      refreshAfterMutation(worktree, () => choose('current'));
+      showNotice(`已切换到 ${name}`);
+    } catch (err) {
+      close();
+      reportError(normalizeAppError(err));
+    } finally {
+      setBusy(false);
+    }
   };
   const needle = query.trim().toLowerCase();
   // Decorations can also name tags, symbolic HEADs and stash. Only offer
@@ -100,9 +116,9 @@ function BranchScope({ values, worktree, branches, onChange }:
   return (
     <>
       <button type="button" className="wb-button graph-scope-trigger" data-testid="graph-scope-trigger"
-        aria-expanded={!!anchor} aria-haspopup="dialog" title={'查看范围 · ' + label}
+        aria-expanded={!!anchor} aria-haspopup="dialog" title={current ? here : '查看范围 · ' + label + '（' + here + '）'}
         onClick={event => anchor ? close() : setAnchor(event.currentTarget)}>
-        <ScopeIcon size={13} /><span className="wb-truncate">{label}</span><ChevronDown size={12} />
+        <ScopeIcon size={14} /><span className="wb-truncate">{label}</span><ChevronDown size={12} />
       </button>
       {anchor && (
         <Popover anchor={anchor} panel label="选择提交范围" onClose={close}>
@@ -110,7 +126,8 @@ function BranchScope({ values, worktree, branches, onChange }:
             if (event.nativeEvent.isComposing) return;
             if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
             const container = event.currentTarget;
-            const controls = Array.from(container.querySelectorAll<HTMLElement>('input, button'));
+            // Arrow keys browse history only. Tab reaches the explicit checkout actions.
+            const controls = Array.from(container.querySelectorAll<HTMLElement>('input, button[aria-pressed]'));
             const index = controls.indexOf(event.target as HTMLElement);
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
@@ -126,33 +143,38 @@ function BranchScope({ values, worktree, branches, onChange }:
                 value={query} onChange={event => setQuery(event.target.value)} />
             </label>
             <div className="graph-scope-list">
-              {!needle && <button type="button" data-testid="graph-scope-all" aria-pressed={!current && !branch}
-                onClick={() => choose('all')}>
-                <Globe size={14} />
-                <span>全部分支<small>包括远端分支、标签和其他工作区的历史</small></span>
-                {!current && !branch && <Check size={14} />}
-              </button>}
               {showCurrent && <button type="button" data-testid="graph-scope-worktree" aria-pressed={current}
                 title={here} onClick={() => choose('current')}>
                 <GitCommitHorizontal size={14} />
                 <span className="wb-truncate">{here}<small>从当前 HEAD 回溯，包含已合并的提交</small></span>
                 {current && <Check size={14} />}
               </button>}
+              {!needle && <button type="button" data-testid="graph-scope-all" aria-pressed={!current && !branch}
+                onClick={() => choose('all')}>
+                <Globe size={14} />
+                <span>全部分支<small>包括远端分支、标签和其他工作区的历史</small></span>
+                {!current && !branch && <Check size={14} />}
+              </button>}
               {groups.map(({ items, Icon, label }) => items.length > 0 && (
                 <section key={label} aria-label={label}>
                   <h4>{label}</h4>
-                  {items.map(({ name }) => (
-                    <button key={name} type="button" title={name} aria-pressed={branch === name}
-                      onClick={() => choose('all', name)}>
-                      <Icon size={13} /><span className="wb-truncate">{name}</span>
-                      {branch === name && <Check size={14} />}
-                    </button>
+                  {items.map(({ name, isRemote }) => (
+                    <div key={name} className="graph-branch-row">
+                      <button type="button" title={'查看提交 · ' + name} aria-pressed={branch === name}
+                        onClick={() => choose('all', name)}>
+                        <Icon size={13} /><span className="wb-truncate">{name}</span>
+                        {branch === name && <Check size={14} />}
+                      </button>
+                      {!isRemote && <button type="button" className="graph-switch" disabled={busy || blocked}
+                        title={blocked ? '请先解决冲突或完成当前操作' : '切换到 ' + name}
+                        aria-label={'切换到 ' + name} onClick={() => void switchBranch(name)}>切换</button>}
+                    </div>
                   ))}
                 </section>
               ))}
               {!showCurrent && !matches.length && <p role="status">没有匹配的分支</p>}
             </div>
-            <footer>仅筛选提交，工作区保持原分支</footer>
+            <footer>点击分支名查看历史，点击「切换」更改工作区分支</footer>
           </div>
         </Popover>
       )}
@@ -165,22 +187,20 @@ export function GraphFilterBar({
   values,
   availableBranches,
   branches,
-  commitCount,
   hasWip,
-  hasMore,
   isLoading,
-  isLoadingMore,
   onChange,
   onClear,
   onRefresh,
-  onLoadMore,
 }: GraphFilterBarProps) {
   const datalistId = useId();
   const formId = useId();
   const [expanded, setExpanded] = useState(false);
-  const activeFilterCount = countActiveGraphFilters(values);
-
-  const fieldCount = FIELDS.filter(({ name }) => values[name].trim()).length;
+  const [busy, setBusy] = useState(false);
+  const branch = values.branch.trim();
+  const preview = !!branch && branch !== worktree.branch;
+  const fieldCount = countActiveGraphFilters(values);
+  const canReset = fieldCount > 0 || values.worktreeScope !== EMPTY_GRAPH_FILTERS.worktreeScope;
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     onChange(values, true);
@@ -196,15 +216,36 @@ export function GraphFilterBar({
 
   return (
     <div data-testid="graph-filter-bar" className="graph-filters">
-      <div className="wb-row graph-scope-row">
-        <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange} />
-        <button type="button" className="wb-button graph-advanced" data-testid="graph-advanced-search"
-          aria-expanded={expanded} aria-controls={formId} aria-label="高级搜索"
-          title={expanded ? '收起高级搜索' : '高级搜索'} onClick={() => setExpanded(open => !open)}>
-          <SlidersHorizontal size={13} /><span>高级搜索</span>
-          {fieldCount > 0 && <b>{fieldCount}</b>}
-          <ChevronDown size={12} />
-        </button>
+      <div className="graph-toolbar">
+        <div className="graph-scope-row">
+          <span className="graph-worktree" data-testid="graph-worktree"
+            title={`${worktree.isMain ? '主 Worktree' : 'Worktree'} · ${worktree.path}${hasWip ? ' · 待提交' : ''}`}>
+            <GitFork size={14} /><span className="wb-truncate">{worktree.name}</span>
+            {hasWip && <i aria-label="待提交" />}
+          </span>
+          <ChevronRight size={13} />
+          <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange}
+            busy={busy} setBusy={setBusy} />
+        </div>
+        <SyncButton worktree={worktree} graph={{ preview, busy, setBusy }} onRequestRefresh={() => {
+          void useRadarStore.getState().refreshWorkspace();
+          onRefresh();
+        }} />
+        <div className="graph-filter-actions">
+          <button type="button" className="wb-button graph-advanced" data-testid="graph-advanced-search"
+            aria-expanded={expanded} aria-controls={formId} aria-label="高级搜索"
+            title={expanded ? '收起高级搜索' : '高级搜索'} onClick={() => setExpanded(open => !open)}>
+            <SlidersHorizontal size={14} /><span>高级搜索</span>
+            {fieldCount > 0 && <b>{fieldCount}</b>}
+            <ChevronDown size={12} />
+          </button>
+          {canReset && <button type="button" className="wb-button" data-testid="graph-clear-filters"
+            title="清空筛选" aria-label="清空筛选" onClick={onClear}><FilterX size={14} /></button>}
+          <button type="button" className="wb-button" data-testid="graph-refresh-btn"
+            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading} onClick={onRefresh}>
+            <RefreshCw size={14} />
+          </button>
+        </div>
       </div>
       <form id={formId} hidden={!expanded} data-testid="graph-filter-form" onSubmit={handleSubmit}>
         {FIELDS.map(({ name, label, Icon }) => (
@@ -223,26 +264,8 @@ export function GraphFilterBar({
         <datalist id={datalistId}>
           {availableBranches.map(branch => <option key={branch} value={branch} />)}
         </datalist>
+        <button type="submit" className="btn" data-testid="graph-filter-apply">应用</button>
       </form>
-      <div className="graph-filter-actions wb-row">
-        <span data-testid="graph-commit-count">{commitCount}{hasMore ? '+' : ''} 条提交</span>
-        {hasWip && <span className="graph-wip badge badge-warn">待提交</span>}
-        {hasMore && (
-          <button type="button" className="wb-button" data-testid="graph-toolbar-load-more"
-            title="再载入 200 条" aria-label="再载入 200 条" disabled={isLoading || isLoadingMore} onClick={onLoadMore}>
-            <ChevronDown size={13} /><span>{isLoadingMore ? '正在载入…' : '再载入 200 条'}</span>
-          </button>
-        )}
-        <button type="button" className="wb-button graph-clear" data-testid="graph-clear-filters"
-          title="清空筛选" aria-label="清空筛选" disabled={activeFilterCount === 0} onClick={onClear}>
-          <FilterX size={13} /><span>清空筛选</span>
-        </button>
-        <button type="button" className="wb-button" data-testid="graph-refresh-btn"
-          title="刷新提交图" aria-label="刷新提交图" disabled={isLoading} onClick={onRefresh}>
-          <RefreshCw size={13} />
-        </button>
-        {expanded && <button type="submit" form={formId} className="btn" data-testid="graph-filter-apply">应用</button>}
-      </div>
     </div>
   );
 }
