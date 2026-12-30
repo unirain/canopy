@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060927Z-5fe53a",
+  "ticket": "wa-diff-graph-controls",
+  "type": "verification",
+  "at": "2026-12-30T06:09:27Z",
+  "seq": 1798610967753442000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "stage": "check",
+    "verdict": "pass-with-followups",
+    "scope": "fix",
+    "tier": "lite",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "e3c2bc62d8dab9fbaa5871fb1678f59681638f96",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-controls/local/reviews/wa-diff-graph-controls-check-e3c2bc62.md",
+    "note": "图谱 16 项模块与 4 项 WebKit 测试通过，菜单已排除 origin/HEAD 和 refs/stash。签名包首组基准冷启动 p95 2053 ms，发布前另行完整复测。",
+    "mandate_docs": []
+  }
+}
