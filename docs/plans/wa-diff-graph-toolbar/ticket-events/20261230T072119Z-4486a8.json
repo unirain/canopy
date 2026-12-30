@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "20261230T072119Z-4486a8",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "mandate",
+  "at": "2026-12-30T07:21:19Z",
+  "seq": 1798615279527544000,
+  "branch": "main",
+  "data": {
+    "docs": [],
+    "tasks": [
+      "TASK-001",
+      "TASK-002"
+    ],
+    "base": "95d48680c9d20daee4e07ed5970a2a1d3e3fb367",
+    "note": "按用户要求，调整提交图工作区、当前分支和同步操作，改为滚动续载。沿用现有 IPC 和 Git 保护。",
+    "tier": "lite"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T072028Z-2cb7ee",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "created",
+  "at": "2026-12-30T07:20:28Z",
+  "seq": 1798615228729901000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "提交图工作区、分支与同步工具栏和自动翻页",
+    "parent": "wa-diff-graph-controls",
+    "goal": "提交图工具栏显示所在 Worktree，默认显示及查看当前分支，支持切换，提供 Push 和 Fetch。去掉提交总数与手动分页，滚动到末尾按 200 条续载。",
+    "base": "95d48680c9d20daee4e07ed5970a2a1d3e3fb367"
+  }
+}
