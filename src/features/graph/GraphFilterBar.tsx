@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Popover } from '../diff/Popover';
-import type { WorktreeSummary } from '../../types/ipc';
+import type { BranchInfo, WorktreeSummary } from '../../types/ipc';
 
 export interface GraphFilterValues {
   branch: string;
@@ -37,7 +37,7 @@ export interface GraphFilterBarProps {
   worktree: WorktreeSummary;
   values: GraphFilterValues;
   availableBranches: string[];
-  remoteBranches: ReadonlySet<string>;
+  branches: readonly BranchInfo[];
   commitCount: number;
   hasWip: boolean;
   hasMore: boolean;
@@ -66,8 +66,8 @@ export function countActiveGraphFilters(values: GraphFilterValues): number {
   return count;
 }
 
-function BranchScope({ values, worktree, availableBranches, remoteBranches, onChange }:
-  Pick<GraphFilterBarProps, 'values' | 'worktree' | 'availableBranches' | 'remoteBranches' | 'onChange'>) {
+function BranchScope({ values, worktree, branches, onChange }:
+  Pick<GraphFilterBarProps, 'values' | 'worktree' | 'branches' | 'onChange'>) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState('');
   const branch = values.branch.trim();
@@ -85,14 +85,16 @@ function BranchScope({ values, worktree, availableBranches, remoteBranches, onCh
     anchor?.focus({ preventScroll: true });
   };
   const needle = query.trim().toLowerCase();
-  const matches = anchor ? availableBranches.filter(name =>
-    (worktree.detached || name !== worktree.branch) && name.toLowerCase().includes(needle)) : [];
+  // Decorations can also name tags, symbolic HEADs and stash. Only offer
+  // branches returned by list_branches in these two groups.
+  const matches = anchor ? branches.filter(({ name, isCurrent }) =>
+    (worktree.detached || (!isCurrent && name !== worktree.branch)) && name.toLowerCase().includes(needle)) : [];
   const showCurrent = !needle || here.toLowerCase().includes(needle);
-  const ScopeIcon = (!current && !branch) || remoteBranches.has(branch)
+  const ScopeIcon = (!current && !branch) || (branch && branches.some(b => b.name === branch && b.isRemote))
     ? Globe : worktree.detached && current ? GitCommitHorizontal : GitBranch;
   const groups = [
-    { label: '本地分支', names: matches.filter(name => !remoteBranches.has(name)), Icon: GitBranch },
-    { label: '远端分支', names: matches.filter(name => remoteBranches.has(name)), Icon: Globe },
+    { label: '本地分支', items: matches.filter(b => !b.isRemote), Icon: GitBranch },
+    { label: '远端分支', items: matches.filter(b => b.isRemote), Icon: Globe },
   ];
 
   return (
@@ -136,10 +138,10 @@ function BranchScope({ values, worktree, availableBranches, remoteBranches, onCh
                 <span className="wb-truncate">{here}<small>从当前 HEAD 回溯，包含已合并的提交</small></span>
                 {current && <Check size={14} />}
               </button>}
-              {groups.map(({ names, Icon, label }) => names.length > 0 && (
+              {groups.map(({ items, Icon, label }) => items.length > 0 && (
                 <section key={label} aria-label={label}>
                   <h4>{label}</h4>
-                  {names.map(name => (
+                  {items.map(({ name }) => (
                     <button key={name} type="button" title={name} aria-pressed={branch === name}
                       onClick={() => choose('all', name)}>
                       <Icon size={13} /><span className="wb-truncate">{name}</span>
@@ -162,7 +164,7 @@ export function GraphFilterBar({
   worktree,
   values,
   availableBranches,
-  remoteBranches,
+  branches,
   commitCount,
   hasWip,
   hasMore,
@@ -195,8 +197,7 @@ export function GraphFilterBar({
   return (
     <div data-testid="graph-filter-bar" className="graph-filters">
       <div className="wb-row graph-scope-row">
-        <BranchScope values={values} worktree={worktree} availableBranches={availableBranches}
-          remoteBranches={remoteBranches} onChange={onChange} />
+        <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange} />
         <button type="button" className="wb-button graph-advanced" data-testid="graph-advanced-search"
           aria-expanded={expanded} aria-controls={formId} aria-label="高级搜索"
           title={expanded ? '收起高级搜索' : '高级搜索'} onClick={() => setExpanded(open => !open)}>

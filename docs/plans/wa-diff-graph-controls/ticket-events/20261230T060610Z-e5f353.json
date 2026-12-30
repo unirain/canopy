@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060610Z-e5f353",
+  "ticket": "wa-diff-graph-controls",
+  "type": "phase",
+  "at": "2026-12-30T06:06:10Z",
+  "seq": 1798610770442969000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "phase": "Executing",
+    "reason": "复现分支下拉误列 origin/HEAD 与 refs/stash。仅调整菜单的分支来源，保留历史图上的引用及高级筛选。"
+  }
+}

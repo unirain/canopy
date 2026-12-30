@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T060650Z-1ff7f0",
+  "ticket": "wa-diff-graph-controls",
+  "type": "phase",
+  "at": "2026-12-30T06:06:50Z",
+  "seq": 1798610810048504000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "phase": "Verifying",
+    "reason": "分支下拉仅使用 list_branches，其他高级候选不变。真实 Git 装饰与无头 WebKit 已证明修复前后行为。121 个前端及 7 个针对性 WebKit 用例通过。"
+  }
+}
