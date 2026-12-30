@@ -2,8 +2,8 @@ import type { CommitGraphNode } from '../../types/ipc';
 
 /** Deterministic color palette for commit graph branch lanes (`DEC-007`). */
 export const LANE_COLORS = [
-  '#2563eb', // Blue (primary trunk)
-  '#16a34a', // Emerald
+  'var(--accent)', // Primary trunk
+  'var(--add-fg)', // Secondary branch
   '#9333ea', // Violet
   '#ea580c', // Orange
   '#0891b2', // Cyan
@@ -12,7 +12,7 @@ export const LANE_COLORS = [
   '#4f46e5', // Indigo
 ] as const;
 
-export const WIP_LANE_COLOR = '#d97706';
+export const WIP_LANE_COLOR = 'var(--warn-fg)';
 
 export interface GraphPassingLane {
   column: number;

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034522Z-964893",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "test_lock",
+  "at": "2026-12-30T03:45:22Z",
+  "seq": 1798602322038323000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "action": "unlock",
+    "reason": "User explicitly superseded clean Worktree landing and always-visible search. Migrate only the corresponding setup and navigation expectations in App, graph and legacy E2E tests, keeping the original assertions after explicit navigation. Do not edit the new regression tests."
+  }
+}

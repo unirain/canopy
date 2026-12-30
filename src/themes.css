@@ -1,0 +1,94 @@
+/* Each sample in Appearance reads the same palette as the workspace. */
+:root, [data-palette="github-light"] {
+  --surface-scheme: light;
+  --bg-app: #f6f8fa;
+  --bg-sidebar: #f0f3f6;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f6f8fa;
+  --text-primary: #1f2328;
+  --text-secondary: #424a53;
+  --text-muted: #59636e;
+  --accent: #0969da;
+  --on-accent: #fff;
+  --add-fg: #116329;
+  --del-fg: #cf222e;
+  --warn-fg: #9a6700;
+  --selection-strength: 12%;
+}
+[data-palette="github-dark"] {
+  --surface-scheme: dark;
+  --bg-app: #0d1117;
+  --bg-sidebar: #010409;
+  --bg-surface: #0d1117;
+  --bg-surface-elevated: #161b22;
+  --text-primary: #f0f6fc;
+  --text-secondary: #c9d1d9;
+  --text-muted: #9198a1;
+  --accent: #58a6ff;
+  --on-accent: #071326;
+  --add-fg: #56d364;
+  --del-fg: #ff7b72;
+  --warn-fg: #e3b341;
+  --selection-strength: 21%;
+}
+[data-palette="solarized-light"] {
+  --surface-scheme: light;
+  --bg-app: #f7f1dd;
+  --bg-sidebar: #eee8d5;
+  --bg-surface: #fdf6e3;
+  --bg-surface-elevated: #f5efdc;
+  --text-primary: #073642;
+  --text-secondary: #365761;
+  --text-muted: #536971;
+  --accent: #007573;
+  --on-accent: #fff;
+  --add-fg: #586e00;
+  --del-fg: #bc3233;
+  --warn-fg: #896600;
+  --selection-strength: 15%;
+}
+[data-palette="nord"] {
+  --surface-scheme: dark;
+  --bg-app: #2e3440;
+  --bg-sidebar: #272d38;
+  --bg-surface: #303744;
+  --bg-surface-elevated: #3b4252;
+  --text-primary: #eceff4;
+  --text-secondary: #d8dee9;
+  --text-muted: #adbcd0;
+  --accent: #88c0d0;
+  --on-accent: #202632;
+  --add-fg: #a3be8c;
+  --del-fg: #ee969e;
+  --warn-fg: #ebcb8b;
+  --selection-strength: 20%;
+}
+[data-palette="catppuccin"] {
+  --surface-scheme: dark;
+  --bg-app: #181825;
+  --bg-sidebar: #11111b;
+  --bg-surface: #1e1e2e;
+  --bg-surface-elevated: #29293e;
+  --text-primary: #cdd6f4;
+  --text-secondary: #bac2de;
+  --text-muted: #a6adc8;
+  --accent: #cba6f7;
+  --on-accent: #181825;
+  --add-fg: #a6e3a1;
+  --del-fg: #f38ba8;
+  --warn-fg: #f9e2af;
+  --selection-strength: 20%;
+}
+:root, [data-palette] {
+  color-scheme: var(--surface-scheme);
+  --bg-hover: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --bg-selected: color-mix(in srgb, var(--accent) var(--selection-strength), transparent);
+  --border-subtle: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  --border-strong: color-mix(in srgb, var(--text-primary) 23%, transparent);
+  --accent-hover: color-mix(in srgb, var(--accent) 82%, var(--text-primary));
+  --add-bg: color-mix(in srgb, var(--add-fg) 13%, transparent);
+  --del-bg: color-mix(in srgb, var(--del-fg) 13%, transparent);
+  --warn-bg: color-mix(in srgb, var(--warn-fg) 14%, transparent);
+  --danger-bg: var(--del-bg);
+  --danger-fg: var(--del-fg);
+}

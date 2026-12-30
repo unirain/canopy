@@ -74,7 +74,7 @@ export interface WorkbenchTopbarProps extends Pick<DiffWorkbenchProps,
   onSelectWorktree: (id: string) => void;
 }
 
-export type PreferencesTab = 'repos' | 'editor' | 'diagnostics';
+export type PreferencesTab = 'repos' | 'appearance' | 'editor' | 'diagnostics';
 
 export interface PreferencesModalProps {
   initialTab: PreferencesTab;

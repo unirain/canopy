@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "20261230T035659Z-6dbe3e",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "mandate",
+  "at": "2026-12-30T03:56:59Z",
+  "seq": 1798603019965413000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "docs": [],
+    "tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003"
+    ],
+    "base": "0957bbc",
+    "note": "Main advanced concurrently with a tooling and local evidence path update only. No product or test change in that commit. Same scope and original Red tests, new local evidence location per AGENT.md. Verify new work relative to updated main.",
+    "tier": "standard"
+  }
+}

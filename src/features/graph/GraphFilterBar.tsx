@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   ChevronDown,
@@ -8,6 +8,7 @@ import {
   GitFork,
   Globe,
   RefreshCw,
+  SlidersHorizontal,
   Search,
   User,
   X,
@@ -77,8 +78,11 @@ export function GraphFilterBar({
   onLoadMore,
 }: GraphFilterBarProps) {
   const datalistId = useId();
+  const formId = useId();
+  const [expanded, setExpanded] = useState(false);
   const activeFilterCount = countActiveGraphFilters(values);
 
+  const fieldCount = FIELDS.filter(({ name }) => values[name].trim()).length;
   const branchLabel = worktree.detached
     ? `detached@${worktree.headShortSha ?? 'HEAD'}`
     : worktree.branch || worktree.headShortSha || 'HEAD';
@@ -98,7 +102,7 @@ export function GraphFilterBar({
 
   return (
     <div data-testid="graph-filter-bar" className="graph-filters">
-      <div className="wb-row">
+      <div className="wb-row graph-scope-row">
         <div role="group" aria-label="Worktree 范围" className="wb-segment">
           <button type="button" data-testid="graph-scope-all" aria-pressed={values.worktreeScope === 'all'}
             onClick={() => updateField('worktreeScope', 'all', true)}>
@@ -113,8 +117,15 @@ export function GraphFilterBar({
         <span className="graph-branch wb-truncate mono" title={worktree.repoName + ' · ' + branchLabel}>
           {worktree.repoName} · {branchLabel}
         </span>
+        <button type="button" className="wb-button graph-advanced" data-testid="graph-advanced-search"
+          aria-expanded={expanded} aria-controls={formId} aria-label="高级搜索"
+          title={expanded ? '收起高级搜索' : '高级搜索'} onClick={() => setExpanded(open => !open)}>
+          <SlidersHorizontal size={13} /><span>高级搜索</span>
+          {fieldCount > 0 && <b>{fieldCount}</b>}
+          <ChevronDown size={12} />
+        </button>
       </div>
-      <form data-testid="graph-filter-form" onSubmit={handleSubmit}>
+      <form id={formId} hidden={!expanded} data-testid="graph-filter-form" onSubmit={handleSubmit}>
         {FIELDS.map(({ name, label, Icon }) => (
           <div className="graph-field" key={name}>
             <Icon size={12} />
@@ -131,26 +142,26 @@ export function GraphFilterBar({
         <datalist id={datalistId}>
           {availableBranches.map(branch => <option key={branch} value={branch} />)}
         </datalist>
-        <div className="graph-filter-actions wb-row">
-          <span data-testid="graph-commit-count">{commitCount}{hasMore ? '+' : ''} 条提交</span>
-          {hasWip && <span className="graph-wip badge badge-warn">待提交</span>}
-          {hasMore && (
-            <button type="button" className="wb-button" data-testid="graph-toolbar-load-more"
-              title="再载入 200 条" aria-label="再载入 200 条" disabled={isLoading || isLoadingMore} onClick={onLoadMore}>
-              <ChevronDown size={13} /><span>{isLoadingMore ? '正在载入…' : '再载入 200 条'}</span>
-            </button>
-          )}
-          <button type="button" className="wb-button graph-clear" data-testid="graph-clear-filters"
-            title="清空筛选" aria-label="清空筛选" disabled={activeFilterCount === 0} onClick={onClear}>
-            <FilterX size={13} /><span>清空筛选</span>
-          </button>
-          <button type="button" className="wb-button" data-testid="graph-refresh-btn"
-            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading} onClick={onRefresh}>
-            <RefreshCw size={13} />
-          </button>
-          <button type="submit" className="btn" data-testid="graph-filter-apply">应用</button>
-        </div>
       </form>
+      <div className="graph-filter-actions wb-row">
+        <span data-testid="graph-commit-count">{commitCount}{hasMore ? '+' : ''} 条提交</span>
+        {hasWip && <span className="graph-wip badge badge-warn">待提交</span>}
+        {hasMore && (
+          <button type="button" className="wb-button" data-testid="graph-toolbar-load-more"
+            title="再载入 200 条" aria-label="再载入 200 条" disabled={isLoading || isLoadingMore} onClick={onLoadMore}>
+            <ChevronDown size={13} /><span>{isLoadingMore ? '正在载入…' : '再载入 200 条'}</span>
+          </button>
+        )}
+        <button type="button" className="wb-button graph-clear" data-testid="graph-clear-filters"
+          title="清空筛选" aria-label="清空筛选" disabled={activeFilterCount === 0} onClick={onClear}>
+          <FilterX size={13} /><span>清空筛选</span>
+        </button>
+        <button type="button" className="wb-button" data-testid="graph-refresh-btn"
+          title="刷新提交图" aria-label="刷新提交图" disabled={isLoading} onClick={onRefresh}>
+          <RefreshCw size={13} />
+        </button>
+        {expanded && <button type="submit" form={formId} className="btn" data-testid="graph-filter-apply">应用</button>}
+      </div>
     </div>
   );
 }

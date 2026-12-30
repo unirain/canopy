@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 const shots = resolve(execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim(),
-  '../.codex/tickets/reviews/screenshots/wa-diff-appearance', process.env.WA_VISUAL_ROUND ?? 'release');
+  '../docs/plans/wa-diff-graph-appearance/local/screenshots', process.env.WA_VISUAL_ROUND ?? 'release');
 const themes = ['github-light', 'github-dark', 'nord', 'solarized-light', 'catppuccin', 'system'];
 const ids = ['refs', 'lanes', 'message', 'author', 'changes', 'date', 'sha'];
 test.describe('UX appearance', () => {

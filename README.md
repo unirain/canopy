@@ -40,7 +40,7 @@
 
 **Canopy**（树冠 / 穹顶）诞生在这条裂缝里。它不做 AI 聊天室，也不想变成另一个全能 IDE——它只把你托举到代码森林之上，在两秒内把全部仓库与并发 Worktree 摊平在一张清澈、安静的桌面上：
 
-- **全景，而不是钥匙孔**：打开即见「待审改动收件箱」，跨项目、跨 Worktree 一屏俯瞰活跃变更。
+- **项目树**把同一仓库的 Worktree 放在一起，按 `⌘1` 可快速筛出需要关注的工作区。
 - **审阅有记忆，更有闭环**：已审阅状态持久化并按内容指纹感知变动，AI 再次改写后自动标回「需重审」；行内批注一键导出为结构化 Markdown 反馈给 Agent。
 - **绝对克制，和平共处**：纯本地、零云端、零遥测；绝不向目标代码仓库写入任何私有元数据或临时文件；与外部终端 `git`、AI Agents、IDE 并发共存、互不破坏。
 
@@ -48,9 +48,9 @@
 
 ## 核心能力
 
-- **多项目与多 Worktree 雷达 + 待审改动收件箱**
+- **项目树与 Worktree 导航**
   - 支持原生 macOS Finder 选择（单选/多选）与整窗拖拽文件夹接入，自动识别单仓库与包含多个项目的工作区父目录。
-  - 启动默认进入「待审改动收件箱」，跨仓库、跨 Worktree 聚合全部未提交改动；基于 macOS `FSEvents` 实时防抖增量刷新。
+  - 启动、导入或选择 Worktree 时，有本地改动或冲突就进入「改动」，否则进入「提交图」。可以随时手动切换，后台刷新保留当前页面。
 - **审阅级 Diff 工作台**
   - 支持 `Uncommitted`、`Branch vs Base`、`Commits`、`Compare Refs` 任意双引用对比以及仓库 `Files` 文件浏览。
   - 可折叠目录树 + 多文件连续滚动 / 单文件聚焦、Split / Unified 双视图、Shiki Web Worker 语法高亮、词级差异高亮、折叠未改动上下文与键盘导航（`F7` / `Shift+F7`、`j` / `k`）。
@@ -64,8 +64,13 @@
   - 行级 / Hunk 级 Stage & Unstage、二次确认 Discard（未跟踪文件/目录安全移入 macOS 废纸篓）、Stash、Commit Graph 就地 Revert、智能同步按钮（`Push` / `Pull` / `Fetch`）与强确认 `git push --force-with-lease`、Branch 与 Worktree 安全管理。
   - 清晰识别合并冲突与待完成 Merge/Revert 状态，一键交接外部 IDE（IntelliJ IDEA / OpenIDEA / VS Code / Antigravity 等）、Terminal 或 Finder。
 - **可视化 Commit Graph、Blame 与历史溯源**
-  - 分页虚拟化多分支拓扑图，支持按分支、作者、提交信息、路径与 Worktree 筛选。
+  - 列表从左到右显示分支或标签、提交图、提交信息、作者、改动、提交时间和 SHA。拖动分隔线调整宽度，窄栏从 SHA 开始依次收起右侧列。点击引用数量可查看完整列表。
+  - 「改动」显示新增及删除行数。合并提交相对第一父提交计算。只有文件变化而无增删行时显示文件数。
+  - 展开「高级搜索」可按分支、作者、提交信息和路径筛选。收起时保留条件及生效数量。
   - 按需查看单行 Git Blame，以及单文件历史（`git log --follow`）与选区行演变历史（`git log -L`）。
+- **外观与字体**
+  - 按 `⌘,` 打开「外观」。可跟随系统，也可选择 GitHub Light、GitHub Dark、Solarized Light、Nord 或 Catppuccin Mocha。主题立即生效，并在本机记住选择。
+  - 界面沿用 GitHub Desktop 的 12px 系统字体，代码优先使用 SFMono-Regular。
 - **Diff 内安全内联微调**
   - 对工作区可写文本文件按需挂载 CodeMirror 6，支持未保存草稿拦截与保存前 `O_NOFOLLOW` + 磁盘指纹并发冲突校验，零临时文件污染仓库。
 

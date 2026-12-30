@@ -419,6 +419,8 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('viewed-badge-src/cache.ts').click();
         await expect(id('file-tree-progress')).toContainText('1/12');
         await id('radar-worktree-notes').click();
+        await expect(id('commit-graph-view')).toBeVisible();
+        await id('mode-tab-diff').click();
         await expect(id('commit-clean-strip')).toBeVisible();
         await id('radar-worktree-alpha').click();
         await expect(id('file-tree-progress')).toContainText('1/12');
@@ -510,6 +512,8 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         const id = (key: string) => page.getByTestId(key);
         await host(page, 'worktree');
         await id('radar-worktree-notes').click();
+        await expect(id('commit-graph-view')).toBeVisible();
+        await id('mode-tab-diff').click();
         await expect(id('sync-primary')).toHaveText('↓ Pull 3');
         await expect(id('commit-clean-strip')).toContainText('Amend');
         await capture(page, 'clean');
@@ -587,7 +591,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await expect.poll(() => calls(page, 'refresh_workspace')).toHaveLength(1);
         await menu(page, 'open_preferences');
         await expect(id('preferences-tab-repos')).toHaveAttribute('aria-selected', 'true');
-        await expect(page.getByRole('tab')).toHaveText(['仓库与监控目录', '外部编辑器', '运行状态与日志']);
+        await expect(page.getByRole('tab')).toHaveText(['仓库与监控目录', '外观', '外部编辑器', '运行状态与日志']);
         await capture(page, 'repositories');
         await id('preferences-tab-editor').click();
         await expect(id('default-editor-saved')).toHaveText('Visual Studio Code');

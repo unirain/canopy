@@ -301,7 +301,10 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
       });
   }, [appliedFilters, hasMore, isLoading, isLoadingMore, nextSkip, worktree.path]);
 
-  const layout = useMemo(() => computeGraphLayout(nodes), [nodes]);
+  const { insertions, deletions, dirtyFileCount } = worktree;
+  const layout = useMemo(() => computeGraphLayout(nodes.map(node => node.isWip
+    ? { ...node, changes: { insertions, deletions, files: dirtyFileCount } }
+    : node)), [nodes, insertions, deletions, dirtyFileCount]);
 
   const remoteBranchNames = useMemo(() => {
     const set = new Set<string>();

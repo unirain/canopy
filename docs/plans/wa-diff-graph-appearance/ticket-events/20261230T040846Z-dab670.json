@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040846Z-dab670",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "task",
+  "at": "2026-12-30T04:08:46Z",
+  "seq": 1798603726636064000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "task": "TASK-002",
+    "status": "Done",
+    "commit": "",
+    "note": "单次分页 git log 获取每条记录的行数、文件数和提交时间。七列与引用详情已覆盖，850/690/550/425/310 像素下逐列收起。"
+  }
+}

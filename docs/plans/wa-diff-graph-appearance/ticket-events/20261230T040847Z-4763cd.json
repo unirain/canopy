@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040847Z-4763cd",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "task",
+  "at": "2026-12-30T04:08:47Z",
+  "seq": 1798603727179780000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "task": "TASK-003",
+    "status": "Done",
+    "commit": "",
+    "note": "采用本机 GitHub Desktop 4.0.1 字体设置，提供五个主题与跟随系统。实时切换同步 Diff 和编辑器，保留草稿。"
+  }
+}

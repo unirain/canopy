@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040253Z-037600",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:02:53Z",
+  "seq": 1798603373079483000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "Real Git tests verify first-parent merges, roots, rename, binary and empty commits with distinct committer dates. Existing workflow expectations now click the Diff tab for clean Amend and expand search before filtering. Updated preferences assertion retains all former tabs and includes Appearance. Screenshot path follows the newly integrated repository instructions."
+  }
+}

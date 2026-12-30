@@ -1,3 +1,4 @@
+import { useAppearance } from '../../utils/appearance';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { CSSProperties, ReactNode } from 'react';
@@ -57,15 +58,17 @@ export interface DiffWorkerPoolProviderProps {
   onWorkerError?: (message: string) => void;
 }
 
-function resolveActiveTheme(): 'pierre-dark' | 'pierre-light' {
-  if (
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches
-  ) {
-    return 'pierre-dark';
-  }
-  return 'pierre-light';
+// The highlighting worker is shared by visible files. Switch its token
+// colors in place so changing appearance doesn't remount the workbench.
+function WorkerAppearance({ onError }: { onError?: (message: string) => void }) {
+  const worker = useWorkerPool();
+  const theme = useAppearance(s => s.syntax);
+  useEffect(() => {
+    void worker?.setRenderOptions({ theme }).catch(() => {
+      onError?.('无法更新 Diff 语法高亮主题');
+    });
+  }, [theme, worker, onError]);
+  return null;
 }
 
 export const COMPACT_VIRTUALIZER_CONFIG = {
@@ -153,7 +156,7 @@ export function DiffWorkerPoolProvider({
     () => ({
       preferredHighlighter: 'shiki-js',
       langs: [],
-      theme: resolveActiveTheme(),
+      theme: useAppearance.getState().syntax,
       lineDiffType: 'word-alt',
       maxLineDiffLength: 1000,
       tokenizeMaxLineLength: 1000,
@@ -170,6 +173,7 @@ export function DiffWorkerPoolProvider({
       poolOptions={poolOptions}
       highlighterOptions={highlighterOptions}
     >
+      <WorkerAppearance onError={onWorkerError} />
       {children}
     </WorkerPoolContextProvider>
   );
@@ -291,7 +295,18 @@ function buildAdapterCss(showWhitespace: boolean): string {
     :host {
       --diffs-font-size: 12px;
       --diffs-line-height: 19px;
-      --diffs-font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+      --diffs-font-family: var(--font-mono);
+      --diffs-header-font-family: var(--font-ui);
+      --diffs-bg: var(--bg-surface);
+      --diffs-fg: var(--text-primary);
+      --diffs-bg-buffer-override: var(--bg-surface-elevated);
+      --diffs-bg-context-override: var(--bg-surface);
+      --diffs-fg-number-override: var(--text-muted);
+      --diffs-addition-color-override: var(--add-fg);
+      --diffs-deletion-color-override: var(--del-fg);
+      --diffs-bg-addition-override: color-mix(in srgb, var(--add-fg) 13%, var(--bg-surface));
+      --diffs-bg-deletion-override: color-mix(in srgb, var(--del-fg) 13%, var(--bg-surface));
+      color-scheme: var(--surface-scheme);
     }
     pre, code {
       isolation: auto !important;
@@ -604,12 +619,12 @@ function PierreDiffRendererInner({
 
   const enableSelection = Boolean(onSelectLineRange);
   const unsafeCSS = useMemo(() => buildAdapterCss(showWhitespace), [showWhitespace]);
-  const activeTheme = useMemo(() => resolveActiveTheme(), []);
+  const { syntax, dark } = useAppearance();
 
   const options = useMemo<FileDiffOptions<undefined, undefined>>(
     () => ({
-      theme: activeTheme,
-      themeType: activeTheme === 'pierre-dark' ? 'dark' : 'light',
+      theme: syntax,
+      themeType: dark ? 'dark' : 'light',
       diffStyle: layout,
       diffIndicators: 'bars',
       overflow: wordWrap ? 'wrap' : 'scroll',
@@ -643,7 +658,7 @@ function PierreDiffRendererInner({
       },
       unsafeCSS,
     }),
-    [activeTheme, collapseUnchanged, enableSelection, hasFullContents, hideFileHeader, layout, unsafeCSS, wordWrap]
+    [syntax, dark, collapseUnchanged, enableSelection, hasFullContents, hideFileHeader, layout, unsafeCSS, wordWrap]
   );
 
   const hasRenderableDiff = hasFullContents

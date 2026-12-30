@@ -1,6 +1,17 @@
 import type { DiffViewLayout } from '../types/slots';
 
+export const themes = {
+  system: '跟随系统',
+  'github-light': 'GitHub Light',
+  'github-dark': 'GitHub Dark',
+  'solarized-light': 'Solarized Light',
+  nord: 'Nord',
+  catppuccin: 'Catppuccin Mocha',
+} as const;
+export type ThemeId = keyof typeof themes;
+
 export interface UiPrefs {
+  theme: ThemeId;
   layout: DiffViewLayout;
   viewMode: 'continuous' | 'single';
   collapseUnchanged: boolean;
@@ -20,6 +31,7 @@ function normalize(value: Partial<UiPrefs> | null): UiPrefs {
   const ratio = value?.graphSplitRatio;
   const validId = (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0;
   return {
+    theme: typeof value?.theme === 'string' && Object.hasOwn(themes, value.theme) ? value.theme : 'system',
     dirtyOnly: value?.dirtyOnly === true,
     lastSelectedWorktreeId: validId(value?.lastSelectedWorktreeId) ? value.lastSelectedWorktreeId : null,
     collapsedRepoIds: Array.isArray(value?.collapsedRepoIds)

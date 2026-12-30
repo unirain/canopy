@@ -203,7 +203,9 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
             {commit && (
               <div className="wb-row">
                 <span>{commit.authorName}{commit.authorEmail && ' <' + commit.authorEmail + '>'}</span>
-                {commit.timestamp > 0 && <time>{new Date(commit.timestamp * 1000).toLocaleString('zh-CN')}</time>}
+                {commit.timestamp > 0 && <time title="提交时间">
+                  {new Date((node?.committedAt ?? commit.timestamp) * 1000).toLocaleString('zh-CN')}
+                </time>}
               </div>
             )}
             <div className="wb-row">

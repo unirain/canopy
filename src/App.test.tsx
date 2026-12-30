@@ -136,13 +136,17 @@ it('shows honest onboarding, previews a drop and routes a single native repo to 
     kind:'committed', snapshot, addedRepoIds:['repo'], addedRootIds:[], focusWorktreeId:'wt', skippedItems:[],
   });
   await view.findByTestId('workbench-topbar');
-  expect(view.getByTestId('commit-clean-strip')).toBeTruthy();
+  expect(view.getByTestId('commit-graph-view')).toBeTruthy();
+  fireEvent.click(view.getByTestId('mode-tab-diff'));
+  expect(await view.findByTestId('commit-clean-strip')).toBeTruthy();
   expect(view.queryByTestId('inbox-topbar')).toBeNull();
 });
 
 it('routes all native actions exactly once under StrictMode and respects editing focus', async () => {
   const view = render(<StrictMode><App /></StrictMode>);
   await view.findByTestId('workbench-topbar');
+  expect(view.getByTestId('wa-diff-shell').getAttribute('data-mode')).toBe('graph');
+  fireEvent.click(view.getByTestId('mode-tab-diff'));
   expect(view.getByTestId('wa-diff-shell').getAttribute('data-mode')).toBe('diff');
   expect(count('get_diff_file_blame')).toBe(0);
   expect([...listeners.values()].filter(v => v==='app-menu-action')).toHaveLength(1);
@@ -163,6 +167,8 @@ it('routes all native actions exactly once under StrictMode and respects editing
   await waitFor(() => expect(count('refresh_workspace')).toBe(1));
   fireEvent.click(view.getByTestId('radar-worktree-wt'));
   await view.findByTestId('workbench-topbar');
+  expect(view.getByTestId('commit-graph-view')).toBeTruthy();
+  fireEvent.click(view.getByTestId('mode-tab-diff'));
   expect(view.container.querySelectorAll('[data-anchor]')).toHaveLength(5);
   menu('browse_repo_files');
   expect(view.getByTestId('files-blame-slot-files_tab')).toBeTruthy();
@@ -213,7 +219,7 @@ it('isolates the prototype launch from the production store and watcher', async 
   expect(view.queryByTestId('radar-sidebar')).toBeNull();
 });
 
-const other = { ...worktree, id: 'linked', path: '/tmp/linked', name: 'linked', branch: 'other', isMain: false };
+const other = { ...worktree, id: 'linked', path: '/tmp/linked', name: 'linked', branch: 'other', isMain: false, dirtyFileCount: 1, unstagedCount: 1 };
 const root = { id: 'root', path: '/tmp', label: '项目', addedAt: worktree.lastRefreshedAt };
 
 it('restores a linked Worktree on launch and recovers to main when it disappears', async () => {
@@ -254,6 +260,8 @@ for (const empty of [true, false]) {
       fireEvent.click(view.getByTestId('settings-close'));
       current = snapshot;
       fireEvent.click(view.getByText('重新扫描'));
+      await view.findByTestId('commit-graph-view');
+      fireEvent.click(view.getByTestId('mode-tab-diff'));
       await view.findByTestId('diff-workbench');
     }
   });
@@ -262,6 +270,9 @@ for (const empty of [true, false]) {
 for (const alternative of [true, false]) {
   it('guards an unavailable draft before ' + (alternative ? 'switching trees' : 'returning to onboarding'), async () => {
     editable = true;
+    current = { ...snapshot, repos: [{ ...snapshot.repos[0], worktrees: [
+      { ...worktree, dirtyFileCount: 1, unstagedCount: 1 },
+    ] }] };
     const view = render(<App />);
     fireEvent.click(await view.findByTestId('file-edit-btn-file.ts'));
     const editor = await view.findByTestId('inline-editor-textarea') as HTMLTextAreaElement;
@@ -286,3 +297,17 @@ for (const alternative of [true, false]) {
     expect(count('save_inline_edit')).toBe(0);
   });
 }
+
+it('leaves manual navigation alone when status updates, then recalculates on selection', async () => {
+  const view = render(<App />);
+  await view.findByTestId('commit-graph-view');
+  const updated = { ...worktree, dirtyFileCount: 1, untrackedCount: 1 };
+  act(() => useRadarStore.getState().applyWorktreeUpdate(updated));
+  expect(view.getByTestId('commit-graph-view')).toBeTruthy();
+  fireEvent.click(view.getByTestId('radar-worktree-wt'));
+  await view.findByTestId('diff-workbench');
+  act(() => useRadarStore.getState().applyWorktreeUpdate(worktree));
+  expect(view.getByTestId('diff-workbench')).toBeTruthy();
+  fireEvent.click(view.getByTestId('radar-worktree-wt'));
+  expect(view.getByTestId('commit-graph-view')).toBeTruthy();
+});

@@ -330,6 +330,8 @@ export interface BranchInfo {
 }
 
 export interface CommitGraphNode {
+  committedAt?: number;
+  changes?: { insertions: number; deletions: number; files: number };
   sha: string;
   shortSha: string;
   parents: string[];

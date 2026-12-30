@@ -1,3 +1,4 @@
+import { useAppearance } from '../../utils/appearance';
 import { useEffect, useRef, useState } from 'react';
 import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
@@ -50,17 +51,6 @@ function shouldUseTextareaFallback(): boolean {
     return true;
   }
   return false;
-}
-
-function detectPrefersDark(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  } catch {
-    return false;
-  }
 }
 
 async function loadLanguageExtension(filePath: string): Promise<Extension[]> {
@@ -176,10 +166,10 @@ function buildEditorTheme(
         color: 'var(--text-primary)',
       },
       '.cm-activeLine': {
-        backgroundColor: dark ? 'rgba(96, 165, 250, 0.08)' : 'rgba(37, 99, 235, 0.05)',
+        backgroundColor: 'var(--bg-hover)',
       },
       '.cm-selectionBackground, ::selection': {
-        backgroundColor: dark ? 'rgba(96, 165, 250, 0.28) !important' : 'rgba(37, 99, 235, 0.18) !important',
+        backgroundColor: 'var(--bg-selected) !important',
       },
       '.cm-cursor': {
         borderLeftColor: 'var(--accent)',
@@ -245,8 +235,7 @@ export function InlineCodeMirror({
 
     let cancelled = false;
     let mountedView: EditorView | null = null;
-    let mediaQuery: MediaQueryList | null = null;
-    let handleThemeChange: ((e: MediaQueryListEvent) => void) | null = null;
+    let unsubscribe: (() => void) | undefined;
 
     setIsLoadingEngine(true);
 
@@ -271,7 +260,7 @@ export function InlineCodeMirror({
         const themeCompartment = new Compartment();
         const readOnlyCompartment = new Compartment();
 
-        const initialDark = detectPrefersDark();
+        const initialDark = useAppearance.getState().dark;
 
         const shortcutKeymap = Prec.highest(
           keymap.of([
@@ -334,26 +323,15 @@ export function InlineCodeMirror({
         };
         setIsLoadingEngine(false);
 
-        if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-          mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-          handleThemeChange = (event: MediaQueryListEvent) => {
-            if (!mountedView) return;
-            mountedView.dispatch({
-              effects: themeCompartment.reconfigure(
-                buildEditorTheme(
-                  EditorViewCtor,
-                  HighlightStyle,
-                  defaultHighlightStyle,
-                  syntaxHighlighting,
-                  event.matches
-                )
-              ),
-            });
-          };
-          if (typeof mediaQuery.addEventListener === 'function') {
-            mediaQuery.addEventListener('change', handleThemeChange);
-          }
-        }
+        // Reconfigure the live editor without replacing its document or undo stack.
+        unsubscribe = useAppearance.subscribe(({ dark }, previous) => {
+          if (!mountedView || previous.dark === dark) return;
+          mountedView.dispatch({
+            effects: themeCompartment.reconfigure(buildEditorTheme(
+              EditorViewCtor, HighlightStyle, defaultHighlightStyle, syntaxHighlighting, dark
+            )),
+          });
+        });
       } catch {
         if (!cancelled) {
           setUseFallback(true);
@@ -366,9 +344,7 @@ export function InlineCodeMirror({
 
     return () => {
       cancelled = true;
-      if (mediaQuery && handleThemeChange && typeof mediaQuery.removeEventListener === 'function') {
-        mediaQuery.removeEventListener('change', handleThemeChange);
-      }
+      unsubscribe?.();
       if (mountedView) {
         mountedView.destroy();
       }

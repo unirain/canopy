@@ -1897,11 +1897,13 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
     await page.getByTestId('graph-load-more').click();
     await expect(page.getByTestId('graph-row-c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4')).toBeVisible();
 
-    // Visual regression guard: GRAPH sticky column header keeps horizontal gap before COMMIT / REFS
+    // Visual regression guard: graph lane header stays between references and commit message
     const graphHeaderGap = await page.getByTestId('commit-graph-view').evaluate((root) => {
       const divs = Array.from(root.querySelectorAll('div'));
       const graphCol = divs.find((d) => d.textContent?.trim() === '图');
-      const commitCol = divs.find((d) => d.textContent?.trim() === 'Commit / Ref');
+      const commitCol = divs.find((d) => d.textContent?.trim() === '提交信息');
+      const refs = root.querySelector('.graph-columns [data-column=refs]');
+      if (!refs || !graphCol || refs.getBoundingClientRect().right > graphCol.getBoundingClientRect().left + 0.5) return null;
       if (!graphCol || !commitCol) return null;
       const gStyle = getComputedStyle(graphCol);
       const gRect = graphCol.getBoundingClientRect();
@@ -1919,6 +1921,7 @@ test.describe('wa-diff Outer-Loop WebKit E2E & Visual Verification', () => {
 
     await page.screenshot({ path: screenshotPath('graph-light-1280x800') });
 
+    await page.getByTestId('graph-advanced-search').click();
     await page.getByTestId('graph-filter-author').fill('Bob');
     await page.getByTestId('graph-filter-apply').click();
     await expect(page.getByTestId('graph-row-b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3')).toBeVisible();

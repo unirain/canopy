@@ -1,7 +1,7 @@
-import { memo, useLayoutEffect, useMemo, useRef } from 'react';
-import type { CSSProperties } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { ChevronDown, GitBranch, GitFork, Globe, RotateCcw, Tag } from 'lucide-react';
+import { ChevronDown, GitBranch, GitFork, GitMerge, Globe, RotateCcw, Tag } from 'lucide-react';
+import { Popover } from '../diff/Popover';
 import type { CommitGraphNode } from '../../types/ipc';
 import {
   getLaneColor,
@@ -9,7 +9,7 @@ import {
 } from './laneLayout';
 import type { ComputedGraphLayout, GraphEdge, GraphRowLayout } from './laneLayout';
 
-export const GRAPH_ROW_HEIGHT = 48;
+export const GRAPH_ROW_HEIGHT = 38;
 export const GRAPH_LANE_SPACING = 16;
 export const GRAPH_LANE_PADDING_X = 14;
 
@@ -48,31 +48,6 @@ function buildEdgePath(edge: GraphEdge): string {
   return `M ${x1} ${cy} C ${x1} ${cy + (bottom - cy) * 0.65}, ${x2} ${cy + (bottom - cy) * 0.35}, ${x2} ${bottom}`;
 }
 
-export function formatRelativeTimestamp(unixSeconds: number, nowMs = Date.now()): string {
-  if (!unixSeconds || unixSeconds <= 0) {
-    return '—';
-  }
-  const diffSec = Math.floor(nowMs / 1000 - unixSeconds);
-  if (diffSec < 60) {
-    return '刚刚';
-  }
-  if (diffSec < 3600) {
-    return `${Math.floor(diffSec / 60)} 分钟前`;
-  }
-  if (diffSec < 86400) {
-    return `${Math.floor(diffSec / 3600)} 小时前`;
-  }
-  if (diffSec < 86400 * 30) {
-    return `${Math.floor(diffSec / 86400)} 天前`;
-  }
-  const date = new Date(unixSeconds * 1000);
-  return date.toLocaleDateString('zh-CN', {
-    month: 'short',
-    day: 'numeric',
-    year: diffSec >= 86400 * 300 ? 'numeric' : undefined,
-  });
-}
-
 function classifyRefKind(
   refName: string,
   remoteBranchNames?: ReadonlySet<string>
@@ -90,109 +65,71 @@ function classifyRefKind(
   return 'local';
 }
 
-const PILL_BASE_STYLE: CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: 3,
-  padding: '0 6px',
-  height: 18,
-  borderRadius: 4,
-  fontSize: 10.5,
-  fontWeight: 600,
-  fontFamily: 'var(--font-mono)',
-  whiteSpace: 'nowrap',
-  flexShrink: 0,
-  lineHeight: 1,
-};
-
-function renderRefPill(
-  refName: string,
-  laneColor: string,
-  remoteBranchNames?: ReadonlySet<string>
-) {
-  const kind = classifyRefKind(refName, remoteBranchNames);
-  if (kind === 'wip') {
-    return (
-      <span
-        key={refName}
-        data-testid="graph-ref-wip"
-        style={{
-          ...PILL_BASE_STYLE,
-          background: 'var(--warn-bg)',
-          color: 'var(--warn-fg)',
-          border: '1px solid rgba(217, 119, 6, 0.35)',
-        }}
-      >
-        待提交
-      </span>
-    );
-  }
-  if (kind === 'head') {
-    return (
-      <span
-        key={refName}
-        data-testid="graph-ref-head"
-        style={{
-          ...PILL_BASE_STYLE,
-          background: 'var(--accent)',
-          color: '#ffffff',
-          border: '1px solid transparent',
-        }}
-      >
-        HEAD
-      </span>
-    );
-  }
-  if (kind === 'tag') {
-    const label = refName.slice('tag: '.length);
-    return (
-      <span
-        key={refName}
-        data-testid={`graph-ref-tag-${label}`}
-        style={{
-          ...PILL_BASE_STYLE,
-          background: 'var(--warn-bg)',
-          color: 'var(--warn-fg)',
-          border: '1px solid rgba(217, 119, 6, 0.28)',
-        }}
-        title={`Tag · ${label}`}
-      >
-        <Tag size={9.5} />
-        {label}
-      </span>
-    );
-  }
-  if (kind === 'remote') {
-    return (
-      <span
-        key={refName}
-        style={{
-          ...PILL_BASE_STYLE,
-          background: 'var(--bg-surface-elevated)',
-          color: 'var(--text-secondary)',
-          border: '1px solid var(--border-strong)',
-        }}
-        title={`远程 Branch · ${refName}`}
-      >
-        <Globe size={9.5} />
-        {refName}
-      </span>
-    );
-  }
+function RefLabels({ node, remote }: { node: CommitGraphNode; remote?: ReadonlySet<string> }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const labels = node.refs.filter(name => name !== 'HEAD');
+  const head = node.refs.includes('HEAD');
+  const detail = [...node.refs, ...node.worktreeNames.map(name => 'Worktree · ' + name)].join('\n');
+  // Reserve space for the current branch and show additional refs on hover.
+  const primary = labels.find(name => classifyRefKind(name, remote) === 'local') ?? labels[0];
+  const count = labels.length + node.worktreeNames.length - 1;
+  const refs = primary ? [primary, ...labels.filter(name => name !== primary)] : [];
   return (
-    <span
-      key={refName}
-      style={{
-        ...PILL_BASE_STYLE,
-        background: 'var(--bg-selected)',
-        color: 'var(--text-primary)',
-        border: `1px solid ${laneColor}`,
-      }}
-      title={`本地 Branch · ${refName}`}
-    >
-      <GitBranch size={9.5} style={{ color: laneColor }} />
-      {refName}
-    </span>
+    <div className="graph-refs" role="cell" data-column="refs" title={detail || undefined}>
+      {head && <span data-testid="graph-ref-head" className="graph-head" title={detail}>HEAD</span>}
+      {refs.map((name, i) => {
+        const kind = classifyRefKind(name, remote);
+        const label = kind === 'tag' ? name.slice(5) : kind === 'wip' ? '待提交' : name;
+        const Icon = kind === 'tag' ? Tag : kind === 'remote' ? Globe : GitBranch;
+        return <span key={name} className="graph-ref" data-ref={kind} hidden={i > 0}
+          data-testid={kind === 'wip' ? 'graph-ref-wip' : kind === 'tag' ? 'graph-ref-tag-' + label : undefined}>
+          <Icon size={11} /><span className="wb-truncate">{label}</span>
+        </span>;
+      })}
+      {node.worktreeNames.map((name, index) => (
+        <span className="graph-ref" data-ref="worktree" key={'wt:' + name} hidden={!!primary || index > 0}
+          data-testid={'graph-wt-pill-' + name}>
+          <GitFork size={11} /><span className="wb-truncate">{name}</span>
+        </span>
+      ))}
+      {count > 0 && (
+        <button type="button" className="graph-more-refs" aria-label="查看所有引用" aria-expanded={!!anchor}
+          onDoubleClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
+          onClick={event => {
+            event.stopPropagation();
+            setAnchor(anchor ? null : event.currentTarget);
+          }}>+{count}</button>
+      )}
+      {anchor && <Popover anchor={anchor} panel label="提交引用" onClose={() => setAnchor(null)}>
+        <div className="graph-ref-list" onDoubleClick={event => event.stopPropagation()}>
+          {node.refs.map(name => <span key={name}>
+            {name.startsWith('tag: ') ? <Tag size={13} /> : <GitBranch size={13} />}
+            <bdi>{name}</bdi>
+          </span>)}
+          {node.worktreeNames.map(wt => <span key={'wt:' + wt}>
+            <GitFork size={13} /><bdi>Worktree · {wt}</bdi>
+          </span>)}
+        </div>
+      </Popover>}
+    </div>
+  );
+}
+
+const commitTime = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 0 });
+
+function Changes({ changes }: { changes: CommitGraphNode['changes'] }) {
+  if (!changes) return <div className="graph-changes" role="cell" data-column="changes">—</div>;
+  const { insertions, deletions, files } = changes;
+  return (
+    <div className="graph-changes" role="cell" data-column="changes" title={files + ' 个文件 · +' + insertions + ' −' + deletions}>
+      {insertions || deletions ? <>
+        <span className="graph-ins">+{compact.format(insertions)}</span>
+        <span className="graph-del">−{compact.format(deletions)}</span>
+      </> : files ? files + ' 文件' : '—'}
+    </div>
   );
 }
 
@@ -220,9 +157,9 @@ const GraphRowItem = memo(function GraphRowItem({
   const cy = GRAPH_ROW_HEIGHT / 2;
   const nodeColor = getLaneColor(colorIndex, node.isWip);
   const isMerge = !node.isWip && node.parents.length >= 2;
-  const relativeDate = node.isWip ? '现在' : formatRelativeTimestamp(node.timestamp);
-  const exactDateTitle =
-    node.timestamp > 0 ? new Date(node.timestamp * 1000).toLocaleString() : '';
+  const date = new Date((node.committedAt ?? node.timestamp) * 1000);
+  const validDate = !node.isWip && Number.isFinite(date.getTime());
+  const subject = node.isWip ? '未提交改动' : node.subject;
 
   return (
     <div
@@ -253,8 +190,8 @@ const GraphRowItem = memo(function GraphRowItem({
             : undefined,
       }}
     >
-      {/* Column 1: Virtualized per-row SVG lane slice */}
-      <div className="graph-lanes" style={{ width: graphWidth }}>
+      <RefLabels node={node} remote={remoteBranchNames} />
+      <div className="graph-lanes" role="cell" data-column="lanes" style={{ width: graphWidth }}>
         <svg
           width="100%"
           preserveAspectRatio="none"
@@ -353,80 +290,11 @@ const GraphRowItem = memo(function GraphRowItem({
         </svg>
       </div>
 
-      {/* Give the subject its own line so long ref names never displace it. */}
-      <div className="graph-message"
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 3,
-          flex: 1,
-          minWidth: 0,
-          paddingRight: 12,
-          overflow: 'hidden',
-        }}
-      >
-        <span
-          style={{
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            fontWeight: node.isHead || node.isWip ? 600 : 400,
-            color: node.isWip ? 'var(--warn-fg)' : 'var(--text-primary)',
-            fontSize: 12.5,
-          }}
-          title={node.isWip ? '未提交改动' : node.subject}
-        >
-          {node.isWip ? '未提交改动' : node.subject}
-        </span>
-
-        {(node.refs.length > 0 || node.worktreeNames.length > 0 || isMerge) && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, overflow: 'hidden' }}
-            title={[...node.refs, ...node.worktreeNames].join(' · ')}>
-            {node.refs.map((r) => renderRefPill(r, nodeColor, remoteBranchNames))}
-
-            {node.worktreeNames.map((wtName) => (
-              <span
-                key={`wt-${wtName}`}
-                data-testid={`graph-wt-pill-${wtName}`}
-                style={{
-                  ...PILL_BASE_STYLE,
-                  background: 'rgba(139, 92, 246, 0.16)',
-                  color: 'var(--text-primary)',
-                  border: '1px solid rgba(139, 92, 246, 0.42)',
-                }}
-                title={`关联 Worktree ${wtName}`}
-              >
-                <GitFork size={9.5} style={{ color: '#8b5cf6' }} />
-                {wtName}
-              </span>
-            ))}
-
-            {isMerge && (
-              <span
-                style={{
-                  fontSize: 10,
-                  color: 'var(--text-muted)',
-                  flexShrink: 0,
-                  fontFamily: 'var(--font-mono)',
-                }}
-                title={`Merge 提交，含 ${node.parents.length} 个父提交`}
-              >
-                ({node.parents.length} 个父提交)
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="graph-author wb-truncate" title={node.isWip ? '工作区'
-        : node.authorEmail ? node.authorName + ' <' + node.authorEmail + '>' : node.authorName}>
-        {node.isWip ? '工作区' : node.authorName}
-      </div>
-      <div className="graph-date wb-truncate" title={exactDateTitle}>{relativeDate}</div>
-      <div className="graph-sha wb-truncate mono" title={node.sha}>{node.isWip ? '—' : node.shortSha}</div>
-      <div className="graph-row-actions">
+      <div className="graph-message" role="cell" data-column="message">
+        <span className="wb-truncate" title={subject}>{subject}</span>
+        {isMerge && <small title={node.parents.length + ' 个父提交'}><GitMerge size={11} />{node.parents.length}</small>}
         {!node.isWip && (
-          <button type="button" className="btn" style={{ padding: 4, border: 0, background: 'transparent' }}
+          <button type="button" className="wb-button graph-row-revert"
             title="回滚此提交 (Revert)…" aria-label={`回滚提交 ${node.shortSha} (Revert)…`}
             data-testid={`graph-row-revert-${node.sha}`}
             onKeyDown={(event) => event.stopPropagation()}
@@ -439,6 +307,18 @@ const GraphRowItem = memo(function GraphRowItem({
             <RotateCcw size={13} />
           </button>
         )}
+      </div>
+      <div className="graph-author wb-truncate" role="cell" data-column="author" title={node.isWip ? '工作区'
+        : node.authorEmail ? node.authorName + ' <' + node.authorEmail + '>' : node.authorName}>
+        {node.isWip ? '工作区' : node.authorName}
+      </div>
+      <Changes changes={node.changes} />
+      <time className="graph-date" role="cell" data-column="date" dateTime={validDate ? date.toISOString() : undefined}
+        title={validDate ? date.toLocaleString() : undefined}>
+        {node.isWip ? '现在' : validDate ? commitTime.format(date) : '—'}
+      </time>
+      <div className="graph-sha mono" role="cell" data-column="sha" title={node.isWip ? undefined : node.sha}>
+        {node.isWip ? '—' : node.shortSha}
       </div>
     </div>
   );
@@ -505,21 +385,21 @@ export function CommitGraphCanvas({
   }, [selectedSha]);
 
   return (
-    <div data-testid="commit-graph-canvas" className="graph-canvas">
-      <div className="graph-columns">
-        <div className="graph-lanes" style={{ width: graphWidth }}>图</div>
-        <div style={{ flex: 1, minWidth: 0 }}>Commit / Ref</div>
-        <div className="graph-author">作者</div>
-        <div className="graph-date">日期</div>
-        <div className="graph-sha">SHA</div>
-        <div className="graph-row-actions" />
+    <div data-testid="commit-graph-canvas" className="graph-canvas" role="table" aria-label="提交历史">
+      <div className="graph-columns" role="row">
+        <div className="graph-refs" role="columnheader" data-column="refs">分支 / Tag</div>
+        <div className="graph-lanes" role="columnheader" data-column="lanes" style={{ width: graphWidth }}>图</div>
+        <div className="graph-message" role="columnheader" data-column="message">提交信息</div>
+        <div className="graph-author" role="columnheader" data-column="author">作者</div>
+        <div className="graph-changes" role="columnheader" data-column="changes">改动</div>
+        <div className="graph-date" role="columnheader" data-column="date">提交时间</div>
+        <div className="graph-sha" role="columnheader" data-column="sha">SHA</div>
       </div>
 
       {/* Virtualized scroll area */}
       <div
         ref={scrollParentRef}
-        role="table"
-        aria-label="提交历史"
+        role="rowgroup"
         data-testid="graph-scroll-viewport"
         style={{
           flex: 1,

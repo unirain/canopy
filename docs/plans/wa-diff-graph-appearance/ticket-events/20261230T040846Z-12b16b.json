@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040846Z-12b16b",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "task",
+  "at": "2026-12-30T04:08:46Z",
+  "seq": 1798603726222300000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "进入工作区按未提交状态和冲突选择页面，尊重手动切页。高级搜索默认折叠并保留条件和计数。"
+  }
+}

@@ -383,7 +383,7 @@ export function NotesDrawer({
                   background: selected
                     ? 'var(--accent)'
                     : 'var(--bg-surface-elevated)',
-                  color: selected ? '#ffffff' : 'var(--text-secondary)',
+                  color: selected ? 'var(--on-accent)' : 'var(--text-secondary)',
                 }}
               >
                 <span>{tab.label}</span>

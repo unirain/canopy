@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040253Z-41b92c",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "test_lock",
+  "at": "2026-12-30T04:02:53Z",
+  "seq": 1798603373449876000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "action": "lock",
+    "reason": "Behavior transition assertions migrated; lock all regression cases for final verification."
+  }
+}

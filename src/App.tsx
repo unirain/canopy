@@ -4,7 +4,7 @@ import { FolderOpen, FolderSearch, MessageSquare } from 'lucide-react';
 import type { AppMenuAction, DiffScope, IntakeOutcome, WorktreeSummary } from './types/ipc';
 import { WA_DIFF_CREATE_ANNOTATION_EVENT, type ActiveWorkbenchMode, type PreferencesTab } from './types/slots';
 import { RadarSidebar, useRadarWorkspace } from './features/radar/RadarSidebar';
-import { isTauriRuntime, resolveTargetWorktree, useRadarStore } from './features/radar/radarStore';
+import { hasActiveConflict, isTauriRuntime, resolveTargetWorktree, useRadarStore } from './features/radar/radarStore';
 import { RadarOverlays } from './features/radar/IntakeConfirmSheet';
 import { OnboardingEmptyState } from './features/radar/OnboardingEmptyState';
 import { PreferencesModal } from './features/radar/PreferencesModal';
@@ -18,6 +18,7 @@ import { GitOpsOverlays } from './features/git-ops/GitOpsOverlays';
 import { ConflictBanner } from './features/git-ops/ConflictBanner';
 import { CommitGraphView } from './features/graph/CommitGraphView';
 import { FilesBlameSlot } from './features/files-blame/FilesBlameSlot';
+import { connectAppearance } from './utils/appearance';
 import { BenchHarness } from './features/prototype/BenchHarness';
 
 const uncommitted: DiffScope = { kind: 'uncommitted' };
@@ -28,14 +29,21 @@ const shortcuts: Record<string, AppMenuAction> = {
 
 // Never mount the production workspace or watchers in the performance harness.
 export function App() {
+  useLayoutEffect(connectAppearance, []);
   if (new URLSearchParams(window.location.search).get('mode') === 'prototype') {
     return <BenchHarness />;
   }
   return <Workspace />;
 }
 
+function landingMode(tree: WorktreeSummary | null): 'diff' | 'graph' {
+  if (!tree) return 'diff';
+  return tree.dirtyFileCount || tree.stagedCount || tree.unstagedCount || tree.untrackedCount ||
+    hasActiveConflict(tree) ? 'diff' : 'graph';
+}
+
 function Workspace() {
-  const [mode, setMode] = useState<ActiveWorkbenchMode>('diff');
+  const [chosenMode, setMode] = useState<ActiveWorkbenchMode | null>(null);
   const selectedId = useRadarStore(s => s.lastSelectedWorktreeId);
   const target = useRadarStore(s => resolveTargetWorktree(s));
   const emptyRoot = useRadarStore(s => s.roots.length > 0 && s.repoIds.length === 0);
@@ -62,25 +70,33 @@ function Workspace() {
   // editor instance until its owner returns or the user resolves the draft.
   const hasWorkspace = registered || unavailable;
   const worktree = unavailable ? draft : target;
+  const mode = chosenMode ?? landingMode(worktree);
 
   // A cached snapshot can be older than the last selected Worktree. Wait for
   // the authoritative scan before persisting a replacement or leaving a draft.
   useLayoutEffect(() => {
-    if (loading || unavailable || !target || target.id === selectedId) return;
-    useRadarStore.getState().setLastSelectedWorktreeId(target.id);
-    setMode('diff');
+    if (loading || unavailable) return;
+    if (!target) {
+      setMode(null);
+      return;
+    }
+    if (target.id === selectedId && chosenMode !== null) return;
+    if (target.id !== selectedId) useRadarStore.getState().setLastSelectedWorktreeId(target.id);
+    // Freeze the landing decision. Background status changes must not steal the current tab.
+    setMode(landingMode(target));
     setScope(uncommitted);
     useReviewStore.getState().closeOverlay();
-  }, [loading, unavailable, target, selectedId]);
+  }, [loading, unavailable, target, selectedId, chosenMode]);
 
   const refresh = useCallback(() => setRefreshNonce(current => current + 1), []);
   const toggleNotes = useCallback(() => setNotesOpen(open => !open), []);
   const closeNotes = useCallback(() => setNotesOpen(false), []);
   const selectTree = useCallback((wt: WorktreeSummary | null) => guardDiffNavigation(() => {
     setPreferences(null);
-    useRadarStore.getState().setLastSelectedWorktreeId(wt?.id ?? null);
+    const radar = useRadarStore.getState();
+    radar.setLastSelectedWorktreeId(wt?.id ?? null);
     setScope(uncommitted);
-    setMode('diff');
+    setMode(wt ? landingMode(radar.byWorktreeId[wt.id] ?? wt) : null);
     useReviewStore.getState().closeOverlay();
   }), []);
   const changeMode = useCallback((next: ActiveWorkbenchMode) => {

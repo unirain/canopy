@@ -754,7 +754,8 @@ describe('Native intake and preferences', () => {
       return null;
     });
     const view = render(<PreferencesModal initialTab="repos" onClose={() => {}} />);
-    expect(view.getAllByRole('tab')).toHaveLength(3);
+    expect(view.getAllByRole('tab')).toHaveLength(4);
+    expect(view.getByRole('tab', { name: '外观' })).toBeTruthy();
     expect(view.queryByTestId('default-editor-select')).toBeNull();
     expect(view.queryByRole('textbox')).toBeNull();
     await act(async () => { fireEvent.click(view.getByTestId('settings-add')); });

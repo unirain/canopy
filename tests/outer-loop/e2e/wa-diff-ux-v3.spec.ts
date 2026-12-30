@@ -367,6 +367,10 @@ for (const clean of [true, false]) {
     await expect(id('radar-worktree-alpha')).toHaveAttribute('aria-current', 'true');
     await page.evaluate(value => window.ux3.intake(value), clean);
     await expect(id('radar-worktree-' + (clean ? 'beta' : 'zulu'))).toHaveAttribute('aria-current', 'true');
+    if (clean) {
+      await expect(id('commit-graph-view')).toBeVisible();
+      await id('mode-tab-diff').click();
+    }
     await expect(id('diff-workbench')).toHaveAttribute('data-scope-key', 'uncommitted');
   });
 }
@@ -464,6 +468,7 @@ test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navi
   await id('commit-detail-file-1').click();
   await expect(detail.locator('button.blame-cell').first()).toContainText('Clock Author');
   await id('commit-detail-file-0').click();
+  await id('graph-advanced-search').click();
   await id('graph-filter-author').fill('Lin');
   await id('graph-filter-apply').click();
   await expect.poll(async () => (await calls(page, 'get_commit_graph')).filter(c =>
@@ -933,3 +938,29 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
     });
   }
 }
+
+test('UX appearance applies to an open Diff and preserves unsaved editor text', async ({ page }) => {
+  const id = await launch(page, { files: ['cache.ts'], saved: { theme: 'github-light' } });
+  const changeTheme = async (choice: string) => {
+    await id('radar-settings-btn').click();
+    await id('preferences-tab-appearance').click();
+    await id('theme-' + choice).click();
+    await id('settings-close').click();
+  };
+  const diff = page.locator('diffs-container').first();
+  await expect(diff).toHaveCSS('color-scheme', 'light');
+  await changeTheme('nord');
+  await expect(diff).toHaveCSS('color-scheme', 'dark');
+  await expect(diff.locator('code').first()).toHaveCSS('font-family', /SFMono-Regular/);
+  await id('file-edit-btn-cache.ts').click();
+  const editor = id('inline-codemirror-host').locator('.cm-content');
+  await editor.click();
+  await page.keyboard.insertText('保留草稿');
+  const before = await editor.innerText();
+  expect(before).toContain('保留草稿');
+  await changeTheme('solarized-light');
+  expect(await editor.innerText()).toBe(before);
+  await expect(id('inline-edit-dirty-badge')).toBeVisible();
+  expect(await calls(page, 'open_inline_edit')).toHaveLength(1);
+  expect(await calls(page, 'save_inline_edit')).toEqual([]);
+});

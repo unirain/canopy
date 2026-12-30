@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Activity, AppWindow, Folder, FolderGit2, Plus, RefreshCw, X } from 'lucide-react';
+import { Activity, AppWindow, Folder, FolderGit2, Palette, Plus, RefreshCw, X } from 'lucide-react';
+import { useAppearance, selectTheme } from '../../utils/appearance';
+import { themes, type ThemeId } from '../../utils/uiPrefs';
 import { zhCN } from '../../i18n/zhCN';
 import type { PreferencesModalProps, PreferencesTab } from '../../types/slots';
 import { DiagnosticsPanel } from '../diagnostics/DiagnosticsDrawer';
@@ -9,6 +11,7 @@ import { useRadarStore } from './radarStore';
 
 const tabs = [
   { id: 'repos', label: '仓库与监控目录', Icon: FolderGit2 },
+  { id: 'appearance', label: '外观', Icon: Palette },
   { id: 'editor', label: '外部编辑器', Icon: AppWindow },
   { id: 'diagnostics', label: zhCN.diagnostics, Icon: Activity },
 ] as const;
@@ -62,6 +65,28 @@ function RepositoryPreferences() {
       </div>
       <p>移除操作只会停止监控，磁盘上的文件仍会保留。</p>
     </>
+  );
+}
+
+function AppearancePreferences() {
+  const { theme } = useAppearance();
+  return (
+    <fieldset className="appearance-picker">
+      <legend>主题</legend>
+      <div className="appearance-grid">
+        {(Object.keys(themes) as ThemeId[]).map(id => (
+          <label key={id} className="theme-choice">
+            <input type="radio" name="theme" data-testid={'theme-' + id} value={id}
+              checked={id === theme} onChange={() => selectTheme(id)} />
+            <span className="theme-sample" aria-hidden data-palette={id === 'system' ? 'github-light' : id}>
+              <span className="theme-sample-tree" data-palette={id === 'system' ? 'github-dark' : undefined}><i /><i /><i /></span>
+              <span className="theme-sample-code"><i /><i /><i /><i /></span>
+            </span>
+            <span className="theme-label">{themes[id]}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -136,6 +161,7 @@ export function PreferencesModal({ initialTab, onClose }: PreferencesModalProps)
       <div key={tab} className="radar-sheet-body" role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`}>
         <RadarNotice />
         {tab === 'repos' && <RepositoryPreferences />}
+        {tab === 'appearance' && <AppearancePreferences />}
         {tab === 'editor' && <EditorPreferences />}
         {tab === 'diagnostics' && <DiagnosticsPanel />}
       </div>

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040847Z-90e54c",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:08:47Z",
+  "seq": 1798603727651153000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "仅在后台验证。121 个前端、94 个功能测试及 155 个 Rust 测试通过。首轮 WebKit 全量测试出现随机错误，留存的堆栈指向 Playwright 注入的 expectHitTarget。保持原断言并复跑。候选包为本地签名的 arm64 版本，不触发前台启动。"
+  }
+}

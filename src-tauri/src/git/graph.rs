@@ -10,6 +10,7 @@ use crate::git::parser::{parse_status_porcelain_v2_z, ParsedWorktreeStatus, Stat
 use crate::git::worktree::{list_worktrees, DiscoveredWorktree};
 use crate::ipc::types::{
     AppError, AppErrorCode, AppResult, CommitGraphFilter, CommitGraphNode, CommitGraphPage,
+    GraphChanges,
 };
 
 /// Default commit graph page size (`FR-022`, `TASK-010`).
@@ -19,7 +20,7 @@ pub const DEFAULT_GRAPH_PAGE_LIMIT: usize = 200;
 pub const MAX_GRAPH_PAGE_LIMIT: usize = 500;
 
 /// Machine-parseable `git log` format using ASCII Record Separator (`0x1e`) and Unit Separator (`0x1f`).
-const GRAPH_LOG_FORMAT: &str = "%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D";
+const GRAPH_LOG_FORMAT: &str = "%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D%x1f%ct";
 
 /// Normalizes a requested page limit (`0` -> `200`, otherwise clamped to `1..=500`).
 pub fn normalize_graph_limit(limit: usize) -> usize {
@@ -138,6 +139,40 @@ pub fn parse_decorations(raw: &str) -> Vec<String> {
     refs
 }
 
+// Numstat uses one NUL-terminated record per file, with two extra path
+// tokens for renames. Never interpret either path as a commit or as counts.
+fn read_changes<'a>(
+    tokens: &mut std::iter::Peekable<impl Iterator<Item = &'a [u8]>>,
+) -> GraphChanges {
+    let mut stats = GraphChanges {
+        insertions: 0,
+        deletions: 0,
+        files: 0,
+    };
+    while let Some(record) = tokens.next_if(|t| !t.starts_with(b"\x1e")) {
+        let mut fields = record.splitn(3, |&b| b == b'\t');
+        let (Some(added), Some(deleted), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if path.is_empty() {
+            tokens.next();
+            tokens.next();
+        }
+        let count = |raw: &[u8]| {
+            std::str::from_utf8(raw)
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .unwrap_or(0)
+        };
+        stats.insertions += count(added);
+        stats.deletions += count(deleted);
+        stats.files += 1;
+    }
+    stats
+}
+
 /// Parses machine-delimited `git log` output (`GRAPH_LOG_FORMAT`) into structured [`CommitGraphNode`]s.
 pub fn parse_graph_log_records(
     bytes: &[u8],
@@ -146,7 +181,12 @@ pub fn parse_graph_log_records(
 ) -> Vec<CommitGraphNode> {
     let mut nodes = Vec::new();
 
-    for raw_record in bytes.split(|&b| b == 0x1e) {
+    // Accept metadata-only records as well as the NUL-delimited log stream.
+    let with_stats = bytes.contains(&0);
+    let delimiter = if with_stats { 0 } else { 0x1e };
+    let mut tokens = bytes.split(|&b| b == delimiter).peekable();
+    while let Some(record) = tokens.next() {
+        let raw_record = record.strip_prefix(b"\x1e").unwrap_or(record);
         if raw_record.is_empty() {
             continue;
         }
@@ -185,6 +225,8 @@ pub fn parse_graph_log_records(
         let is_head = head_sha.is_some_and(|h| h == sha);
 
         nodes.push(CommitGraphNode {
+            committed_at: fields.get(8).and_then(|v| v.trim().parse().ok()),
+            changes: with_stats.then(|| read_changes(&mut tokens)),
             sha,
             short_sha,
             parents,
@@ -251,6 +293,9 @@ fn build_wip_node(status: &ParsedWorktreeStatus, worktree_name: &str) -> CommitG
     };
 
     CommitGraphNode {
+        // WIP uses the active worktree's already scanned totals in the UI.
+        committed_at: None,
+        changes: None,
         sha: "WIP".to_string(),
         short_sha: "WIP".to_string(),
         parents,
@@ -488,6 +533,12 @@ pub async fn get_commit_graph(
             "--topo-order",
             "--parents",
             "--decorate=short",
+            "--numstat",
+            "--full-diff",
+            "-z",
+            "--diff-merges=first-parent",
+            "--no-ext-diff",
+            "--no-textconv",
             "--no-color",
             "--fixed-strings",
             "-i",

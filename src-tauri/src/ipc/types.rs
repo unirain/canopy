@@ -509,7 +509,19 @@ pub struct BranchInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct GraphChanges {
+    pub insertions: usize,
+    pub deletions: usize,
+    pub files: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CommitGraphNode {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub committed_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<GraphChanges>,
     pub sha: String,
     pub short_sha: String,
     pub parents: Vec<String>,

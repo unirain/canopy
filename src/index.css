@@ -1,54 +1,8 @@
-:root {
-  color-scheme: light dark;
-  --bg-app: #f7f8fa;
-  --bg-sidebar: #f0f2f6;
-  --bg-surface: #ffffff;
-  --bg-surface-elevated: #f3f5f8;
-  --bg-hover: rgba(15, 23, 42, 0.05);
-  --bg-selected: rgba(37, 99, 235, 0.12);
-  --border-subtle: rgba(15, 23, 42, 0.1);
-  --border-strong: rgba(15, 23, 42, 0.18);
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --add-bg: rgba(22, 163, 74, 0.12);
-  --add-fg: #15803d;
-  --del-bg: rgba(220, 38, 38, 0.12);
-  --del-fg: #b91c1c;
-  --warn-bg: rgba(217, 119, 6, 0.14);
-  --warn-fg: #b45309;
-  --danger-bg: rgba(220, 38, 38, 0.16);
-  --danger-fg: #dc2626;
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
-}
+@import './themes.css';
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-app: #111317;
-    --bg-sidebar: #161920;
-    --bg-surface: #1b1f27;
-    --bg-surface-elevated: #222733;
-    --bg-hover: rgba(255, 255, 255, 0.06);
-    --bg-selected: rgba(59, 130, 246, 0.22);
-    --border-subtle: rgba(255, 255, 255, 0.09);
-    --border-strong: rgba(255, 255, 255, 0.18);
-    --text-primary: #f1f5f9;
-    --text-secondary: #cbd5e1;
-    --text-muted: #94a3b8;
-    --accent: #397bdf;
-    --accent-hover: #4788ed;
-    --add-bg: rgba(34, 197, 94, 0.16);
-    --add-fg: #4ade80;
-    --del-bg: rgba(248, 113, 113, 0.16);
-    --del-fg: #f87171;
-    --warn-bg: rgba(251, 191, 36, 0.16);
-    --warn-fg: #fbbf24;
-    --danger-bg: rgba(248, 113, 113, 0.2);
-    --danger-fg: #f87171;
-  }
+:root {
+  --font-ui: system-ui, sans-serif, "Apple Color Emoji", "Segoe UI", "Segoe UI Emoji", "Segoe UI Symbol";
+  --font-mono: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace, "Apple Color Emoji", "Segoe UI", "Segoe UI Emoji", "Segoe UI Symbol";
 }
 
 * {
@@ -66,8 +20,8 @@ body,
   background: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-ui);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -200,7 +154,7 @@ button, .badge { user-select: none; }
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: transparent;
 }
 
@@ -210,7 +164,7 @@ button, .badge { user-select: none; }
 
 .btn-danger {
   background: var(--danger-fg);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: transparent;
 }
 

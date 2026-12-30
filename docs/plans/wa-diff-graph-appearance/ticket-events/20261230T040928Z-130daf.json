@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T040928Z-130daf",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:09:28Z",
+  "seq": 1798603768383888000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "phase": "Verifying",
+    "reason": "五项需求的正反例、真实 Git、主题切换与草稿保留检查通过。交由独立测试和只读审查。"
+  }
+}
