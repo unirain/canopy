@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034132Z-3a7e0a",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T03:41:32Z",
+  "seq": 1798602092015473000,
+  "branch": "main",
+  "data": {
+    "text": "User requests change UX v3 landing and graph rules. Test the modified behavior and preserve all unrelated coverage. Grade standard because graph metadata spans the local Git reader and client. Keep old worktree and foreground app undisturbed."
+  }
+}

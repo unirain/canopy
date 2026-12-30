@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034131Z-adc5a3",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T03:41:31Z",
+  "seq": 1798602091054900000,
+  "branch": "main",
+  "data": {
+    "phase": "Executing",
+    "reason": "created"
+  }
+}

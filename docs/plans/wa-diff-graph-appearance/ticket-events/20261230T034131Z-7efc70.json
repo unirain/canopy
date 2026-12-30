@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034131Z-7efc70",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "created",
+  "at": "2026-12-30T03:41:31Z",
+  "seq": 1798602091054514000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "修正 Worktree 默认页、提交图信息层级与界面外观",
+    "parent": "wa-diff-ux-v3",
+    "goal": "按改动状态选择入口，分支与标签、图、提交信息、作者、增删、提交时间、SHA 七列从右隐藏，默认收起高级搜索，沿用本机 GitHub Desktop 字体并支持多套主题。",
+    "base": "324ee3a2e4495f4b0360b73d775121dc526fa71c"
+  }
+}

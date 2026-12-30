@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034132Z-73971b",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "mandate",
+  "at": "2026-12-30T03:41:32Z",
+  "seq": 1798602092419301000,
+  "branch": "main",
+  "data": {
+    "docs": [],
+    "tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003"
+    ],
+    "base": "324ee3a",
+    "note": "TASK-001 landing & advanced search, TASK-002 responsive graph with Git statistics, TASK-003 desktop fonts & themes. Update affected navigation/filter tests for the requested contract and add separate regressions; retain all other controls and safety.",
+    "tier": "standard"
+  }
+}
