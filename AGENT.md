@@ -132,5 +132,6 @@ bash scripts/bench/run_30repo_bench.sh
 
 ### Commit & Ticket Hygiene
 - Commit ticket events (`docs/plans/<id>/ticket-events/*.json`) in the same commit as the changes they describe.
-- Never commit `.codex/tickets/` or local review screenshots/reports.
+- Machine runtime state (`sessions/`, `assignments/`, `checkpoints/`, `.lock`, `board/`) stays under `<main-worktree>/.codex/tickets/`; never commit `.codex/tickets/`.
+- Per-ticket human-readable local artifacts (`reviews/`, `screenshots/`, `evals/`, `backups/`) live under `<main-worktree>/docs/plans/<ticket-id>/local/` (gitignored via `docs/plans/*/local/`; resolve with `tickets.py path <id> [--reviews|--screenshots|--evals|--backups|--json]`); never commit them.
 - Keep commits atomic and conventional (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`).

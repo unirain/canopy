@@ -38,11 +38,21 @@ UI_FILE_EXTS = {
 }
 SCREENSHOT_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 SENSITIVE_PATH_PATTERNS = (
+    # Security, auth, tenancy, permissions, and DB migrations anywhere in the repo
     re.compile(
-        r"(?:^|/)(?:auth|security|rbac|tenant|permission|migrations?|alembic|hooks|rules|skills|\.claude-plugin|\.github/workflows)/",
+        r"(?:^|/)(?:auth|security|rbac|tenant|permission|migrations?|alembic)/",
         re.I,
     ),
-    re.compile(r"(?:^|/)(?:pretool_guard\.py|hooks\.json|settings\.json)$", re.I),
+    # Agent/plugin configuration & CI workflows at repo root or dot-config dirs
+    # (intentionally excludes frontend/app hooks like src/hooks/ or app/hooks/)
+    re.compile(
+        r"^(?:\.(?:claude|claude-plugin|codex|agents|gemini|github/workflows)|hooks|rules|skills)/",
+        re.I,
+    ),
+    re.compile(
+        r"(?:^|/)(?:pretool_guard\.py|hooks\.json)$|^(?:\.(?:claude|codex|gemini|vscode)/)?settings\.json$",
+        re.I,
+    ),
 )
 VERIFICATION_TIERS = ("lite", "standard", "strict")
 LITE_MAX_NON_TEST_FILES = 5
@@ -120,9 +130,17 @@ def matches_pattern(path: str, pattern: str) -> bool:
     return norm_path.startswith(norm_pat.rstrip("/") + "/")
 
 
+def is_ticket_local_path(path: str) -> bool:
+    norm = strip_dot_slash(path)
+    parts = [p for p in norm.split("/") if p]
+    return len(parts) >= 4 and parts[0] == "docs" and parts[1] == "plans" and parts[3] == "local"
+
+
 def is_ledger_or_local_path(path: str, ticket_id: str) -> bool:
     norm = strip_dot_slash(path)
     if norm.startswith(".codex/"):
+        return True
+    if is_ticket_local_path(norm):
         return True
     if re.fullmatch(r"docs/plans/[^/]+/ticket-events/[^/]+\.json", norm):
         return True
@@ -131,6 +149,8 @@ def is_ledger_or_local_path(path: str, ticket_id: str) -> bool:
 
 def is_ticket_plan_doc(path: str, ticket_id: str) -> bool:
     norm = strip_dot_slash(path)
+    if is_ticket_local_path(norm):
+        return False
     prefix = f"docs/plans/{ticket_id}/"
     return norm.startswith(prefix) and not norm.startswith(prefix + "ticket-events/")
 
@@ -271,14 +291,33 @@ def resolve_base_revision(
         if not rev:
             raise ValueError(f"Invalid --base revision: {explicit_base}")
         return rev
+    head_commit = tickets_mod.git_out(ctx.root, "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}")
     mandate_base = (ticket.get("mandate") or {}).get("base")
     if mandate_base:
         candidate = mandate_base.split("@", 1)[-1] if "@" in mandate_base else mandate_base
         rev = tickets_mod.git_out(ctx.root, "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}")
         if rev:
             return rev
+    if ctx.branch:
+        branch_entry = (ticket.get("branches") or {}).get(ctx.branch) or {}
+        branch_base = branch_entry.get("base")
+        if branch_base:
+            candidate = branch_base.split("@", 1)[-1] if "@" in branch_base else branch_base
+            rev = tickets_mod.git_out(ctx.root, "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}")
+            if rev and (not head_commit or tickets_mod.git(ctx.root, "merge-base", "--is-ancestor", rev, head_commit).returncode == 0):
+                return rev
+    created_base = ticket.get("created_base")
+    if created_base:
+        rev = tickets_mod.git_out(ctx.root, "rev-parse", "--verify", "--quiet", f"{created_base}^{{commit}}")
+        if rev and head_commit and tickets_mod.git(ctx.root, "merge-base", "--is-ancestor", rev, head_commit).returncode == 0:
+            if rev != head_commit:
+                return rev
+            if head == "HEAD":
+                dirty_status = tickets_mod.git_out(ctx.root, "status", "--porcelain=v1") or ""
+                if dirty_status.strip():
+                    return rev
     merge_base = tickets_mod.git_out(ctx.root, "merge-base", head, ctx.main_branch)
-    if merge_base and merge_base != tickets_mod.git_out(ctx.root, "rev-parse", head):
+    if merge_base and merge_base != head_commit:
         return merge_base
     parent = tickets_mod.git_out(ctx.root, "rev-parse", "--verify", "--quiet", f"{head}~1^{{commit}}")
     return parent or merge_base
@@ -334,22 +373,36 @@ def collect_git_changes(
 
     if base and head_commit and base != head_commit:
         raw_ns = tickets_mod.git_out(ctx.root, "diff", "--name-status", f"{base}..{head}") or ""
-        committed = parse_name_status(raw_ns)
+        committed = [(s, p) for s, p in parse_name_status(raw_ns) if not is_ticket_local_path(p)]
         raw_num = tickets_mod.git_out(ctx.root, "diff", "--numstat", f"{base}..{head}") or ""
-        numstat = parse_numstat(raw_num)
+        numstat = {p: counts for p, counts in parse_numstat(raw_num).items() if not is_ticket_local_path(p)}
 
     uncommitted: list[tuple[str, str]] = []
     dirty = False
     if head == "HEAD":
-        staged = parse_name_status(tickets_mod.git_out(ctx.root, "diff", "--cached", "--name-status") or "")
-        unstaged = parse_name_status(tickets_mod.git_out(ctx.root, "diff", "--name-status") or "")
+        staged = [
+            (s, p)
+            for s, p in parse_name_status(tickets_mod.git_out(ctx.root, "diff", "--cached", "--name-status") or "")
+            if not is_ticket_local_path(p)
+        ]
+        unstaged = [
+            (s, p)
+            for s, p in parse_name_status(tickets_mod.git_out(ctx.root, "diff", "--name-status") or "")
+            if not is_ticket_local_path(p)
+        ]
         untracked_raw = tickets_mod.git_out(ctx.root, "ls-files", "--others", "--exclude-standard") or ""
-        untracked = [("A", line.strip()) for line in untracked_raw.splitlines() if line.strip()]
+        untracked = [
+            ("A", line.strip())
+            for line in untracked_raw.splitlines()
+            if line.strip() and not is_ticket_local_path(line.strip())
+        ]
         uncommitted = staged + unstaged + untracked
-        dirty = bool(uncommitted)
+        dirty = any(not strip_dot_slash(p).startswith(".codex/") for _, p in uncommitted)
 
         wt_num = parse_numstat(tickets_mod.git_out(ctx.root, "diff", "--numstat", "HEAD") or "")
         for path, (a, d) in wt_num.items():
+            if is_ticket_local_path(path):
+                continue
             pa, pd = numstat.get(path, (0, 0))
             numstat[path] = (pa + a, pd + d)
         for _, path in untracked:
@@ -549,6 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     mandate = ticket.get("mandate") or {}
     for doc in mandate.get("docs") or []:
         rel_path = doc.get("path", "")
+        if is_ticket_local_path(rel_path):
+            continue
         expected_sha = doc.get("sha256", "")
         disk_path = ctx.root / rel_path
         if not disk_path.is_file():
@@ -641,22 +696,40 @@ def main(argv: list[str] | None = None) -> int:
                     sensitive_files_changed.append(path)
 
     # 4. Local reviews, UI visual evidence & REVIEW.md discovery
-    reviews_dir = ctx.state_dir / "reviews"
-    existing_reviews = (
-        sorted(str(p) for p in reviews_dir.glob(f"{ticket['id']}-*.md"))
-        if reviews_dir.is_dir()
-        else []
+    # Primary location: <main-worktree>/docs/plans/<ticket-id>/local/{reviews,screenshots}/
+    # Backward-compatible fallback: <state-dir>/reviews/ and <state-dir>/{screenshots,reviews/screenshots}/
+    main_root = tickets_mod.main_worktree_root(ctx)
+    local_dir = tickets_mod.ticket_local_dir(ctx, ticket["id"])
+    reviews_dir = local_dir / "reviews"
+    screenshots_dir = local_dir / "screenshots"
+
+    legacy_reviews_dir = ctx.state_dir / "reviews"
+    legacy_screenshot_dirs = (
+        ctx.state_dir / "screenshots",
+        legacy_reviews_dir / "screenshots",
     )
-    screenshots_dir = reviews_dir / "screenshots"
-    visual_evidence_files = (
-        sorted(
-            str(p)
-            for p in screenshots_dir.glob(f"{ticket['id']}-*")
-            if p.is_file() and p.suffix.lower() in SCREENSHOT_EXTS
-        )
-        if screenshots_dir.is_dir()
-        else []
-    )
+
+    existing_reviews: list[str] = []
+    if reviews_dir.is_dir():
+        for p in sorted(reviews_dir.glob("*.md")):
+            if p.is_file():
+                existing_reviews.append(str(p))
+    if legacy_reviews_dir.is_dir():
+        for p in sorted(legacy_reviews_dir.glob(f"{ticket['id']}-*.md")):
+            if p.is_file() and str(p) not in existing_reviews:
+                existing_reviews.append(str(p))
+
+    visual_evidence_files: list[str] = []
+    for candidate_ss_dir in (screenshots_dir, reviews_dir / "screenshots"):
+        if candidate_ss_dir.is_dir():
+            for p in sorted(candidate_ss_dir.iterdir()):
+                if p.is_file() and p.suffix.lower() in SCREENSHOT_EXTS and str(p) not in visual_evidence_files:
+                    visual_evidence_files.append(str(p))
+    for legacy_ss_dir in legacy_screenshot_dirs:
+        if legacy_ss_dir.is_dir():
+            for p in sorted(legacy_ss_dir.glob(f"{ticket['id']}-*")):
+                if p.is_file() and p.suffix.lower() in SCREENSHOT_EXTS and str(p) not in visual_evidence_files:
+                    visual_evidence_files.append(str(p))
     needs_visual_check = bool(ui_files_changed) and not bool(visual_evidence_files)
 
     # 5. Verification tiering & deterministic auto-escalation (anti-downgrade guardrail)
@@ -711,6 +784,55 @@ def main(argv: list[str] | None = None) -> int:
         planned_test_files,
     )
 
+    # Detect whether a fresh passing independent-test report already exists at the current clean codebase state,
+    # allowing implementation-check to reuse its execution evidence without re-running slow suites twice.
+    fresh_test_event: dict[str, Any] | None = None
+    for item in reversed(ticket.get("verifications") or []):
+        if (item.get("stage") or "check") == "test" and item.get("scope") != "task":
+            if item.get("verdict") in ("pass", "pass-with-followups"):
+                fresh_test_event = item
+            break
+    fresh_test_commit = (fresh_test_event or {}).get("commit") or ""
+    fresh_test_report = (fresh_test_event or {}).get("report") or ""
+    fresh_test_report_exists = False
+    if fresh_test_report:
+        rp = Path(fresh_test_report).expanduser()
+        if rp.is_absolute():
+            candidates = [rp]
+        else:
+            candidates = [
+                ctx.root / rp,
+                main_root / rp,
+                ctx.state_dir.parent.parent / rp,
+            ]
+        fresh_test_report_exists = any(c.is_file() for c in candidates)
+    has_uncommitted_code = any(
+        "uncommitted" in item.get("sources", []) for item in relevant_changes
+    )
+    fresh_test_reusable = False
+    if fresh_test_event and fresh_test_report_exists and not has_uncommitted_code:
+        if not ctx.is_git:
+            fresh_test_reusable = True
+        elif fresh_test_commit and git_info["head_commit"]:
+            verified_full = tickets_mod.git_out(
+                ctx.root, "rev-parse", "--verify", "--quiet", f"{fresh_test_commit}^{{commit}}"
+            )
+            if verified_full and (
+                verified_full == git_info["head_commit"]
+                or (
+                    tickets_mod.git(ctx.root, "merge-base", "--is-ancestor", verified_full, git_info["head_commit"]).returncode == 0
+                    and tickets_mod.git_non_event_change_after(ctx, verified_full, git_info["head_commit"]) is None
+                )
+            ):
+                fresh_test_reusable = True
+    fresh_independent_test = {
+        "available": bool(fresh_test_event),
+        "commit": fresh_test_commit or None,
+        "report": fresh_test_report or None,
+        "report_exists": fresh_test_report_exists,
+        "reusable_evidence": fresh_test_reusable,
+    }
+
     hard_flags: list[str] = []
     if mandate_drift:
         hard_flags.append(f"mandate_doc_drift ({len(mandate_drift)} doc(s))")
@@ -752,6 +874,7 @@ def main(argv: list[str] | None = None) -> int:
             "ui_files_changed": ui_files_changed,
             "visual_evidence_files": visual_evidence_files,
             "needs_visual_check": needs_visual_check,
+            "screenshots_dir": str(screenshots_dir),
         },
         "rework_context": {
             "previous_rework_round": ticket.get("rework_round", 0),
@@ -796,9 +919,16 @@ def main(argv: list[str] | None = None) -> int:
         },
         "spec_id_inventory": spec_ids,
         "plan_id_inventory": plan_contracts["plan_id_inventory"],
+        "local_dir": str(local_dir),
+        "reviews_dir": str(reviews_dir),
+        "screenshots_dir": str(screenshots_dir),
         "local_reviews": {
+            "local_dir": str(local_dir),
+            "reviews_dir": str(reviews_dir),
+            "screenshots_dir": str(screenshots_dir),
             "existing_reports": existing_reviews,
             "suggested_report_path": suggested_report,
+            "fresh_independent_test": fresh_independent_test,
         },
         "hard_flags": hard_flags,
         "has_hard_flags": bool(hard_flags),
