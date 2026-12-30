@@ -159,11 +159,11 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
   const [stashOpen, setStashOpen] = useState(false);
   const [stashCount, setStashCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
-  const busy = graph?.busy ?? syncing;
+  const pending = useRadarStore(state => state.branchSwitches[worktree.path]);
+  const busy = pending?.busy || (graph?.busy ?? syncing);
   const setBusy = graph?.setBusy ?? setSyncing;
   const { path: worktreePath, ahead, behind, repoName } = worktree;
   const branch = worktree.branch || worktree.headShortSha || 'HEAD';
-  const pending = useRadarStore(state => state.byWorktreeId[worktree.id]?.pendingBranch);
   const blocked = worktree.conflictState.conflictedFiles.length > 0;
   const pushBlock = pending ? '请先刷新工作区，确认当前分支' : blocked ? '请先解决文件冲突'
     : graph?.preview ? '请先返回当前分支 ' + branch
@@ -185,9 +185,10 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
   const sync = async (command: 'git_fetch' | 'git_push' | 'git_pull') => {
     if (busy || blocked || (command === 'git_push' && pushBlock)) return;
     // An error banner can retry a command captured before a branch switch.
-    const current = useRadarStore.getState().byWorktreeId[worktree.id];
-    if (command !== 'git_fetch' && current && (current.pendingBranch ||
-        current.path !== worktreePath || current.branch !== worktree.branch)) {
+    const { branchSwitches, byWorktreeId } = useRadarStore.getState();
+    const current = byWorktreeId[worktree.id];
+    if (command !== 'git_fetch' && (branchSwitches[worktreePath] ||
+        (current && (current.path !== worktreePath || current.branch !== worktree.branch)))) {
       showNotice('分支已变化，请刷新工作区后重试', true);
       return;
     }
@@ -227,7 +228,8 @@ export function SyncButton({ worktree, onRequestRefresh, graph }: {
         remoteBranch: lease.upstream, ahead: lease.ahead, behind: lease.behind,
       }, async () => {
         const latest = await readLease();
-        if (!latest || latest.upstream !== lease.upstream || latest.head !== lease.head ||
+        if (useRadarStore.getState().branchSwitches[worktreePath] || !latest ||
+          latest.upstream !== lease.upstream || latest.head !== lease.head ||
           latest.expected !== lease.expected || latest.ahead !== lease.ahead || latest.behind !== lease.behind) {
           showNotice('分支、提交或推送目标已变化，请重新确认', true);
           return;
@@ -301,16 +303,17 @@ export function WorkbenchTopbar(props: WorkbenchTopbarProps) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const repo = useRadarStore((s) => worktree ? s.reposById[worktree.repoId] : undefined);
   const byId = useRadarStore((s) => s.byWorktreeId);
+  const pending = useRadarStore(s => worktree && s.branchSwitches[worktree.path]);
   useEffect(() => { setAnchor(null); }, [worktree?.path, mode]);
   if (!worktree) return null;
   const IdentityIcon = mode === 'graph' ? FolderGit2 : GitBranch;
-  const identity = byId[worktree.id]?.pendingBranch ? worktree.repoName + ' / 待刷新'
+  const identity = pending ? worktree.repoName + ' / 待刷新'
     : `${worktree.repoName} / ${worktree.branch || worktree.headShortSha || 'HEAD'}`;
 
   return (
     <header data-testid="workbench-topbar" className="wb-topbar">
       <div data-anchor="branch" className="wb-identity">
-        <button className="wb-button" data-testid="git-op-branches-btn" title={identity} aria-expanded={!!anchor}
+        <button className="wb-button" data-testid="git-op-branches-btn" disabled={!!pending} title={identity} aria-expanded={!!anchor}
           onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}>
           <IdentityIcon size={15} />
           <span className="wb-truncate">{mode === 'graph' ? worktree.repoName : identity}</span>

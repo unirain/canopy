@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "20261230T081132Z-1b100b",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "verification",
+  "at": "2026-12-30T08:11:32Z",
+  "seq": 1798618292502713000,
+  "branch": "main",
+  "data": {
+    "stage": "check",
+    "verdict": "fail-rework",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "add046c400d0e812eecad625a5e0050c8b275ed5",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-toolbar/local/reviews/wa-diff-graph-toolbar-check-add046c4.md",
+    "note": "WebKit 延迟切换响应时，改动页显示 master，却向 feature/search 发起模拟推送。首轮刷新失败场景和分页已通过。",
+    "mandate_docs": [],
+    "round": 2,
+    "blockers": [
+      "src/features/graph/GraphFilterBar.tsx:87–93 — switch_branch 尚未返回时切至改动页，仍允许按旧分支标签向新分支 Push。应在调用前按 Worktree 跨模式锁定 Push、Pull 和安全强推，失败恢复，成功后保持到确认，并补充回归。"
+    ],
+    "affected_tasks": [
+      "TASK-001"
+    ]
+  }
+}

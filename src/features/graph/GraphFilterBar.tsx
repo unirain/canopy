@@ -1,5 +1,4 @@
 import { useId, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import type { FormEvent } from 'react';
 import {
   Check,
@@ -88,8 +87,7 @@ function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
     if (busy || blocked) return;
     setBusy(true);
     try {
-      await invoke('switch_branch', { worktreePath: worktree.path, name });
-      const confirmed = await useRadarStore.getState().refreshSwitchedBranch(worktree, name);
+      const confirmed = await useRadarStore.getState().switchBranch(worktree, name);
       refreshAfterMutation(worktree, () => choose('current'));
       if (confirmed) showNotice(`已切换到 ${name}`);
     } catch (err) {
@@ -196,9 +194,9 @@ export function GraphFilterBar({
   const formId = useId();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
-  const pending = useRadarStore(state => state.byWorktreeId[worktree.id]?.pendingBranch);
+  const pending = useRadarStore(state => state.branchSwitches[worktree.path]);
   const refresh = () => {
-    if (pending) void useRadarStore.getState().refreshSwitchedBranch(worktree, pending);
+    if (pending) void useRadarStore.getState().retryBranchRefresh(worktree);
     onRefresh();
   };
   const branch = values.branch.trim();
@@ -229,9 +227,9 @@ export function GraphFilterBar({
           </span>
           <ChevronRight size={13} />
           {pending ? (
-            <button className="wb-button wb-caution" disabled={busy} type="button" data-testid="graph-branch-retry"
-              title={`正在确认分支 ${pending}，点击重新刷新工作区`} onClick={refresh}>
-              <RefreshCw size={13} /><span className="wb-truncate">{busy ? '刷新中…' : '重试刷新分支'}</span>
+            <button className="wb-button wb-caution" disabled={pending.busy} type="button" data-testid="graph-branch-retry"
+              title={`正在确认分支 ${pending.name}，点击重新刷新工作区`} onClick={refresh}>
+              <RefreshCw size={13} /><span className="wb-truncate">{pending.busy ? '切换中…' : '重试刷新分支'}</span>
             </button>
           ) : (
             <BranchScope values={values} worktree={worktree} branches={branches} onChange={onChange}
@@ -253,7 +251,7 @@ export function GraphFilterBar({
           {canReset && <button type="button" className="wb-button" data-testid="graph-clear-filters"
             title="清空筛选" aria-label="清空筛选" onClick={onClear}><FilterX size={14} /></button>}
           <button type="button" className="wb-button" data-testid="graph-refresh-btn"
-            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading || busy} onClick={refresh}>
+            title="刷新提交图" aria-label="刷新提交图" disabled={isLoading || busy || pending?.busy} onClick={refresh}>
             <RefreshCw size={14} />
           </button>
         </div>

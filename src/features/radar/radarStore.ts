@@ -225,8 +225,8 @@ export interface RadarState {
   roots: WorkspaceRoot[];
   repoIds: string[];
   reposById: Record<string, NormalizedRepo>;
-  // A successful checkout invalidates the old branch until a fresh scan or watcher update.
-  byWorktreeId: Record<string, WorktreeSummary & { pendingBranch?: string }>;
+  byWorktreeId: Record<string, WorktreeSummary>;
+  branchSwitches: Record<string, { name: string; busy: boolean }>;
   worktreeIdByPath: Record<string, string>;
   defaultEditorId?: string;
   editors: ExternalEditor[];
@@ -257,7 +257,8 @@ export interface RadarState {
 
   loadWorkspace: (options?: { cachedFirst?: boolean }) => Promise<void>;
   refreshWorkspace: () => Promise<void>;
-  refreshSwitchedBranch: (tree: WorktreeSummary, name: string) => Promise<boolean>;
+  switchBranch: (tree: WorktreeSummary, name: string) => Promise<boolean>;
+  retryBranchRefresh: (tree: WorktreeSummary) => Promise<void>;
   pickFoldersForIntake: () => Promise<void>;
   handleDropIntake: (outcome: IntakeOutcome) => void;
   confirmWorkspaceIntake: (choices: IntakeParentChoice[]) => Promise<void>;
@@ -280,6 +281,7 @@ const initialState = {
   repoIds: [] as string[],
   reposById: {} as Record<string, NormalizedRepo>,
   byWorktreeId: {} as Record<string, WorktreeSummary>,
+  branchSwitches: {},
   worktreeIdByPath: {} as Record<string, string>,
   defaultEditorId: undefined as string | undefined,
   editors: [] as ExternalEditor[],
@@ -317,6 +319,46 @@ async function runWorkspaceCommand(command: string, args?: Record<string, string
   } finally {
     if (request === workspaceRequest) useRadarStore.setState({ refreshing: false });
   }
+}
+
+// Keep checkout state separate from snapshots. Both a watcher event and a view
+// change can arrive while Git is still running a post-checkout hook.
+async function updateBranch({ id, path }: WorktreeSummary, checkout?: string): Promise<boolean> {
+  const pending = useRadarStore.getState().branchSwitches[path];
+  if (pending?.busy || (checkout && pending)) return false;
+  const name = checkout ?? pending?.name;
+  if (!name) return false;
+
+  const update = (status: 'busy' | 'retry' | 'done') => {
+    useRadarStore.setState(state => {
+      const branchSwitches = { ...state.branchSwitches };
+      if (status === 'done') delete branchSwitches[path];
+      else branchSwitches[path] = { name, busy: status === 'busy' };
+      return { branchSwitches };
+    });
+  };
+  update('busy');
+  try {
+    if (checkout) await invoke('switch_branch', { worktreePath: path, name });
+  } catch (err) {
+    // A failing post-checkout hook can report an error after HEAD has moved.
+    const previous = useRadarStore.getState().byWorktreeId[id];
+    await useRadarStore.getState().refreshWorkspace();
+    update(previous && previous === useRadarStore.getState().byWorktreeId[id] ? 'retry' : 'done');
+    throw err;
+  }
+
+  // A failed rescan reports an error without rejecting. Retry only the scan,
+  // never the switch, and keep writes blocked until Git's branch is confirmed.
+  const previous = useRadarStore.getState().byWorktreeId[id];
+  await useRadarStore.getState().refreshWorkspace();
+  const current = useRadarStore.getState().byWorktreeId[id];
+  const confirmed = current?.path === path && !current.detached && current.branch === name;
+  // On manual retry Git may have been switched externally. Accept a new live
+  // summary (normalizeSnapshot replaces the object) in place of the old one.
+  const rescanned = !checkout && current !== previous && !current?.missingOnDisk;
+  update(confirmed || rescanned || current?.path !== path ? 'done' : 'retry');
+  return confirmed;
 }
 
 export const useRadarStore = create<RadarState>((set, get) => ({
@@ -397,22 +439,8 @@ export const useRadarStore = create<RadarState>((set, get) => ({
     useBlameStore.getState().evictAll();
     return runWorkspaceCommand('refresh_workspace');
   },
-  refreshSwitchedBranch: async ({ id, path }, name) => {
-    // refreshWorkspace reports failures in the store rather than rejecting.
-    // Keep the guard on the worktree across tab changes and failed rescans.
-    const confirmed = () => {
-      const tree = get().byWorktreeId[id];
-      if (!tree || tree.path !== path) return false;
-      if (!tree.detached && tree.branch === name) return true;
-      if (tree.pendingBranch !== name) {
-        set(state => ({ byWorktreeId: { ...state.byWorktreeId, [id]: { ...tree, pendingBranch: name } } }));
-      }
-      return false;
-    };
-    confirmed();
-    await get().refreshWorkspace();
-    return confirmed();
-  },
+  switchBranch: (tree, name) => updateBranch(tree, name),
+  retryBranchRefresh: async tree => { await updateBranch(tree); },
   removeWorkspaceRoot: (rootId) => runWorkspaceCommand('remove_workspace_root', { rootId }),
   removeRepo: async (repoId) => {
     const { reposById, byWorktreeId } = get();

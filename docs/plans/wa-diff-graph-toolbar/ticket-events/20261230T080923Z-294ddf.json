@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T080923Z-294ddf",
+  "ticket": "wa-diff-graph-toolbar",
+  "type": "verification",
+  "at": "2026-12-30T08:09:23Z",
+  "seq": 1798618163904178000,
+  "branch": "main",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "add046c400d0e812eecad625a5e0050c8b275ed5",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-toolbar/local/reviews/wa-diff-graph-toolbar-test-add046c4.md",
+    "note": "刷新失败后跨模式禁止 Push/Pull，重试恢复。Bun 58/58、WebKit 11/11、临时 Git 6/6，构建和测试边界通过。",
+    "mandate_docs": []
+  }
+}
