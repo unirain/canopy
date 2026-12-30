@@ -124,6 +124,7 @@ export function BlameDiffRenderer({
   const [offset, setOffset] = useState(0);
   const list = useVirtualizer({
     count: rows.length, initialRect: { width: 640, height: 480 }, getScrollElement: () => viewport.current,
+    useAnimationFrameWithResizeObserver: true,
     estimateSize: () => wordWrap ? 34 : 19, overscan: 8, enabled: virtual, scrollMargin: offset,
   });
   useLayoutEffect(() => {
@@ -140,10 +141,20 @@ export function BlameDiffRenderer({
       }
     };
     sync();
-    const observer = new ResizeObserver(sync);
+    let frame: number | undefined;
+    const observer = new ResizeObserver(() => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        sync();
+      });
+    });
     observer.observe(host);
     if (body.previousElementSibling) observer.observe(body.previousElementSibling);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   }, [list, virtual, layout, wordWrap, rows]);
   useEffect(() => {
     const host = viewport.current;
@@ -284,6 +295,12 @@ export function BlameDiffRenderer({
     {popover && <CommitBlamePopover {...popover} onInspectCommit={onInspectCommit} close={close} />}
   </div>;
   return useRail
-    ? <DiffScrollFrame style={{ height: continuous ? '75vh' : '100%', ...style }}>{body}</DiffScrollFrame>
+    ? <DiffScrollFrame style={{ height: continuous ? '75vh' : '100%', ...style }}
+        onEdge={edge => {
+          // Scroll by logical edge so a late measurement cannot leave the
+          // viewport at the old estimate. New commands supersede old ones.
+          if (edge === 'end') list.scrollToEnd();
+          else list.scrollToOffset(0);
+        }}>{body}</DiffScrollFrame>
     : body;
 }

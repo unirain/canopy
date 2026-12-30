@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T021040Z-c69a02",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T02:10:40Z",
+  "seq": 1798596640847703000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "Resolve virtual list End using scrollToEnd; defer size measurements and scrollbar writes to animation frames. Red 3/3, green 3/3 plus prior independent 420-line probes. Four original outer files unchanged. Build 9266ed2d. Signed smoke and five-run dual benchmark 200 raw frames each, OFF 2/10/12 ms and ON 9/21/22 ms. Added graded scroll helper and boundary tests under scripts/bench per supplement."
+  }
+}

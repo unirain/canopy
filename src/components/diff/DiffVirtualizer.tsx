@@ -5,7 +5,11 @@ import './DiffVirtualizer.css';
 // WebKit stalls on the first scroll when it creates an overlay scrollbar for a
 // large virtual surface. Keep native scrolling and use a separate narrow rail.
 // Scroll position is intentionally independent of React and the diff cache.
-export function DiffScrollFrame({ style, children }: { style?: CSSProperties; children: ReactNode }) {
+export function DiffScrollFrame({ style, children, onEdge }: {
+  style?: CSSProperties;
+  children: ReactNode;
+  onEdge?: (edge: 'start' | 'end') => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLInputElement>(null);
 
@@ -29,7 +33,15 @@ export function DiffScrollFrame({ style, children }: { style?: CSSProperties; ch
       slider.style.setProperty('--thumb-size', Math.round(size) + 'px');
     };
     const move = () => { viewport.scrollTop = slider.valueAsNumber; };
-    const resize = new ResizeObserver(sync);
+    // Never change rail styles or geometry during ResizeObserver delivery.
+    let frame: number | undefined;
+    const resize = new ResizeObserver(() => {
+      if (frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        sync();
+      });
+    });
     resize.observe(viewport);
     if (viewport.firstElementChild) resize.observe(viewport.firstElementChild);
     viewport.addEventListener('scroll', position, { passive: true });
@@ -37,6 +49,7 @@ export function DiffScrollFrame({ style, children }: { style?: CSSProperties; ch
     sync();
     return () => {
       resize.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
       slider.removeEventListener('input', move);
       viewport.removeEventListener('scroll', position);
     };
@@ -46,7 +59,13 @@ export function DiffScrollFrame({ style, children }: { style?: CSSProperties; ch
     <div ref={host} className="diff-viewport" style={style}>
       {children}
       <input ref={rail} className="diff-scroll-rail" type="range" aria-label="滚动 Diff"
-        aria-orientation="vertical" min={0} defaultValue={0} />
+        aria-orientation="vertical" min={0} defaultValue={0}
+        onKeyDown={event => {
+          if (!onEdge || (event.key !== 'End' && event.key !== 'Home')) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onEdge(event.key === 'End' ? 'end' : 'start');
+        }} />
     </div>
   );
 }
