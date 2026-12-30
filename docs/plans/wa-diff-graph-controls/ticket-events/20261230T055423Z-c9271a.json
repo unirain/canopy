@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055423Z-c9271a",
+  "ticket": "wa-diff-graph-controls",
+  "type": "decision",
+  "at": "2026-12-30T05:54:23Z",
+  "seq": 1798610063965421000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "text": "现有版本以 --all 加各 HEAD 展示全部历史，当前 Worktree 查询从 HEAD 回溯。保留 Git 查询，改为单个范围入口。两条 WebKit 回归在缺失表头手柄和分支选择器处失败。"
+  }
+}

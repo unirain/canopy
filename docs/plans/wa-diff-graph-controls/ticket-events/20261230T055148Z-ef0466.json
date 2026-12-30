@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "20261230T055148Z-ef0466",
+  "ticket": "wa-diff-graph-controls",
+  "type": "branch",
+  "at": "2026-12-30T05:51:48Z",
+  "seq": 1798609908110093000,
+  "branch": "feat/graph-controls",
+  "data": {
+    "branch": "feat/graph-controls",
+    "base": "main",
+    "tasks": [
+      "TASK-001",
+      "TASK-002"
+    ],
+    "purpose": "提交图列宽与历史范围交互"
+  }
+}
