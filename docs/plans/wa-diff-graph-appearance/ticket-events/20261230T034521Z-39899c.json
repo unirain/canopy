@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034521Z-39899c",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T03:45:21Z",
+  "seq": 1798602321438373000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "Red. Git graph fixture lacks line deltas; 3 new headless WebKit cases reproduce clean Worktree entering Diff, missing seven-column layout, and missing appearance settings. See local red logs."
+  }
+}

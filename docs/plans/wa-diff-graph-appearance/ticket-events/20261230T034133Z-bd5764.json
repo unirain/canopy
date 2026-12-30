@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "20261230T034133Z-bd5764",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "branch",
+  "at": "2026-12-30T03:41:33Z",
+  "seq": 1798602093544102000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "branch": "feat/graph-appearance",
+    "base": "main@13caf97c",
+    "tasks": [
+      "TASK-001",
+      "TASK-002",
+      "TASK-003"
+    ],
+    "purpose": "Worktree landing, graph and theme adjustments"
+  }
+}
