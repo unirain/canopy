@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T042057Z-3e6250",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:20:57Z",
+  "seq": 1798604457820268000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "phase": "Executing",
+    "reason": "根据独立测试的视觉观察补齐最窄栏的等比例节点及首次读取失败时的状态互斥。保留原有断言。"
+  }
+}

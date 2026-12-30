@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T042000Z-140557",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "verification",
+  "at": "2026-12-30T04:20:00Z",
+  "seq": 1798604400968048000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "bdcb31e85c5941df5d964781d29d4f4cb585935f",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-appearance/local/reviews/wa-diff-graph-appearance-test-bdcb31e8.md",
+    "note": "121 个 Bun、94 个功能子集、10 个 Rust、13 个无头 WebKit 和生产预览通过。首组隐藏基准冷启动及主库变化检查失败，保留全部结果，同一候选包完整复测通过，冷启动 p95 1459ms，主库校验值未变。",
+    "mandate_docs": []
+  }
+}

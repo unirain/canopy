@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T042146Z-c0e321",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:21:46Z",
+  "seq": 1798604506849172000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "独立验收后的两个补充回归测试先复现了 240px 宽度下圆直径相差 6.45px，以及首次拉取失败同时渲染错误与空仓库的问题。"
+  }
+}
