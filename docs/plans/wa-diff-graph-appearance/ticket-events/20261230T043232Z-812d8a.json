@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T043232Z-812d8a",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:32:32Z",
+  "seq": 1798605152480948000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "真实 Git 测试确认详情 API 只提供作者时间，独立审查记录白字对比度最低约 1.81。补齐提交时间并沿用现有配色变量。"
+  }
+}

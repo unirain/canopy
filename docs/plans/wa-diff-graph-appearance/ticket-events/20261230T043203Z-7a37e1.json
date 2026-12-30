@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261230T043203Z-7a37e1",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "phase",
+  "at": "2026-12-30T04:32:03Z",
+  "seq": 1798605123368950000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "phase": "Executing",
+    "reason": "处理只读核验的两条跟进意见。保持所有断言，补齐未加载的父提交时间和深色外观的按钮对比度。"
+  }
+}

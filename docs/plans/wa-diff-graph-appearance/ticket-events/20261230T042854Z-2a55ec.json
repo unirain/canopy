@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T042854Z-2a55ec",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "verification",
+  "at": "2026-12-30T04:28:54Z",
+  "seq": 1798604934789717000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "9c763c38cf0646ffcc0ec69bb0cae01d70574dc4",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-appearance/local/reviews/wa-diff-graph-appearance-test-9c763c38.md",
+    "note": "121 个前端、94 个功能子集、10 个 Rust、17 个无头 WebKit 及生产预览通过。14 个分栏宽度和四父合并验证圆点与连线，错误和空仓库互斥。五轮隐藏基准一次通过，冷启动 p95 1824 ms，刷新 p95 336 ms，内存最高 202.53 MB，主库校验值未变。",
+    "mandate_docs": []
+  }
+}
