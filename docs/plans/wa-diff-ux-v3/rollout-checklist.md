@@ -4,7 +4,26 @@
 
 ## 构建和复核
 
-在仓库根目录使用 Bash 运行。每次重建后，重新核对候选程序 SHA-256 为 `9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3`，使用 [2026-12-30 补充决定](acceptance-update.md) 的分级标准。下表为本机构建验证。发布前须核对独立测试与只读审核结论。
+在仓库根目录使用 Bash 运行。每次重建后，重新核对候选包 SHA-256 并使用同一份可执行文件完成验收。
+
+~~~bash
+set -euo pipefail
+export APP="$PWD/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/wa-diff.app"
+bun run tauri build --target aarch64-apple-darwin
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+lipo -archs "$APP/Contents/MacOS/wa-diff"
+shasum -a 256 "$APP/Contents/MacOS/wa-diff"
+scripts/audit/check_licenses.sh
+python3 -B scripts/bench/test_scroll_metrics.py
+caffeinate -du scripts/bench/run_30repo_bench.sh --smoke --no-build --app "$APP"
+caffeinate -du scripts/bench/run_30repo_bench.sh --runs 5 --no-build --app "$APP" --report .codex/tickets/reviews/wa-diff-ux-v3-bench-release.json
+cargo test --manifest-path src-tauri/Cargo.toml --test workspace_intake_and_hardening_integration prescan_30_real_repositories -- --nocapture
+~~~
+
+## 验收数据
+
+候选程序 SHA-256 为 `9266ed2d3a1e160172e290f24d7b7e371d8a965668715fdcde7df3b193f9bcf3`，使用 [2026-12-30 补充决定](acceptance-update.md) 的分级标准。下表为本机构建验证。发布前须核对独立测试与只读审核结论。
 
 | 指标 | v2 关闭 | v3 关闭 | v3 开启 | 上限 |
 |---|---:|---:|---:|---:|
