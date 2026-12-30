@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044519Z-903b43",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "decision",
+  "at": "2026-12-30T04:45:19Z",
+  "seq": 1798605919430189000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "text": "最终测试与只读核验通过。保留首组 2119 ms 首次启动超标信息与同一包的完整复测结果，不调整阈值。依据用户委托批准本次本地更新。仅在本机安装已校验的候选包，先备份旧版及 SQLite。保留当前会话，不前台唤起、不强制重启。"
+  }
+}

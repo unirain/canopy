@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044303Z-8549fb",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "verification",
+  "at": "2026-12-30T04:43:03Z",
+  "seq": 1798605783007725000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8afe3c93812673aa6f76c85dc09be4f0e63e69b0",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-appearance/local/reviews/wa-diff-graph-appearance-test-8afe3c93.md",
+    "note": "图外父提交时间与 25 项控件对比度均通过。121 个前端、94 个功能子集、11 个 Rust、19 个无头 WebKit 及生产预览通过。首组隐藏基准冷启动 p95 2119 ms 超限，完整保留结果，同一候选包五轮复测通过，冷启动 p95 1632 ms、刷新 p95 340 ms、内存最高 200.88 MB，两组主库校验值都未变。",
+    "mandate_docs": []
+  }
+}

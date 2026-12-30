@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261230T044503Z-8bbaa6",
+  "ticket": "wa-diff-graph-appearance",
+  "type": "verification",
+  "at": "2026-12-30T04:45:03Z",
+  "seq": 1798605903865018000,
+  "branch": "feat/graph-appearance",
+  "data": {
+    "stage": "check",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "8afe3c93812673aa6f76c85dc09be4f0e63e69b0",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-appearance/local/reviews/wa-diff-graph-appearance-check-8afe3c93.md",
+    "note": "三项授权任务通过，图外父提交时间及 25 组控件对比度已核实。首组冷启动 p95 2119 ms 超限，同一签名包完整五轮复测 p95 1632 ms、刷新 340 ms、内存峰值 200.88 MB。保留两组样本，工作树指纹一致。",
+    "mandate_docs": []
+  }
+}
