@@ -45,10 +45,20 @@ test.beforeEach(async ({ page }) => {
             case 'list_branches': return names.map(name => ({
               name, isCurrent: name === wt.branch, isRemote: name.startsWith('origin/'),
             }));
-            case 'switch_branch':
-              wt.branch = args.name;
-              nodes[0].refs = ['HEAD', args.name];
+            case 'switch_branch': {
+              const outcome = sessionStorage.getItem('heldCheckout');
+              if (outcome !== 'rejected') {
+                wt.branch = args.name;
+                nodes[0].refs = ['HEAD', args.name];
+              }
+              // HEAD may already have moved while a post-checkout hook is still running.
+              if (outcome) {
+                sessionStorage.setItem('checkoutStarted', args.name);
+                await new Promise<void>(resolve => window.addEventListener('releaseCheckout', () => resolve(), { once: true }));
+                if (outcome !== 'success') throw new Error('切换失败');
+              }
               return null;
+            }
             case 'git_push':
               wt.ahead = 0;
               return null;
@@ -173,6 +183,54 @@ test('switching branches at the same commit refreshes the toolbar, refs and Push
   await expect(id('graph-fetch')).toBeEnabled();
 });
 
+for (const outcome of ['success', 'rejected', 'hook failure']) {
+  test(`checkout blocks writes across views and resumes on the confirmed branch (${outcome})`, async ({ page }) => {
+    const id = (key: string) => page.getByTestId(key);
+    const lastSync = () => page.evaluate(() => sessionStorage.getItem('lastSync'));
+    await page.evaluate(result => sessionStorage.setItem('heldCheckout', result), outcome);
+    await expect(id('graph-push')).toHaveAttribute('title', 'Push · master');
+    await id('graph-scope-trigger').click();
+    await page.getByRole('button', { name: '切换到 feature/search', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('checkoutStarted'))).toBe('feature/search');
+    await expect(id('graph-push')).toBeDisabled();
+
+    await id('mode-tab-diff').click();
+    await expect(id('git-op-branches-btn')).not.toContainText('master');
+    await expect(id('sync-primary')).toBeDisabled();
+    await id('sync-dropdown').click();
+    await expect(id('git-op-push')).toBeDisabled();
+    await expect(id('git-op-pull')).toBeDisabled();
+    await expect(id('git-op-force-push-lease')).toBeDisabled();
+    await page.keyboard.press('Escape');
+
+    await id('mode-tab-graph').click();
+    await expect(id('graph-push')).toBeDisabled();
+    await expect(id('graph-push')).not.toHaveAttribute('title', /master/);
+    await id('sync-dropdown').click();
+    await expect(id('git-op-pull')).toBeDisabled();
+    await expect(id('git-op-force-push-lease')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    expect(await lastSync()).toBeNull();
+
+    await page.evaluate(() => { window.dispatchEvent(new Event('releaseCheckout')); });
+    const branch = outcome === 'rejected' ? 'master' : 'feature/search';
+    if (outcome !== 'success') await expect(id('git-ops-diagnostic-banner')).toBeVisible();
+    await expect(id('graph-scope-trigger')).toHaveText(branch);
+    await expect(id('graph-push')).toHaveAttribute('title', 'Push · ' + branch);
+    await expect(id('graph-push')).toBeEnabled();
+    await id('mode-tab-diff').click();
+    await expect(id('git-op-branches-btn')).toContainText(branch);
+    await id('sync-dropdown').click();
+    await expect(id('git-op-push')).toBeEnabled();
+    await expect(id('git-op-pull')).toBeEnabled();
+    await expect(id('git-op-force-push-lease')).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(id('sync-primary')).toHaveText('↑ Push 3');
+    await id('sync-primary').click();
+    await expect.poll(lastSync).toBe('git_push ' + branch);
+  });
+}
+
 test('a failed refresh after checkout blocks Push and Pull until retry confirms the branch', async ({ page }) => {
   const id = (key: string) => page.getByTestId(key);
   const lastSync = () => page.evaluate(() => sessionStorage.getItem('lastSync'));
@@ -194,6 +252,7 @@ test('a failed refresh after checkout blocks Push and Pull until retry confirms 
   await id('sync-dropdown').click();
   await expect(id('git-op-push')).toBeDisabled();
   await expect(id('git-op-pull')).toBeDisabled();
+  await expect(id('git-op-force-push-lease')).toBeDisabled();
   await page.keyboard.press('Escape');
   await id('mode-tab-graph').click();
   await expect(id('graph-push')).toBeDisabled();
