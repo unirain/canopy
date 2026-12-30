@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "20261230T020258Z-3554fc",
+  "ticket": "wa-diff-ux-v3",
+  "type": "decision",
+  "at": "2026-12-30T02:02:58Z",
+  "seq": 1798596178096847000,
+  "branch": "feat/ux-v3-task-007-outer-loop-verify",
+  "data": {
+    "text": "2026-12-30 lim 明确批准本工单解除自动返工次数限制，按 P95 ≤ 33 ms、P99 ≤ 100 ms、最大值 ≤ 200 ms 分级验收滚动，继续修复 End 和 ResizeObserver，授权 Codex 完成后续审批和本机发布。既有用例不削弱，独立复核与其他门槛保留。"
+  }
+}
