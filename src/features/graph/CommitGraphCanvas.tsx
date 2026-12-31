@@ -22,7 +22,7 @@ export interface CommitGraphCanvasProps {
   hasMore: boolean;
   isLoading: boolean;
   isLoadingMore: boolean;
-  onSelectRow: (node: CommitGraphNode) => void;
+  onSelectRow: (node: CommitGraphNode, preview?: 'click' | 'space') => void;
   onRevert: (node: CommitGraphNode) => void;
   onActivateNode: (node: CommitGraphNode) => void;
   onLoadMore?: () => void;
@@ -142,7 +142,7 @@ interface GraphRowItemProps {
   shaWidth: number;
   selected: boolean;
   remoteBranchNames?: ReadonlySet<string>;
-  onSelect: (node: CommitGraphNode) => void;
+  onSelect: CommitGraphCanvasProps['onSelectRow'];
   onRevert: (node: CommitGraphNode) => void;
   onActivate: (node: CommitGraphNode) => void;
 }
@@ -182,14 +182,14 @@ const GraphRowItem = memo(function GraphRowItem({
       data-lane-column={column}
       data-selected={selected ? 'true' : 'false'}
       data-is-wip={node.isWip ? 'true' : 'false'}
-      onClick={() => onSelect(node)}
+      onClick={() => onSelect(node, 'click')}
       onDoubleClick={() => onActivate(node)}
-      onFocus={event => { if (event.target === event.currentTarget) onSelect(node); }}
+      onFocus={event => { if (!selected && event.target === event.currentTarget) onSelect(node); }}
       onKeyDown={event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           if (event.key === 'Enter') onActivate(node);
-          else onSelect(node);
+          else onSelect(node, 'space');
         }
       }}
       style={{

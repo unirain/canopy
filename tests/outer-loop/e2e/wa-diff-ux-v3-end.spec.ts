@@ -71,7 +71,10 @@ for (const view of ['continuous', 'single', 'graph']) {
       });
     }, view);
     await page.goto('/');
-    if (view === 'graph') await page.getByTestId('mode-tab-graph').click();
+    if (view === 'graph') {
+      await page.getByTestId('mode-tab-graph').click();
+      await page.getByRole('button', { name: '展开提交详情' }).click();
+    }
     const host = page.getByTestId('blame-diff-renderer');
     await expect(host.locator('button.blame-cell').first()).toBeVisible();
     const rail = host.locator('xpath=following-sibling::input[1]');

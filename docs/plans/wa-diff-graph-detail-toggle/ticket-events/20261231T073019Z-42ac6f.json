@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261231T073019Z-42ac6f",
+  "ticket": "wa-diff-graph-detail-toggle",
+  "type": "task",
+  "at": "2026-12-31T07:30:19Z",
+  "seq": 1798702219373471000,
+  "branch": "main",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "默认全宽，点击提交、按空格或点击「提交详情」展开，关闭时保留选择和分栏宽度。打开时支持双击进入改动页，延迟返回的说明不再推移操作按钮。"
+  }
+}

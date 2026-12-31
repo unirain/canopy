@@ -10,12 +10,14 @@ import {
   GitCommitHorizontal,
   GitFork,
   Globe,
+  PanelRightOpen,
   RefreshCw,
   SlidersHorizontal,
   Search,
   User,
   X,
 } from 'lucide-react';
+import { zhCN } from '../../i18n/zhCN';
 import { normalizeAppError } from '../commit-drawer/commitStore';
 import { refreshAfterMutation, reportError, showNotice } from '../git-ops/gitActions';
 import { useRadarStore } from '../radar/radarStore';
@@ -49,6 +51,7 @@ export interface GraphFilterBarProps {
   onChange: (next: GraphFilterValues, immediate?: boolean) => void;
   onClear: () => void;
   onRefresh: () => void;
+  onOpenDetail?: () => void;
 }
 
 const FIELDS = [
@@ -189,6 +192,7 @@ export function GraphFilterBar({
   onChange,
   onClear,
   onRefresh,
+  onOpenDetail,
 }: GraphFilterBarProps) {
   const datalistId = useId();
   const formId = useId();
@@ -254,6 +258,12 @@ export function GraphFilterBar({
             title="刷新提交图" aria-label="刷新提交图" disabled={isLoading || busy || pending?.busy} onClick={refresh}>
             <RefreshCw size={14} />
           </button>
+          {onOpenDetail && (
+            <button type="button" className="wb-button" data-testid="commit-detail-open"
+              title={zhCN.openCommitDetail} aria-label={zhCN.openCommitDetail} onClick={onOpenDetail}>
+              <PanelRightOpen size={14} />{zhCN.commitDetail}
+            </button>
+          )}
         </div>
       </div>
       <form id={formId} hidden={!expanded} data-testid="graph-filter-form" onSubmit={handleSubmit}>

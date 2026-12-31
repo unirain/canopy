@@ -666,6 +666,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await id('mode-tab-graph').click();
         await id('graph-row-' + sha).focus();
         await expect(id('graph-row-' + sha)).toHaveAttribute('data-selected', 'true');
+        await page.keyboard.press('Space');
         await expect(id('commit-detail-pane')).toContainText('调整缓存上限');
         await capture(page, 'graph');
         await id('graph-revert-commit').click();

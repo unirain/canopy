@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261231T072215Z-7393b8",
+  "ticket": "wa-diff-graph-detail-toggle",
+  "type": "test_lock",
+  "at": "2026-12-31T07:22:15Z",
+  "seq": 1798701735873629000,
+  "branch": "main",
+  "data": {
+    "action": "unlock",
+    "reason": "用户要求将常驻的提交详情改为点击后显示。仅为依赖旧默认状态的已有测试补充点击或按空格的打开步骤，保留全部原有断言和新回归测试。"
+  }
+}

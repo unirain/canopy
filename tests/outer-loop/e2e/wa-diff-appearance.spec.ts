@@ -113,6 +113,7 @@ test.describe('UX appearance', () => {
     await expect(row.locator('.graph-changes')).toContainText('−1');
     await expect(row.locator('.graph-date')).toHaveText(/\d\d:\d\d/);
     await expect(row.locator('.graph-refs')).toContainText('master');
+    await row.click();
     const handle = page.getByTestId('graph-splitter');
     for (const [width, count] of [[850,7],[690,6],[550,5],[425,4],[310,3]]) {
       const box = (await handle.boundingBox())!;

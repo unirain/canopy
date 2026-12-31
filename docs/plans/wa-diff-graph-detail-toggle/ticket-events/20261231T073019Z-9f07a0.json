@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261231T073019Z-9f07a0",
+  "ticket": "wa-diff-graph-detail-toggle",
+  "type": "phase",
+  "at": "2026-12-31T07:30:19Z",
+  "seq": 1798702219775957000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "125 项前端测试与构建通过，31 项相关 WebKit 用例均已通过，其中 3 项点击检查异常后单独复跑通过。已检查三组截图。"
+  }
+}

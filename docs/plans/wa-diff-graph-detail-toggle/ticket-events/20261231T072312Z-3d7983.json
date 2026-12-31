@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261231T072312Z-3d7983",
+  "ticket": "wa-diff-graph-detail-toggle",
+  "type": "test_lock",
+  "at": "2026-12-31T07:23:12Z",
+  "seq": 1798701792353131000,
+  "branch": "main",
+  "data": {
+    "action": "lock",
+    "reason": "保留原有断言，按要求补充显式打开详情的操作，锁定回归用例。",
+    "repro_tests": [
+      "tests/outer-loop/e2e/wa-diff-graph-detail.spec.ts"
+    ]
+  }
+}

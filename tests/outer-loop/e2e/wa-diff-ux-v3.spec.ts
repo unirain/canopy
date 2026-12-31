@@ -450,6 +450,7 @@ const writeControls = [
 test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navigation', async ({ page }) => {
   const id = await launch(page);
   await id('mode-tab-graph').click();
+  await id('graph-row-' + sha.merge).click();
   const detail = id('commit-detail-pane');
   await expect(id('commit-detail-file-0')).toHaveAttribute('aria-pressed', 'true');
   await expect(id('commit-detail-file-0')).toContainText('cache.ts');
@@ -538,6 +539,7 @@ test('UX v3 AC-003/004 WIP and historical expansion keep the graph strictly read
 test('UX v3 AC-003 stale graph requests never replace a more recent selection', async ({ page }) => {
   const id = await launch(page, { hold: 'diff' });
   await id('mode-tab-graph').click();
+  await id('graph-row-' + sha.merge).click();
   await expect.poll(async () => (await calls(page, 'get_worktree_diff')).some(c =>
     (c.scope as { sha?: string }).sha === sha.merge)).toBe(true);
   await id('graph-row-' + sha.first).click();
@@ -553,6 +555,7 @@ test('UX v3 AC-003 stale graph requests never replace a more recent selection', 
 test('UX v3 AC-003 retry graph errors and persist the two independent Blame switches', async ({ page }) => {
   const id = await launch(page, { fail: 'graph' });
   await id('mode-tab-graph').click();
+  await id('graph-row-' + sha.merge).click();
   await expect(id('commit-detail-retry')).toBeVisible();
   await capture(page, 'graph-error');
   await id('commit-detail-retry').click();
@@ -566,6 +569,7 @@ test('UX v3 AC-003 retry graph errors and persist the two independent Blame swit
   await page.reload();
   await expect(id('blame-diff-renderer')).toBeVisible();
   await id('mode-tab-graph').click();
+  await id('graph-row-' + sha.merge).click();
   await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'false');
   await expect(id('diff-renderer-pierre')).toBeVisible();
 });
@@ -850,7 +854,10 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
       await capture(page, matrix + '-startup');
       await option(page);
       for (const graph of [false, true]) {
-        if (graph) await id('mode-tab-graph').click();
+        if (graph) {
+          await id('mode-tab-graph').click();
+          await id('graph-row-' + sha.merge).click();
+        }
         const toggle = async (what: string) => {
           if (graph) await id('commit-detail-' + what).click();
           else await option(page, what === 'wrap' ? 'toggle-word-wrap' : 'layout-btn-' + what);
@@ -898,6 +905,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
       expect(saved).toBeCloseTo((max - 16) / available, 3);
       await id('mode-tab-diff').click();
       await id('mode-tab-graph').click();
+      await id('graph-row-' + sha.merge).click();
       await expect.poll(() => bounds('now')).toBe(max - 16);
     });
   }

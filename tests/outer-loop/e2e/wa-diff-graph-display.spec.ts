@@ -40,6 +40,7 @@ test('the narrowest graph keeps its commit markers round', async ({ page }) => {
   await page.goto('/');
   const markers = page.locator('.wa-graph-row .graph-lanes circle');
   await expect(markers.first()).toBeVisible();
+  await page.getByRole('button', { name: '展开提交详情' }).click();
   expect((await page.getByTestId('graph-master-pane').boundingBox())!.width).toBe(240);
   const distortion = await markers.evaluateAll(dots => dots.map(dot => {
     const rect = dot.getBoundingClientRect();

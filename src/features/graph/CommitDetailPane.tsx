@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   Check, ChevronsDownUp, Copy, FileDiff, GitCommitHorizontal, GitMerge,
-  Pilcrow, RefreshCw, RotateCcw, WrapText,
+  Pilcrow, RefreshCw, RotateCcw, WrapText, X,
 } from 'lucide-react';
 import { DiffRendererAdapter } from '../../components/diff/DiffRendererAdapter';
 import { useBlameStore } from '../../components/diff/blameStore';
@@ -19,6 +19,7 @@ interface CommitDetailPaneProps {
   sha: string | null;
   node?: CommitGraphNode;
   refreshTick: number;
+  onClose: () => void;
   onInspect: (sha: string) => void;
   onReturn?: () => void;
   onClearFilters?: () => void;
@@ -176,7 +177,7 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
   const subject = wip ? zhCN.uncommitted : commit?.subject ?? sha ?? '';
 
   return (
-    <section className="graph-detail" aria-label="提交详情" data-testid="commit-detail-pane">
+    <section className="graph-detail" aria-label={zhCN.commitDetail} data-testid="commit-detail-pane">
       {sha && scope ? (
         <>
           <header key={sha} className="graph-detail-header">
@@ -196,13 +197,11 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
                 disabled={wip && !onExpandWip} onClick={wip ? onExpandWip : () => onExpandCommit(sha)}>
                 <FileDiff size={12} />展开到改动页
               </button>
+              <button type="button" className="wb-button" data-testid="commit-detail-close"
+                title={zhCN.closeCommitDetail} aria-label={zhCN.closeCommitDetail} onClick={props.onClose}>
+                <X size={15} />
+              </button>
             </div>
-            {body && (
-              <details className="graph-description">
-                <summary>提交说明</summary>
-                <div>{body}</div>
-              </details>
-            )}
             {commit && (
               <div className="wb-row">
                 <span>{commit.authorName}{commit.authorEmail && ' <' + commit.authorEmail + '>'}</span>
@@ -236,6 +235,13 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
                 <RotateCcw size={12} />回滚此提交 (Revert)…
               </button>}
             </div>
+            {/* The body arrives with the Diff. Keep the actions above it stationary. */}
+            {body && (
+              <details className="graph-description">
+                <summary>提交说明</summary>
+                <div>{body}</div>
+              </details>
+            )}
           </header>
           {error ? (
             <div className="graph-placeholder" role="alert">

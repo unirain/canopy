@@ -520,6 +520,8 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     try {
       fireEvent.click(view.getByTestId(`graph-row-revert-${headSha}`));
       expect(selectedCommits).toEqual([]);
+      expect(view.queryByTestId('commit-detail-pane')).toBeNull();
+      fireEvent.click(view.getByTestId(`graph-row-${headSha}`));
       fireEvent.click(view.getByTestId('graph-revert-commit'));
       expect(view.queryByTestId('graph-row-revert-WIP')).toBeNull();
       expect(requests).toHaveLength(2);
@@ -606,6 +608,8 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     });
 
     // Copy and expand use the selected commit
+    expect(view.queryByTestId('commit-detail-pane')).toBeNull();
+    fireEvent.click(view.getByTestId('graph-row-' + targetSha));
     fireEvent.click(view.getByTestId('graph-copy-sha'));
     await waitFor(() => {
       const copyCall = invokeSpy.mock.calls.find(
@@ -640,6 +644,8 @@ describe('CommitGraphView functional pagination, 5 filters, and commit inspect',
     await waitFor(() => {
       expect(view.getByTestId('graph-empty-state')).toBeTruthy();
       expect(view.getByText(/仓库还没有提交/i)).toBeTruthy();
+      expect(view.queryByTestId('commit-detail-pane')).toBeNull();
+      expect(view.queryByTestId('graph-splitter')).toBeNull();
     });
 
     // Apply a filter -> empty message reflects active filters with Clear Filters recovery
@@ -693,7 +699,7 @@ function loadedBlame(sha: string) {
   };
 }
 
-function renderGraph(options: {
+async function renderGraphWithDetail(options: {
   nodes?: CommitGraphNode[];
   resolve?: (node: CommitGraphNode) => DiffBundle | Promise<DiffBundle>;
   blame?: (path: string) => Promise<unknown>;
@@ -717,6 +723,7 @@ function renderGraph(options: {
     return null;
   };
   const view = render(<CommitGraphView worktree={makeWorktree()} onSelectCommit={expand} onExpandWip={expandWip} />);
+  fireEvent.click(await view.findByTestId('graph-row-' + HEAD));
   const detail = within(view.getByTestId('commit-detail-pane'));
   return { view, detail, expand, expandWip, requests };
 }
@@ -730,7 +737,7 @@ describe('Commit Graph split and read-only detail', () => {
     };
     try {
       patchUiPrefs({ graphSplitRatio: 0.4 });
-      const { view } = renderGraph();
+      const { view } = await renderGraphWithDetail();
       const host = view.getByTestId('commit-graph-view');
       const separator = view.getByRole('separator');
       const left = () => parseFloat(view.getByTestId('graph-master-pane').style.width);
@@ -770,7 +777,7 @@ describe('Commit Graph split and read-only detail', () => {
       expect(readUiPrefs().graphSplitRatio).toBeCloseTo(0.68);
       expect(separator.getAttribute('aria-valuenow')).toBe(String(left()));
       view.unmount();
-      const second = renderGraph();
+      const second = await renderGraphWithDetail();
       await second.view.findByTestId('graph-row-' + HEAD);
       expect(second.view.getByRole('separator').getAttribute('aria-valuenow')).toBe(String(Math.round((1440 - 7) * 0.68)));
     } finally {
@@ -780,7 +787,7 @@ describe('Commit Graph split and read-only detail', () => {
 
   it('uses compactable matching columns and retains the full lane viewBox on wide merges', async () => {
     const parents = Array.from({ length: 24 }, (_, i) => 'parent-' + i);
-    const { view } = renderGraph({ nodes: [makeNode(HEAD, parents, { subject: '多分支合并' })] });
+    const { view } = await renderGraphWithDetail({ nodes: [makeNode(HEAD, parents, { subject: '多分支合并' })] });
     const row = await view.findByTestId('graph-row-' + HEAD);
     const columns = view.container.querySelector('.graph-columns')!;
     for (const selector of ['.graph-author', '.graph-date', '.graph-sha', '.graph-lanes']) {
@@ -795,7 +802,7 @@ describe('Commit Graph split and read-only detail', () => {
 
   it('selects the first file, shows merge metadata, and fetches Blame only for the active file', async () => {
     const files = [fileFor('after.ts', { status: 'renamed', oldPath: 'before.ts' }), fileFor('other.ts')];
-    const { view, detail, requests } = renderGraph({ resolve: node => bundleFor(node, files) });
+    const { view, detail, requests } = await renderGraphWithDetail({ resolve: node => bundleFor(node, files) });
     const renderer = await detail.findByTestId('blame-diff-renderer');
     expect(requests).toEqual([{ kind: 'commit', sha: HEAD }]);
     expect(detail.getByText('详情 Merge topic')).toBeTruthy();
@@ -837,7 +844,7 @@ describe('Commit Graph split and read-only detail', () => {
   });
 
   it('navigates on entry and after a row click, keeping the scroll and filters until explicit expansion', async () => {
-    const { view, detail, expand, expandWip, requests } = renderGraph();
+    const { view, detail, expand, expandWip, requests } = await renderGraphWithDetail();
     const head = await view.findByTestId('graph-row-' + HEAD);
     expect(view.getByTestId('commit-graph-view').contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
@@ -871,7 +878,7 @@ describe('Commit Graph split and read-only detail', () => {
   });
 
   it('navigates loaded and detached parents, then follows a Blame link without changing filters or expanding', async () => {
-    const { view, detail, expand, requests } = renderGraph();
+    const { view, detail, expand, requests } = await renderGraphWithDetail();
     fireEvent.click(view.getByTestId('graph-scope-trigger'));
     fireEvent.click(view.getByTestId('graph-scope-worktree'));
     await detail.findByText('详情 Merge topic');
@@ -919,7 +926,7 @@ describe('Commit Graph split and read-only detail', () => {
         lines: [{ kind: 'add', content: 'index_only', newLine: 1 }],
       }],
     }));
-    const { view, detail, expand, expandWip, requests } = renderGraph({ resolve: node => bundleFor(node, mixed) });
+    const { view, detail, expand, expandWip, requests } = await renderGraphWithDetail({ resolve: node => bundleFor(node, mixed) });
     const row = await view.findByTestId('graph-row-WIP');
     fireEvent.click(row);
     await detail.findByTestId('blame-diff-renderer');
@@ -953,7 +960,7 @@ describe('Commit Graph split and read-only detail', () => {
     const pendingHead = new Promise<DiffBundle>(resolve => { resolveHead = resolve; });
     let resolveBlame!: (blame: unknown) => void;
     const pendingBlame = new Promise(resolve => { resolveBlame = resolve; });
-    const { view, detail, requests } = renderGraph({
+    const { view, detail, requests } = await renderGraphWithDetail({
       resolve: node => node === merge ? pendingHead : bundleFor(node),
       blame: async path => path === base.shortSha + '.ts' ? pendingBlame : loadedBlame(HISTORY),
     });
@@ -979,7 +986,7 @@ describe('Commit Graph split and read-only detail', () => {
 
   it('redacts raw errors and retries only the detail request', async () => {
     let fail = true;
-    const { view, detail, requests } = renderGraph({ resolve: node => {
+    const { view, detail, requests } = await renderGraphWithDetail({ resolve: node => {
       if (fail) throw { code: 'GIT_ERROR', message: '失败 /private/secret.ts FR-007', stderr: 'private' };
       return bundleFor(node);
     } });
