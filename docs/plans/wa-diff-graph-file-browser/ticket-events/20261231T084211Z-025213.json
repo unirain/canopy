@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261231T084211Z-025213",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "created",
+  "at": "2026-12-31T08:42:11Z",
+  "seq": 1798706531396459000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "精简提交图文件栏，单击文件打开独立 Diff",
+    "parent": "wa-diff-graph-detail-toggle",
+    "goal": "按用户提供的 IDEA Git 日志样式调整现有提交图：仓库彩色缩写与可收起侧栏、紧凑的分支与提交导航、右侧改动文件树和提交说明，点击文件才在独立弹框中查看只读 Diff。",
+    "base": "4fa350225a74b07355902e2866ab711c9a80ace7"
+  }
+}

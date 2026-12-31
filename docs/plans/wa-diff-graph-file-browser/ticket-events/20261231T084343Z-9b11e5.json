@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261231T084343Z-9b11e5",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "test_lock",
+  "at": "2026-12-31T08:43:43Z",
+  "seq": 1798706623521363000,
+  "branch": "main",
+  "data": {
+    "action": "unlock",
+    "reason": "用户明确要求在最右侧只展示变更文件、单击文件另开 Diff。现有自动展示首个文件的测试需改为先点击文件，在弹框中验证相同的 Diff、Blame、快捷键及布局行为。保留所有无关断言。"
+  }
+}
