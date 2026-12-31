@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261231T071940Z-1bd1e1",
+  "ticket": "wa-diff-graph-detail-toggle",
+  "type": "created",
+  "at": "2026-12-31T07:19:40Z",
+  "seq": 1798701580652688000,
+  "branch": "main",
+  "data": {
+    "kind": "fix",
+    "title": "提交图按需展开和关闭提交详情",
+    "parent": null,
+    "goal": "默认收起右侧详情，让提交列表占满可用宽度。点击提交或使用展开按钮查看详情，可以随时关闭并重新展开当前选择。",
+    "base": "0f8df880df54d19da7951a6fa6b4e371530652c1"
+  }
+}
