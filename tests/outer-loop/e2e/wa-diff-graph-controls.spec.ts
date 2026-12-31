@@ -95,6 +95,8 @@ test('graph headers drag, scroll with virtual rows, persist and reset', async ({
   await canvas.evaluate(el => { el.scrollLeft = el.scrollWidth; });
   expect(await canvas.evaluate(el => el.scrollLeft)).toBeGreaterThan(100);
   await page.getByTestId('graph-scroll-viewport').evaluate(el => { el.scrollTop = 1500; });
+  // Row 40 is already mounted in the initial overscan. Wait for the new visible rows before measuring.
+  await expect(page.getByText('Update index 60', { exact: true })).toBeInViewport();
   await expect(page.locator('[data-commit-sha="' + (40).toString(16).padStart(40,'0') + '"]')).toBeAttached();
   for (const key of columns) {
     const cell = page.locator('.wa-graph-row [data-column="' + key + '"]').first();
