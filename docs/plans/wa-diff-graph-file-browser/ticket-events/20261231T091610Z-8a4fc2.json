@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261231T091610Z-8a4fc2",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "verification",
+  "at": "2026-12-31T09:16:10Z",
+  "seq": 1798708570304259000,
+  "branch": null,
+  "data": {
+    "stage": "check",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "b4f3b53fab9f627da5356bddeac7602f5414f25e",
+    "report": "/Users/lim/workspace/code/unirain/wa-diff/docs/plans/wa-diff-graph-file-browser/local/reviews/wa-diff-graph-file-browser-check-b4f3b53f.md",
+    "note": "只读审核通过，工作树指纹一致。核实仓库图标、右栏文件树及底部提交说明、独立只读 Diff 和焦点恢复。自验 20/20 通过，复用同提交独立测试。",
+    "mandate_docs": []
+  }
+}

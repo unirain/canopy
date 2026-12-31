@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "20261231T091355Z-674582",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "verification",
+  "at": "2026-12-31T09:13:55Z",
+  "seq": 1798708435556939000,
+  "branch": null,
+  "data": {
+    "stage": "test",
+    "verdict": "pass",
+    "scope": "fix",
+    "tier": "standard",
+    "task": "",
+    "evaluator_mode": "isolated-subagent",
+    "commit": "b4f3b53fab9f627da5356bddeac7602f5414f25e",
+    "report": "docs/plans/wa-diff-graph-file-browser/local/reviews/wa-diff-graph-file-browser-test-b4f3b53f.md",
+    "note": "独立验证通过。前端 81 项、真实 Git 7 项、WebKit 8 项，滚动测量重复 6 次通过。报告记录两次 WebKit 偶发失败及通过的复验。",
+    "mandate_docs": []
+  }
+}
