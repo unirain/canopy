@@ -7,7 +7,8 @@ const query = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-colo
 function resolve(theme: ThemeId) {
   const system: Palette = query?.matches ? 'github-dark' : 'github-light';
   const palette = theme === 'system' ? system : theme;
-  const syntax = palette === 'catppuccin' ? 'catppuccin-mocha' as const : palette;
+  const syntax = palette === 'catppuccin' ? 'catppuccin-mocha' as const
+    : palette === 'ide-dark' ? 'github-dark' as const : palette;
   return { theme, palette, syntax, dark: palette !== 'github-light' && palette !== 'solarized-light' };
 }
 

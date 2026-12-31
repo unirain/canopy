@@ -37,12 +37,12 @@ export function useGraphColumns(pane: number, naturalLanes: number) {
   const visible = columns.filter(c => c.at <= pane);
   const padding = pane < 390 ? 12 : 20;
   const defaults = {
-    refs: clamp(pane * .2, 72, 144),
-    lanes: Math.min(naturalLanes, clamp((pane - padding) * .17, 36, 168)),
-    author: clamp(pane * .15, 70, 120),
-    changes: 84,
-    date: 124,
-    sha: 72,
+    refs: clamp(pane * .13, 72, 144),
+    lanes: Math.min(naturalLanes, clamp((pane - padding) * .075, 36, 168)),
+    author: clamp(pane * .1, 64, 120),
+    changes: clamp(pane * .08, 64, 84),
+    date: 116,
+    sha: 65,
     message: 0,
   };
   // Resizing a column after the message must not move its own left edge.

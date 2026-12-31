@@ -54,7 +54,7 @@ interface TreeFileNode {
   file: DiffFileEntry;
 }
 
-type TreeNode = TreeDirNode | TreeFileNode;
+export type TreeNode = TreeDirNode | TreeFileNode;
 
 const STATUS_BADGE: Record<
   DiffChangeStatus,
@@ -86,7 +86,7 @@ interface MutableDir {
   files: TreeFileNode[];
 }
 
-function buildNestedDirChildren(
+export function buildNestedDirChildren(
   files: DiffFileEntry[],
   prefixKey: string,
   trashable = new Set<string>()

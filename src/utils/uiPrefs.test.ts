@@ -31,7 +31,7 @@ test('v2 storage migrates without turning on the dirty filter or main Blame', ()
   let data = JSON.stringify({ sidebarFilter: 'pending', layout: 'unified', wordWrap: false });
   const storage = { getItem: () => data, setItem: (_: string, v: string) => { data = v; } };
   expect(readUiPrefs(storage)).toMatchObject({
-    layout: 'unified', wordWrap: false, dirtyOnly: false, graphSplitRatio: 0.45,
+    layout: 'unified', wordWrap: false, dirtyOnly: false, graphSplitRatio: 0.66,
     lastSelectedWorktreeId: null, collapsedRepoIds: [], diffBlameEnabled: false,
     commitDetailBlameEnabled: true,
   });
@@ -46,6 +46,16 @@ test('v2 storage migrates without turning on the dirty filter or main Blame', ()
     .toMatchObject({ collapsedRepoIds: ids.slice(2), graphSplitRatio: 0.28 });
   data = '{"collapsedRepoIds":[null,1,"","x","x"],"graphSplitRatio":"1","lastSelectedWorktreeId":false}';
   expect(readUiPrefs(storage)).toMatchObject({
-    graphSplitRatio: 0.45, collapsedRepoIds: ['x'], lastSelectedWorktreeId: null,
+    graphSplitRatio: 0.66, collapsedRepoIds: ['x'], lastSelectedWorktreeId: null,
   });
+});
+
+test('the file-only inspector gives the log more space and keeps explicit custom widths', () => {
+  let data = JSON.stringify({ graphSplitRatio: 0.45 });
+  const storage = { getItem: () => data, setItem: (_: string, value: string) => { data = value; } };
+  expect(readUiPrefs(storage).graphSplitRatio).toBe(0.66);
+  patchUiPrefs({ graphSplitRatio: 0.45 }, storage);
+  expect(readUiPrefs(storage).graphSplitRatio).toBe(0.45);
+  data = JSON.stringify({ graphSplitRatio: 0.54 });
+  expect(readUiPrefs(storage).graphSplitRatio).toBe(0.54);
 });

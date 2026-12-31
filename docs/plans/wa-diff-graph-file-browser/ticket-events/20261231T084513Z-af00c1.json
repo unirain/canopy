@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261231T084513Z-af00c1",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "test_lock",
+  "at": "2026-12-31T08:45:13Z",
+  "seq": 1798706713428006000,
+  "branch": "main",
+  "data": {
+    "action": "lock",
+    "reason": "按单击文件打开独立 Diff 的新流程更新旧测试，保留回归覆盖。",
+    "repro_tests": [
+      "tests/outer-loop/e2e/wa-diff-graph-files.spec.ts"
+    ]
+  }
+}

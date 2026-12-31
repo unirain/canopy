@@ -4,6 +4,7 @@ export const themes = {
   system: '跟随系统',
   'github-light': 'GitHub Light',
   'github-dark': 'GitHub Dark',
+  'ide-dark': 'IDE Dark',
   'solarized-light': 'Solarized Light',
   nord: 'Nord',
   catppuccin: 'Catppuccin Mocha',
@@ -20,7 +21,9 @@ export interface UiPrefs {
   dirtyOnly: boolean;
   lastSelectedWorktreeId: string | null;
   collapsedRepoIds: string[];
+  sidebarCollapsed: boolean;
   graphSplitRatio: number;
+  compactHistory: boolean;
   commitDetailBlameEnabled: boolean;
   diffBlameEnabled: boolean;
 }
@@ -28,16 +31,20 @@ export interface UiPrefs {
 export const UI_PREFS_KEY = 'wa-diff:ui-prefs:v2';
 
 function normalize(value: Partial<UiPrefs> | null): UiPrefs {
-  const ratio = value?.graphSplitRatio;
+  // The old inspector saved its 45% default on every unrelated preference update.
+  const ratio = value?.compactHistory === undefined && value?.graphSplitRatio === 0.45
+    ? undefined : value?.graphSplitRatio;
   const validId = (id: unknown): id is string => typeof id === 'string' && id.trim().length > 0;
   return {
     theme: typeof value?.theme === 'string' && Object.hasOwn(themes, value.theme) ? value.theme : 'system',
     dirtyOnly: value?.dirtyOnly === true,
+    sidebarCollapsed: value?.sidebarCollapsed === true,
+    compactHistory: value?.compactHistory === true,
     lastSelectedWorktreeId: validId(value?.lastSelectedWorktreeId) ? value.lastSelectedWorktreeId : null,
     collapsedRepoIds: Array.isArray(value?.collapsedRepoIds)
       ? [...new Set(value.collapsedRepoIds.filter(validId))].slice(-200) : [],
     graphSplitRatio: typeof ratio === 'number' && Number.isFinite(ratio)
-      ? Math.max(0.28, Math.min(0.68, ratio)) : 0.45,
+      ? Math.max(0.28, Math.min(0.68, ratio)) : 0.66,
     commitDetailBlameEnabled: value?.commitDetailBlameEnabled !== false,
     diffBlameEnabled: value?.diffBlameEnabled === true,
     layout: value?.layout === 'unified' ? 'unified' : 'split',

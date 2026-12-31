@@ -800,10 +800,11 @@ describe('Commit Graph split and read-only detail', () => {
     expect(row.querySelector('.graph-message')?.textContent).toContain('多分支合并');
   });
 
-  it('selects the first file, shows merge metadata, and fetches Blame only for the active file', async () => {
+  it('shows merge metadata, highlights the first file and loads Blame only when opening its Diff', async () => {
     const files = [fileFor('after.ts', { status: 'renamed', oldPath: 'before.ts' }), fileFor('other.ts')];
     const { view, detail, requests } = await renderGraphWithDetail({ resolve: node => bundleFor(node, files) });
-    const renderer = await detail.findByTestId('blame-diff-renderer');
+    fireEvent.click(await detail.findByTestId('commit-detail-file-0'));
+    const renderer = await view.findByTestId('blame-diff-renderer');
     expect(requests).toEqual([{ kind: 'commit', sha: HEAD }]);
     expect(detail.getByText('详情 Merge topic')).toBeTruthy();
     expect(detail.getByText(/Alice Engineer <alice@wa-diff.local>/)).toBeTruthy();
@@ -819,26 +820,28 @@ describe('Commit Graph split and read-only detail', () => {
     expect(calls().map(([, args]) => [args?.filePath, args?.rev])).toEqual([['before.ts', BASE], ['after.ts', HEAD]]);
     expect(renderer.dataset.layout).toBe('split');
     expect(renderer.dataset.compact).toBe('true');
-    expect(detail.getByTestId('commit-detail-blame-toggle').getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(detail.getByTestId('commit-detail-unified'));
-    fireEvent.click(detail.getByTestId('commit-detail-wrap'));
-    fireEvent.click(detail.getByTestId('commit-detail-whitespace'));
+    expect(view.getByTestId('commit-detail-blame-toggle').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(view.getByTestId('commit-detail-unified'));
+    fireEvent.click(view.getByTestId('commit-detail-wrap'));
+    fireEvent.click(view.getByTestId('commit-detail-whitespace'));
     expect(renderer.dataset.layout).toBe('unified');
     expect(renderer.dataset.wrap).toBe('false');
     expect(renderer.textContent).toContain('new·line');
-    fireEvent.click(detail.getByTestId('commit-detail-file-1'));
+    fireEvent.click(view.getByTestId('commit-diff-next'));
     await waitFor(() => expect(calls()).toHaveLength(4));
     expect(calls()[2][1]?.filePath).toBe('other.ts');
-    fireEvent.click(detail.getByTestId('commit-detail-collapse'));
+    fireEvent.click(view.getByTestId('commit-detail-collapse'));
     await waitFor(() => expect(invokeSpy.mock.calls).toContainEqual(['load_oversized_file_diff', {
       worktreePath: makeWorktree().path, filePath: 'other.ts', scope: { kind: 'commit', sha: HEAD },
     }]));
-    fireEvent.click(detail.getByTestId('commit-detail-blame-toggle'));
-    expect(detail.getByTestId('diff-renderer-fallback')).toBeTruthy();
+    fireEvent.click(view.getByTestId('commit-detail-blame-toggle'));
+    expect(view.getByTestId('diff-renderer-fallback')).toBeTruthy();
     expect(readUiPrefs().commitDetailBlameEnabled).toBe(false);
     expect(readUiPrefs().diffBlameEnabled).toBe(false);
     fireEvent.click(view.getByTestId('graph-row-' + BASE));
-    expect((await detail.findByTestId('commit-detail-blame-toggle')).getAttribute('aria-pressed')).toBe('false');
+    expect(view.queryByTestId('commit-diff-dialog')).toBeNull();
+    fireEvent.click(await detail.findByTestId('commit-detail-file-0'));
+    expect(view.getByTestId('commit-detail-blame-toggle').getAttribute('aria-pressed')).toBe('false');
     expect(detail.getByTestId('commit-detail-file-0').getAttribute('aria-pressed')).toBe('true');
     expect(calls()).toHaveLength(4);
   });
@@ -899,7 +902,8 @@ describe('Commit Graph split and read-only detail', () => {
     await detail.findByText('详情 Merge topic');
     expect(detail.queryByTestId('commit-detail-detached')).toBeNull();
 
-    const cell = detail.getByTestId('blame-diff-renderer').querySelector('button[data-sha]')!;
+    fireEvent.click(detail.getByTestId('commit-detail-file-0'));
+    const cell = (await view.findByTestId('blame-diff-renderer')).querySelector('button[data-sha]')!;
     fireEvent.click(cell);
     fireEvent.click(within(view.getByTestId('commit-blame-popover')).getByText('查看此提交'));
     await detail.findByText('详情 Older commit');
@@ -929,24 +933,26 @@ describe('Commit Graph split and read-only detail', () => {
     const { view, detail, expand, expandWip, requests } = await renderGraphWithDetail({ resolve: node => bundleFor(node, mixed) });
     const row = await view.findByTestId('graph-row-WIP');
     fireEvent.click(row);
-    await detail.findByTestId('blame-diff-renderer');
+    await detail.findByTestId('commit-detail-file-0');
     expect(requests).toEqual([{ kind: 'uncommitted' }]);
     expect(detail.queryByTestId('graph-revert-commit')).toBeNull();
     expect(detail.queryByTestId('graph-copy-sha')).toBeNull();
     expect(detail.getByText('未提交改动')).toBeTruthy();
     for (const [index, file] of mixed.entries()) {
+      if (index) fireEvent.click(view.getByTestId('commit-diff-close'));
       fireEvent.click(detail.getByTestId('commit-detail-file-' + index));
-      const preview = detail.getByTestId('commit-detail-preview');
+      const preview = view.getByTestId('commit-detail-preview');
       expect(preview.textContent).toContain('working_' + file.status);
       expect(preview.textContent).toContain('未提交');
       expect(preview.textContent).not.toContain('index_only');
       fireEvent.click(preview.querySelector('code')!);
       expect(preview.querySelector('[data-selected=true]')).toBeNull();
-      expect(detail.queryByRole('textbox')).toBeNull();
-      expect(detail.queryByText(/Stage|Unstage|Discard|Commit|暂存|丢弃|批注|编辑/)).toBeNull();
+      expect(within(view.getByTestId('commit-diff-dialog')).queryByRole('textbox')).toBeNull();
+      expect(within(view.getByTestId('commit-diff-dialog')).queryByText(/Stage|Unstage|Discard|Commit|暂存|丢弃|批注|编辑/)).toBeNull();
     }
-    fireEvent.click(detail.getByTestId('commit-detail-blame-toggle'));
-    expect(detail.getByTestId('diff-renderer-fallback').textContent).toContain('working_renamed');
+    fireEvent.click(view.getByTestId('commit-detail-blame-toggle'));
+    expect(view.getByTestId('diff-renderer-fallback').textContent).toContain('working_renamed');
+    fireEvent.click(view.getByTestId('commit-diff-close'));
     expect(expandWip).not.toHaveBeenCalled();
     fireEvent.keyDown(row, { key: 'Enter' });
     fireEvent.doubleClick(row);
@@ -974,10 +980,13 @@ describe('Commit Graph split and read-only detail', () => {
     await act(async () => { resolveHead(bundleFor(merge)); });
     expect(detail.getByText('详情 Base')).toBeTruthy();
     expect(detail.queryByText('详情 Merge topic')).toBeNull();
+    fireEvent.click(detail.getByTestId('commit-detail-file-0'));
+    await view.findByTestId('blame-diff-renderer');
     select('WIP');
     expect(detail.queryByTestId('commit-detail-files')).toBeNull();
-    expect(detail.queryByTestId('blame-diff-renderer')).toBeNull();
-    const renderer = await detail.findByTestId('blame-diff-renderer');
+    expect(view.queryByTestId('blame-diff-renderer')).toBeNull();
+    fireEvent.click(await detail.findByTestId('commit-detail-file-0'));
+    const renderer = await view.findByTestId('blame-diff-renderer');
     await act(async () => { resolveBlame(loadedBlame(REMOTE)); });
     await waitFor(() => expect(renderer.querySelector('button[data-sha="' + HISTORY + '"]')).toBeTruthy());
     expect(renderer.querySelector('button[data-sha="' + REMOTE + '"]')).toBeNull();

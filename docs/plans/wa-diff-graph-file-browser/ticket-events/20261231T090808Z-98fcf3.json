@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261231T090808Z-98fcf3",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "phase",
+  "at": "2026-12-31T09:08:08Z",
+  "seq": 1798708088443388000,
+  "branch": "main",
+  "data": {
+    "phase": "Verifying",
+    "reason": "前端 126 项、Rust 156 项、WebKit 98 项通过（4 项重试通过）。macOS arm64 构建与本地签名校验通过，已核对三轮截图。"
+  }
+}

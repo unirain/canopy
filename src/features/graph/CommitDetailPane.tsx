@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
-  Check, ChevronsDownUp, Copy, FileDiff, GitCommitHorizontal, GitMerge,
-  Pilcrow, RefreshCw, RotateCcw, WrapText, X,
+  Check, Copy, FileDiff, GitCommitHorizontal, GitMerge, PanelRightClose, RefreshCw, RotateCcw,
 } from 'lucide-react';
-import { DiffRendererAdapter } from '../../components/diff/DiffRendererAdapter';
+import { RepoGlyph } from '../../components/RepoGlyph';
 import { useBlameStore } from '../../components/diff/blameStore';
 import { formatAppErrorSummary, zhCN } from '../../i18n/zhCN';
 import type {
-  CommitDetailMeta, CommitGraphNode, DiffBundle, DiffChangeStatus, DiffScope, WorktreeSummary,
+  CommitDetailMeta, CommitGraphNode, DiffBundle, WorktreeSummary,
 } from '../../types/ipc';
-import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
-import { FallbackCards } from '../diff/FallbackCards';
-import { useDiffStore } from '../diff/diffStore';
+import { CommitFileTree } from './CommitFileTree';
 
 interface CommitDetailPaneProps {
   worktree: WorktreeSummary;
@@ -58,7 +55,7 @@ function useCommitDetail({ worktree, sha, node, refreshTick }: CommitDetailPaneP
     return () => { clearTimeout(timer); request.current = id + 1; };
   }, [target]);
 
-  // Hide the previous Diff immediately, including the frame before effects run.
+  // Drop stale files and their open dialog immediately, even before effects run.
   const current = result?.target === target ? result : undefined;
   return { ...current, scope: target.scope, retry: () => setAttempt(value => value + 1) };
 }
@@ -87,83 +84,6 @@ function CopySha({ sha }: { sha: string }) {
   );
 }
 
-const STATUS: Record<DiffChangeStatus, [string, string]> = {
-  added: ['A', '新增'], modified: ['M', '修改'], deleted: ['D', '删除'], renamed: ['R', '重命名'],
-  untracked: ['?', '未跟踪'], conflicted: ['U', '冲突'], submodule: ['S', 'Submodule'],
-};
-
-function ChangedFiles({ bundle, scope, onInspect }: {
-  bundle: DiffBundle;
-  scope: DiffScope;
-  onInspect: (sha: string) => void;
-}) {
-  const [active, setActive] = useState(0);
-  const [blame, setBlame] = useState(() => readUiPrefs().commitDetailBlameEnabled);
-  const layout = useDiffStore(state => state.layout);
-  const wordWrap = useDiffStore(state => state.wordWrap);
-  const showWhitespace = useDiffStore(state => state.showWhitespace);
-  const collapseUnchanged = useDiffStore(state => state.collapseUnchanged);
-  const { setLayout, toggleWordWrap, toggleShowWhitespace, toggleCollapseUnchanged } = useDiffStore.getState();
-  const file = bundle.files[active];
-  // Partially staged hunks use index coordinates. All read-only renderers need the combined patch.
-  const preview = useMemo(() => file?.staged && file.unstaged && file.patchText
-    ? { ...file, hunks: [] } : file, [file]);
-  if (!preview) return <div className="graph-placeholder">没有文件改动</div>;
-
-  return (
-    <>
-      <div className="graph-files" data-testid="commit-detail-files" role="group" aria-label="改动文件">
-        {bundle.files.map((entry, index) => {
-          const [letter, label] = STATUS[entry.status];
-          const path = entry.oldPath ? entry.oldPath + ' → ' + entry.path : entry.path;
-          return (
-            <button type="button" className="graph-file mono" data-testid={'commit-detail-file-' + index}
-              key={entry.path} aria-pressed={index === active} onClick={() => setActive(index)} title={path}>
-              <span className="graph-status" data-status={entry.status} title={label}>{letter}</span>
-              <span className="wb-truncate">{path}</span>
-              <span className="graph-ins">+{entry.insertions}</span>
-              <span className="graph-del">−{entry.deletions}</span>
-            </button>
-          );
-        })}
-      </div>
-      <div className="graph-diff-toolbar" role="group" aria-label="Diff 显示选项">
-        <div className="wb-segment">
-          <button type="button" data-testid="commit-detail-split"
-            aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Split</button>
-          <button type="button" data-testid="commit-detail-unified"
-            aria-pressed={layout === 'unified'} onClick={() => setLayout('unified')}>Unified</button>
-        </div>
-        <button type="button" className="wb-button" data-testid="commit-detail-wrap"
-          title="自动换行" aria-label="自动换行" aria-pressed={wordWrap} onClick={toggleWordWrap}>
-          <WrapText size={14} />
-        </button>
-        <button type="button" className="wb-button" data-testid="commit-detail-whitespace"
-          title="显示空白符" aria-label="显示空白符" aria-pressed={showWhitespace} onClick={toggleShowWhitespace}>
-          <Pilcrow size={14} />
-        </button>
-        <button type="button" className="wb-button" data-testid="commit-detail-collapse"
-          title="折叠未改动上下文" aria-label="折叠未改动上下文"
-          aria-pressed={collapseUnchanged} onClick={toggleCollapseUnchanged}>
-          <ChevronsDownUp size={14} />
-        </button>
-        <button type="button" className="wb-button" data-testid="commit-detail-blame-toggle"
-          title={zhCN.blame} aria-pressed={blame} onClick={() => {
-            patchUiPrefs({ commitDetailBlameEnabled: !blame });
-            setBlame(!blame);
-          }}>Blame</button>
-      </div>
-      <div className="graph-preview" data-testid="commit-detail-preview" key={preview.path}>
-        {preview.kind === 'text'
-          ? <DiffRendererAdapter file={preview} scope={scope} oldRef={bundle.oldRef} newRef={bundle.newRef}
-              layout={layout} wordWrap={wordWrap} showWhitespace={showWhitespace} collapseUnchanged={collapseUnchanged}
-              virtualized hideFileHeader blameEnabled={blame} compactBlame onInspectCommit={onInspect} />
-          : <FallbackCards file={preview} />}
-      </div>
-    </>
-  );
-}
-
 export function CommitDetailPane(props: CommitDetailPaneProps) {
   const { node, sha, worktree, onReturn, onClearFilters, onInspect, onRevert, onExpandCommit, onExpandWip } = props;
   const { bundle, scope, error, retry } = useCommitDetail(props);
@@ -180,7 +100,29 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
     <section className="graph-detail" aria-label={zhCN.commitDetail} data-testid="commit-detail-pane">
       {sha && scope ? (
         <>
-          <header key={sha} className="graph-detail-header">
+          <header className="graph-detail-header">
+            <RepoGlyph name={worktree.repoName} />
+            <strong className="wb-truncate" title={worktree.path}>{worktree.repoName}</strong>
+            {bundle && <span>{bundle.files.length} 个文件</span>}
+            <button type="button" className="wb-button" data-testid="commit-detail-expand"
+              title="展开到改动页" aria-label="展开到改动页" disabled={wip && !onExpandWip}
+              onClick={wip ? onExpandWip : () => onExpandCommit(sha)}><FileDiff size={15} /></button>
+            <button type="button" className="wb-button" data-testid="commit-detail-close"
+              title={zhCN.closeCommitDetail} aria-label={zhCN.closeCommitDetail} onClick={props.onClose}>
+              <PanelRightClose size={15} />
+            </button>
+          </header>
+          {error ? (
+            <div className="graph-placeholder" role="alert">
+              <span>{error}</span>
+              <button type="button" className="btn" onClick={retry} data-testid="commit-detail-retry">
+                <RefreshCw size={12} />{zhCN.retry}
+              </button>
+            </div>
+          ) : bundle ? (
+            <CommitFileTree bundle={bundle} scope={scope} onInspect={onInspect} />
+          ) : <div role="status" className="graph-placeholder">正在载入改动…</div>}
+          <footer key={sha} className="graph-detail-meta">
             {!node && (
               <div className="graph-detached wb-row" data-testid="commit-detail-detached">
                 <span>此提交不在当前提交图视图中</span>
@@ -192,15 +134,7 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
             )}
             <div className="graph-subject">
               {parents.length > 1 ? <GitMerge size={15} /> : <GitCommitHorizontal size={15} />}
-              <strong className="wb-truncate" title={subject}>{subject}</strong>
-              <button type="button" className="btn btn-primary" data-testid="commit-detail-expand"
-                disabled={wip && !onExpandWip} onClick={wip ? onExpandWip : () => onExpandCommit(sha)}>
-                <FileDiff size={12} />展开到改动页
-              </button>
-              <button type="button" className="wb-button" data-testid="commit-detail-close"
-                title={zhCN.closeCommitDetail} aria-label={zhCN.closeCommitDetail} onClick={props.onClose}>
-                <X size={15} />
-              </button>
+              <strong>{subject}</strong>
             </div>
             {commit && (
               <div className="wb-row">
@@ -235,24 +169,13 @@ export function CommitDetailPane(props: CommitDetailPaneProps) {
                 <RotateCcw size={12} />回滚此提交 (Revert)…
               </button>}
             </div>
-            {/* The body arrives with the Diff. Keep the actions above it stationary. */}
             {body && (
               <details className="graph-description">
                 <summary>提交说明</summary>
                 <div>{body}</div>
               </details>
             )}
-          </header>
-          {error ? (
-            <div className="graph-placeholder" role="alert">
-              <span>{error}</span>
-              <button type="button" className="btn" onClick={retry} data-testid="commit-detail-retry">
-                <RefreshCw size={12} />{zhCN.retry}
-              </button>
-            </div>
-          ) : bundle ? (
-            <ChangedFiles bundle={bundle} scope={scope} onInspect={onInspect} />
-          ) : <div role="status" className="graph-placeholder">正在载入改动…</div>}
+          </footer>
         </>
       ) : <div className="graph-placeholder">选择提交以查看改动</div>}
     </section>

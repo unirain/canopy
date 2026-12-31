@@ -656,7 +656,9 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         // Activation opens Commit Inspect (v1). Selection alone shows details.
         await id('graph-row-' + sha).click();
         await expect(id('commit-detail-pane')).toContainText('调整缓存上限');
+        await id('commit-detail-file-0').click();
         await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'true');
+        await id('commit-diff-close').click();
         await id('commit-detail-expand').click();
         await expect(id('scope-dropdown')).toHaveText('Commit ' + sha.slice(0, 8));
         await expect(id('diff-renderer-pierre').first()).toBeVisible();

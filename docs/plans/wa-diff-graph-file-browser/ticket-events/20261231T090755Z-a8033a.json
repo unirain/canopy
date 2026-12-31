@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261231T090755Z-a8033a",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "task",
+  "at": "2026-12-31T09:07:55Z",
+  "seq": 1798708075749454000,
+  "branch": "main",
+  "data": {
+    "task": "TASK-001",
+    "status": "Done",
+    "commit": "",
+    "note": "仓库彩色缩写和可收起栏、分支树与标签、紧凑日志、提交及日期筛选。"
+  }
+}

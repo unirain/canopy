@@ -51,6 +51,7 @@ function Workspace() {
   const [scope, setScope] = useState<DiffScope>(uncommitted);
   const [notesOpen, setNotesOpen] = useState(false);
   const [preferences, setPreferences] = useState<PreferencesTab | null>(null);
+  const [branchPanel, setBranchPanel] = useState<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [refreshNonce, setRefreshNonce] = useState(0);
   useRadarWorkspace(refreshNonce);
@@ -196,7 +197,8 @@ function Workspace() {
         : !hasWorkspace ? <OnboardingEmptyState /> : (
           <>
             <aside className="app-sidebar">
-              <RadarSidebar managed selectedWorktreeId={worktree?.id ?? null}
+              <RadarSidebar managed branchPanelRef={mode === 'graph' ? setBranchPanel : undefined}
+                selectedWorktreeId={worktree?.id ?? null}
                 onSelectWorktree={selectTree}
                 refreshNonce={refreshNonce} onOpenPreferences={() => setPreferences('repos')} />
             </aside>
@@ -237,7 +239,7 @@ function Workspace() {
                       onScopeChange={setScope} onModeChange={setMode} onRequestRefresh={refresh} />
                   )}
                   {mode === 'graph' && (
-                    <CommitGraphView worktree={worktree} onSelectCommit={inspectCommit} onExpandWip={() => changeScope(uncommitted)} />
+                    <CommitGraphView branchPanel={branchPanel} worktree={worktree} onSelectCommit={inspectCommit} onExpandWip={() => changeScope(uncommitted)} />
                   )}
                   {mode === 'files' && (
                     <FilesBlameSlot key={worktree.path} worktree={worktree} mode="files_tab" onInspectCommit={inspectCommit} />

@@ -388,8 +388,8 @@ describe('RadarSidebar and PreferencesModal', () => {
       'radar-project-repo-beta', 'radar-worktree-wt-beta-main', 'radar-repo-missing-repo-gamma',
     ];
     expect(ids()).toEqual(alphabetical);
-    expect(view.getByTestId('radar-project-repo-alpha').textContent).toBe('alpha');
-    expect(view.getByTestId('radar-project-repo-beta').textContent).toBe('beta-nas');
+    expect(view.getByTestId('radar-project-repo-alpha').querySelector('.radar-ellipsis')?.textContent).toBe('alpha');
+    expect(view.getByTestId('radar-project-repo-beta').querySelector('.radar-ellipsis')?.textContent).toBe('beta-nas');
     const main = view.getByTestId('radar-worktree-wt-alpha-main');
     expect(main.textContent).not.toContain('alpha');
     expect(main.textContent).toContain('main');
@@ -856,7 +856,7 @@ describe('Project tree', () => {
     fireEvent.click(alpha);
     expect(readUiPrefs().collapsedRepoIds).toEqual(['repo-beta']);
     expect(view.getByTestId('radar-worktree-wt-alpha-feat')).toBeTruthy();
-    expect(alpha.textContent).toBe('alpha');
+    expect(alpha.querySelector('.radar-ellipsis')?.textContent).toBe('alpha');
     view.unmount();
     useRadarStore.getState().reset();
     const restored = renderTree(snapshot);

@@ -310,6 +310,32 @@ fn build_wip_node(status: &ParsedWorktreeStatus, worktree_name: &str) -> CommitG
     }
 }
 
+/// The branch sidebar must include tags outside the loaded history page.
+async fn list_graph_tags(
+    executor: &GitExecutor,
+    worktree_path: &Path,
+) -> AppResult<Vec<String>> {
+    let out = executor
+        .run_read(
+            worktree_path,
+            &[
+                "for-each-ref",
+                "--sort=-version:refname",
+                "--format=%(refname:strip=2)%00",
+                "refs/tags",
+            ],
+        )
+        .await?;
+    Ok(out
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter_map(|record| std::str::from_utf8(record).ok())
+        .map(|name| name.trim_start_matches('\n'))
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 async fn resolve_branch_filter_revs(
     executor: &GitExecutor,
     worktree_path: &Path,
@@ -436,18 +462,27 @@ pub async fn get_commit_graph(
     let effective_wt_name = worktree_display_name(&effective_wt);
     let worktree_heads = build_worktree_head_map(&discovered_worktrees);
 
-    let status_out = executor
-        .run_read(
-            &effective_wt,
-            &[
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--branch",
-                "--untracked-files=all",
-            ],
-        )
-        .await?;
+    let status_read = executor.run_read(
+        &effective_wt,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+        ],
+    );
+    // Labels belong to the repository, independent of filtering and paging. A
+    // tag listing failure must not prevent users from browsing commit history.
+    let tags_read = async {
+        if filter.skip == 0 {
+            list_graph_tags(executor, &effective_wt).await.ok()
+        } else {
+            None
+        }
+    };
+    let (status_out, tags) = tokio::join!(status_read, tags_read);
+    let status_out = status_out?;
     let status = parse_status_porcelain_v2_z(&status_out.stdout);
 
     // Resolve revision specifiers for `git log`.
@@ -458,6 +493,7 @@ pub async fn get_commit_graph(
         exact_branch_oid = resolved_oid;
         if revs.is_empty() {
             return Ok(CommitGraphPage {
+                tags,
                 nodes: Vec::new(),
                 has_more: false,
                 next_skip: filter.skip,
@@ -514,6 +550,8 @@ pub async fn get_commit_graph(
         && status.dirty_file_count > 0
         && author_filter.is_none()
         && message_filter.is_none()
+        && filter.since.is_none()
+        && filter.until.is_none()
         && branch_allows_wip
         && path_allows_wip;
 
@@ -527,6 +565,11 @@ pub async fn get_commit_graph(
         let format_arg = format!("--format={GRAPH_LOG_FORMAT}");
         let author_arg = author_filter.map(|a| format!("--author={a}"));
         let grep_arg = message_filter.map(|m| format!("--grep={m}"));
+        // Apply bounds before pagination, even for histories with non-monotonic commit dates.
+        let since_arg = filter
+            .since
+            .map(|start| format!("--since-as-filter=@{start}"));
+        let until_arg = filter.until.map(|end| format!("--until=@{end}"));
 
         let mut args: Vec<&str> = vec![
             "log",
@@ -553,6 +596,8 @@ pub async fn get_commit_graph(
         if let Some(ref g) = grep_arg {
             args.push(g.as_str());
         }
+        args.extend(since_arg.as_deref());
+        args.extend(until_arg.as_deref());
         for rev in &rev_args {
             args.push(rev.as_str());
         }
@@ -592,6 +637,7 @@ pub async fn get_commit_graph(
     }
 
     Ok(CommitGraphPage {
+        tags,
         nodes,
         has_more,
         next_skip,

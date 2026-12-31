@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "20261231T090756Z-48cd30",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "task",
+  "at": "2026-12-31T09:07:56Z",
+  "seq": 1798708076615279000,
+  "branch": "main",
+  "data": {
+    "task": "TASK-002",
+    "status": "Done",
+    "commit": "",
+    "note": "右栏文件树、底部提交信息和单击独立 Diff，支持切换文件、只读 Blame、Esc 恢复焦点。"
+  }
+}

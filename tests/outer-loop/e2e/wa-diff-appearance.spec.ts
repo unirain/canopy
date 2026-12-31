@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 
 const shots = resolve(execFileSync('git', ['rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim(),
   '../docs/plans/wa-diff-graph-appearance/local/screenshots', process.env.WA_VISUAL_ROUND ?? 'release');
-const themes = ['github-light', 'github-dark', 'nord', 'solarized-light', 'catppuccin', 'system'];
+const themes = ['github-light', 'github-dark', 'nord', 'solarized-light', 'catppuccin', 'ide-dark', 'system'];
 const ids = ['refs', 'lanes', 'message', 'author', 'changes', 'date', 'sha'];
 test.describe('UX appearance', () => {
   test.beforeEach(async ({ page }) => {
@@ -146,7 +146,7 @@ test.describe('UX appearance', () => {
       if (theme !== 'system') colors.add(await page.locator('.app-sidebar').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.screenshot({ path: resolve(shots, 'settings-' + theme + '.png') });
     }
-    expect(colors.size).toBe(5);
+    expect(colors.size).toBe(6);
     await id('theme-nord').click();
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme','nord');

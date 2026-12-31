@@ -10,13 +10,15 @@ import {
   GitCommitHorizontal,
   GitFork,
   Globe,
-  PanelRightOpen,
+  List,
   RefreshCw,
   SlidersHorizontal,
+  Tag,
   Search,
   User,
   X,
 } from 'lucide-react';
+import { RepoGlyph } from '../../components/RepoGlyph';
 import { zhCN } from '../../i18n/zhCN';
 import { normalizeAppError } from '../commit-drawer/commitStore';
 import { refreshAfterMutation, reportError, showNotice } from '../git-ops/gitActions';
@@ -29,6 +31,8 @@ export interface GraphFilterValues {
   branch: string;
   author: string;
   message: string;
+  fromDate: string;
+  toDate: string;
   path: string;
   worktreeScope: 'all' | 'current';
 }
@@ -37,6 +41,8 @@ export const EMPTY_GRAPH_FILTERS: GraphFilterValues = {
   branch: '',
   author: '',
   message: '',
+  fromDate: '',
+  toDate: '',
   path: '',
   worktreeScope: 'current',
 };
@@ -51,6 +57,8 @@ export interface GraphFilterBarProps {
   onChange: (next: GraphFilterValues, immediate?: boolean) => void;
   onClear: () => void;
   onRefresh: () => void;
+  compact: boolean;
+  onToggleCompact: () => void;
   onOpenDetail?: () => void;
 }
 
@@ -62,7 +70,7 @@ const FIELDS = [
 ] as const;
 
 export function countActiveGraphFilters(values: GraphFilterValues): number {
-  return FIELDS.filter(({ name }) => values[name].trim()).length;
+  return FIELDS.filter(({ name }) => values[name].trim()).length + Number(!!(values.fromDate || values.toDate));
 }
 
 function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
@@ -74,7 +82,7 @@ function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
   const current = branch ? !worktree.detached && branch === worktree.branch : values.worktreeScope === 'current';
   const head = worktree.detached ? 'HEAD · ' + (worktree.headShortSha || '—') : worktree.branch || 'HEAD';
   const here = worktree.detached ? head : '当前分支 · ' + head;
-  const label = current ? head : branch || '全部分支';
+  const label = current ? head : branch.replace(/^refs\/tags\//, '') || '全部分支';
   const { kind, conflictedFiles } = worktree.conflictState;
   const blocked = kind === 'merge' || kind === 'revert' || conflictedFiles.length > 0;
   const close = () => {
@@ -107,7 +115,8 @@ function BranchScope({ values, worktree, branches, onChange, busy, setBusy }:
     (worktree.detached || (!isCurrent && name !== worktree.branch)) && name.toLowerCase().includes(needle)) : [];
   const showCurrent = !needle || here.toLowerCase().includes(needle);
   const ScopeIcon = (!current && !branch) || (branch && branches.some(b => b.name === branch && b.isRemote))
-    ? Globe : worktree.detached && current ? GitCommitHorizontal : GitBranch;
+    ? Globe : branch.startsWith('refs/tags/') ? Tag
+    : worktree.detached && current ? GitCommitHorizontal : GitBranch;
   const groups = [
     { label: '本地分支', items: matches.filter(b => !b.isRemote), Icon: GitBranch },
     { label: '远端分支', items: matches.filter(b => b.isRemote), Icon: Globe },
@@ -192,6 +201,8 @@ export function GraphFilterBar({
   onChange,
   onClear,
   onRefresh,
+  compact,
+  onToggleCompact,
   onOpenDetail,
 }: GraphFilterBarProps) {
   const datalistId = useId();
@@ -223,6 +234,25 @@ export function GraphFilterBar({
   return (
     <div data-testid="graph-filter-bar" className="graph-filters">
       <div className="graph-toolbar">
+        {!expanded && <div className="graph-field graph-quick-search">
+          <Search size={13} />
+          <input placeholder="提交信息或 SHA" aria-label="搜索提交信息或 SHA" data-testid="graph-quick-search"
+            title="输入提交信息筛选，或输入 SHA 后按回车查看该提交及其历史"
+            value={values.message} onChange={event => updateField('message', event.target.value)}
+            onKeyDown={event => {
+              if (event.nativeEvent.isComposing) return;
+              const text = values.message.trim();
+              if (event.key === 'Escape') updateField('message', '', true);
+              if (event.key === 'Enter') {
+                // The existing ref filter accepts an abbreviated commit ID.
+                if (/^[a-f0-9]{7,40}$/i.test(text)) {
+                  onChange({ ...values, message: '', branch: text, worktreeScope: 'all' }, true);
+                } else onChange(values, true);
+              }
+            }} />
+          {values.message && <button type="button" aria-label="清除提交搜索"
+            onClick={() => updateField('message', '', true)}><X size={12} /></button>}
+        </div>}
         <div className="graph-scope-row">
           <span className="graph-worktree" data-testid="graph-worktree"
             title={`${worktree.isMain ? '主 Worktree' : 'Worktree'} · ${worktree.path}${hasWip ? ' · 待提交' : ''}`}>
@@ -254,14 +284,17 @@ export function GraphFilterBar({
           </button>
           {canReset && <button type="button" className="wb-button" data-testid="graph-clear-filters"
             title="清空筛选" aria-label="清空筛选" onClick={onClear}><FilterX size={14} /></button>}
+          <button type="button" className="wb-button graph-log-toggle" data-testid="graph-compact-history"
+            title={compact ? '显示完整列' : '精简日志'} aria-label="精简日志"
+            aria-pressed={compact} onClick={onToggleCompact}><List size={15} /></button>
           <button type="button" className="wb-button" data-testid="graph-refresh-btn"
             title="刷新提交图" aria-label="刷新提交图" disabled={isLoading || busy || pending?.busy} onClick={refresh}>
             <RefreshCw size={14} />
           </button>
           {onOpenDetail && (
             <button type="button" className="wb-button" data-testid="commit-detail-open"
-              title={zhCN.openCommitDetail} aria-label={zhCN.openCommitDetail} onClick={onOpenDetail}>
-              <PanelRightOpen size={14} />{zhCN.commitDetail}
+              title={zhCN.openCommitDetail + ' · ' + worktree.repoName} aria-label={zhCN.openCommitDetail} onClick={onOpenDetail}>
+              <RepoGlyph name={worktree.repoName} />
             </button>
           )}
         </div>
@@ -283,6 +316,14 @@ export function GraphFilterBar({
         <datalist id={datalistId}>
           {availableBranches.map(branch => <option key={branch} value={branch} />)}
         </datalist>
+        <div className="graph-dates">
+          <label className="graph-field">从<input type="date" aria-label="提交开始日期" value={values.fromDate}
+            max={values.toDate || undefined} onChange={e => updateField('fromDate', e.currentTarget.value)} /></label>
+          <label className="graph-field">至<input type="date" aria-label="提交结束日期" value={values.toDate}
+            min={values.fromDate || undefined} onChange={e => updateField('toDate', e.currentTarget.value)} /></label>
+          {(values.fromDate || values.toDate) && <button type="button" className="wb-button" aria-label="清除日期筛选"
+            onClick={() => onChange({ ...values, fromDate: '', toDate: '' }, true)}><X size={13} /></button>}
+        </div>
         <button type="submit" className="btn" data-testid="graph-filter-apply">应用</button>
       </form>
     </div>

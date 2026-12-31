@@ -324,3 +324,28 @@
 }
 .theme-sample-code i:nth-child(3)::before { width: 78%; }
 .theme-sample-code i:last-child { width: 39%; }
+
+.radar-compact { padding-inline: 5px; align-items: center; }
+.radar-compact .radar-search-row { flex-direction: column; }
+.radar-compact .radar-rows { width: 100%; }
+.radar-compact button.radar-shortcut {
+  width: 100%;
+  height: 36px;
+  position: relative;
+  justify-content: center;
+}
+.radar-shortcut .radar-dot { position: absolute; right: 3px; top: 2px; box-shadow: 0 0 0 1px var(--bg-sidebar); }
+.radar-shortcut .repo-glyph { width: 26px; height: 26px; font-size: 11px; border-radius: 7px; }
+.radar button.radar-shortcut[aria-current=true] { background: var(--bg-selected); box-shadow: inset 2px 0 var(--accent); }
+.radar-compact > footer { padding-inline: 5px; margin-inline: -5px; }
+.radar-compact > footer button:not(.btn) { justify-content: center; }
+.radar-missing > .repo-glyph { flex: none; font-size: 9px; color: white; text-align: center; }
+.radar:has(.radar-refs:not(:empty)) .radar-rows { flex: 0 1 auto; max-height: 42%; }
+.radar-refs:not(:empty) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}

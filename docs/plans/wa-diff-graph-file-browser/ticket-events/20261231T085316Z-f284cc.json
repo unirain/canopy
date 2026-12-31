@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "20261231T085316Z-f284cc",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "test_lock",
+  "at": "2026-12-31T08:53:16Z",
+  "seq": 1798707196531249000,
+  "branch": "main",
+  "data": {
+    "action": "unlock",
+    "reason": "纠正本次新增用例对默认仓库的错误假设。按用户要求验证仓库名称图标，显式选择 core-ai，保留 CA 和跨仓库断言。"
+  }
+}

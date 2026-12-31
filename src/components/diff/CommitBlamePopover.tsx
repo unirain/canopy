@@ -18,6 +18,7 @@ export function CommitBlamePopover({ line, anchor, onInspectCommit, close }: {
     }
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         close();
         anchor.focus({ preventScroll: true });
@@ -53,5 +54,5 @@ export function CommitBlamePopover({ line, anchor, onInspectCommit, close }: {
           onInspectCommit(line.sha);
         }}>{zhCN.inspectCommit}</button>}
       </footer>
-    </div>, document.body);
+    </div>, anchor.closest('dialog') ?? document.body);
 }

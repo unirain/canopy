@@ -2,6 +2,8 @@ import type { GitOpCustomEventDetail } from '../git-ops/GitOpsOverlays';
 import { formatAppErrorSummary } from '../../i18n/zhCN';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { GraphRefTree } from './GraphRefTree';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertCircle, GitGraph, RefreshCw } from 'lucide-react';
 import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
@@ -28,6 +30,7 @@ export const DEFAULT_GRAPH_PAGE_LIMIT = 200;
 const FILTER_DEBOUNCE_MS = 100;
 
 export interface CommitGraphViewProps {
+  branchPanel?: HTMLElement | null;
   worktree: WorktreeSummary;
   onSelectCommit: (sha: string) => void;
   onExpandWip?: () => void;
@@ -49,6 +52,9 @@ export function buildCommitGraphFilter(
   if (author) filter.author = author;
   if (message) filter.message = message;
   if (path) filter.path = path;
+  // Interpret both calendar boundaries in the user's local timezone, including DST days.
+  if (values.fromDate) filter.since = new Date(values.fromDate + 'T00:00:00').getTime() / 1000;
+  if (values.toDate) filter.until = new Date(values.toDate + 'T23:59:59').getTime() / 1000;
   if (values.worktreeScope === 'current') {
     filter.worktreePath = worktreePath;
   }
@@ -129,7 +135,7 @@ export function CommitGraphView(props: CommitGraphViewProps) {
   return <WorktreeGraph key={props.worktree.path} {...props} />;
 }
 
-function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphViewProps) {
+function WorktreeGraph({ worktree, onSelectCommit, onExpandWip, branchPanel }: CommitGraphViewProps) {
   const split = useGraphSplit();
   const [draftFilters, setDraftFilters] =
     useState<GraphFilterValues>(EMPTY_GRAPH_FILTERS);
@@ -144,6 +150,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
   const [detachedSha, setDetachedSha] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [compactHistory, setCompactHistory] = useState(() => readUiPrefs().compactHistory);
+  const [tags, setTags] = useState<string[]>();
   const [branches, setBranches] = useState<BranchInfo[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -204,6 +212,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         if (requestIdRef.current !== reqId) return;
         const loaded = page?.nodes ?? [];
         setNodes(loaded);
+        setTags(page?.tags);
         const skip = page?.nextSkip ?? loaded.filter(n => !n.isWip).length;
         setHasMore(Boolean(page?.hasMore) && skip > 0);
         setNextSkip(skip);
@@ -386,7 +395,8 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
     // Opening the pane can put its controls or a different row under the second click.
     const first = openingClick.current;
     openingClick.current = null;
-    if (!first || event.detail !== 2) return;
+    if (!first || event.detail !== 2 || (event.target as Element).closest('dialog') ||
+        !event.currentTarget.contains(event.target as Node)) return;
     const target = (event.target as Element).closest<HTMLElement>('button,[data-commit-sha]');
     if (target?.dataset.commitSha === first.sha) return; // Normal row double-click.
     event.preventDefault();
@@ -420,6 +430,9 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
   return (
     <div ref={split.host} tabIndex={-1} className="graph-split" data-testid="commit-graph-view"
       onKeyDown={handleKeyDown} onClickCapture={handleClickCapture}>
+      {branchPanel && createPortal(
+        <GraphRefTree worktree={worktree} branches={branches} tags={tags} isLoading={isLoading} onRefresh={handleRefresh}
+          values={draftFilters} onChange={handleFilterChange} />, branchPanel)}
       <section className="graph-master" data-testid="graph-master-pane" style={{ width: masterWidth }}>
         <GraphFilterBar
           worktree={worktree}
@@ -431,6 +444,11 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
           onChange={handleFilterChange}
           onClear={handleClearFilters}
           onRefresh={handleRefresh}
+          compact={compactHistory}
+          onToggleCompact={() => {
+            setCompactHistory(!compactHistory);
+            patchUiPrefs({ compactHistory: !compactHistory });
+          }}
           onOpenDetail={!showDetail && inspectedSha ? toggleDetail : undefined}
         />
 
@@ -524,6 +542,7 @@ function WorktreeGraph({ worktree, onSelectCommit, onExpandWip }: CommitGraphVie
         {nodes.length > 0 && (
           <CommitGraphCanvas
             paneWidth={masterWidth}
+            compact={compactHistory}
             layout={layout}
             selectedSha={selectedNode?.sha ?? null}
             remoteBranchNames={remoteBranchNames}

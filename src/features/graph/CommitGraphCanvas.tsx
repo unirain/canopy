@@ -10,13 +10,14 @@ import {
 } from './laneLayout';
 import type { ComputedGraphLayout, GraphEdge, GraphRowLayout } from './laneLayout';
 
-export const GRAPH_ROW_HEIGHT = 38;
+export const GRAPH_ROW_HEIGHT = 28;
 export const GRAPH_LANE_SPACING = 16;
 export const GRAPH_LANE_PADDING_X = 14;
 
 export interface CommitGraphCanvasProps {
   layout: ComputedGraphLayout;
   paneWidth: number;
+  compact: boolean;
   selectedSha: string | null;
   remoteBranchNames?: ReadonlySet<string>;
   hasMore: boolean;
@@ -192,14 +193,7 @@ const GraphRowItem = memo(function GraphRowItem({
           else onSelect(node, 'space');
         }
       }}
-      style={{
-        height: GRAPH_ROW_HEIGHT,
-        background: selected
-          ? 'var(--bg-selected)'
-          : node.isWip
-            ? 'rgba(217, 119, 6, 0.07)'
-            : undefined,
-      }}
+      style={{ height: GRAPH_ROW_HEIGHT }}
     >
       <RefLabels node={node} remote={remoteBranchNames} />
       <div className="graph-lanes" role="cell" data-column="lanes" style={{ paddingInline: inset }}>
@@ -333,6 +327,7 @@ const GraphRowItem = memo(function GraphRowItem({
 export function CommitGraphCanvas({
   layout,
   paneWidth,
+  compact,
   selectedSha,
   remoteBranchNames,
   hasMore,
@@ -358,7 +353,7 @@ export function CommitGraphCanvas({
     getScrollElement: () => scrollParentRef.current,
     getItemKey: (index) => layout.rows[index]?.node.sha ?? index,
     estimateSize: () => GRAPH_ROW_HEIGHT,
-    overscan: 12,
+    overscan: Math.ceil(400 / GRAPH_ROW_HEIGHT),
     initialRect: { width: 1000, height: 640 },
     observeElementRect: (instance, cb) => {
       const el = instance.scrollElement;
@@ -408,8 +403,10 @@ export function CommitGraphCanvas({
 
   return (
     <div data-testid="commit-graph-canvas" className="graph-canvas" role="table" aria-label="提交历史"
-      data-columns={columns.count} style={columns.style}>
-      {columns.header}
+      data-compact={compact} data-columns={columns.count} style={compact ? {
+        '--graph-lane-size': Math.min(graphWidth, Math.max(36, paneWidth * 0.08)) + 'px',
+      } as React.CSSProperties : columns.style}>
+      {!compact && columns.header}
 
       {/* Virtualized scroll area */}
       <div

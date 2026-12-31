@@ -455,7 +455,7 @@ test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navi
   await expect(id('commit-detail-file-0')).toHaveAttribute('aria-pressed', 'true');
   await expect(id('commit-detail-file-0')).toContainText('cache.ts');
   await expect(detail.locator(writeControls)).toHaveCount(0);
-  await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'true');
+  await expect(id('commit-detail-blame-toggle')).toHaveCount(0);
   await expect(id('graph-revert-commit')).toBeEnabled();
   await id('graph-copy-sha').click();
   await expect.poll(() => page.evaluate(() => window.ux3.clipboard)).toEqual([sha.merge]);
@@ -464,11 +464,13 @@ test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navi
   await expect(detail.locator('.graph-description b')).toHaveCount(0);
   await expect(detail).toContainText('lin@example.test');
   await detail.locator('summary').click();
+  await id('commit-detail-file-0').click();
+  await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await calls(page)).map(c => c.rev).sort()).toEqual([sha.merge, sha.first]);
   expect((await calls(page)).map(c => c.filePath)).toEqual(['cache.ts', 'cache.ts']);
-  await id('commit-detail-file-1').click();
-  await expect(detail.locator('button.blame-cell').first()).toContainText('Clock Author');
-  await id('commit-detail-file-0').click();
+  await id('commit-diff-next').click();
+  await expect(id('commit-diff-dialog').locator('button.blame-cell').first()).toContainText('Clock Author');
+  await id('commit-diff-close').click();
   await id('graph-advanced-search').click();
   await id('graph-filter-author').fill('Lin');
   await id('graph-filter-apply').click();
@@ -487,7 +489,8 @@ test('UX v3 AC-003/004/005 graph merge, keyboard, detached parent and Blame navi
   await expect(id('commit-detail-file-0')).toContainText('branch.ts');
   await id('commit-detail-return').click();
   await expect(id('commit-detail-file-0')).toContainText('cache.ts');
-  const old = detail.locator('[data-side="old"] button.blame-cell').first();
+  await id('commit-detail-file-0').click();
+  const old = id('commit-diff-dialog').locator('[data-side="old"] button.blame-cell').first();
   await expect(old).toHaveAttribute('title', /缓存上限 .*Chen.*\^ccccccc.*浅克隆边界/);
   await old.click();
   const pop = id('commit-blame-popover');
@@ -524,8 +527,11 @@ test('UX v3 AC-003/004 WIP and historical expansion keep the graph strictly read
       if (target === 'wip') {
         await expect(id('graph-revert-commit')).toHaveCount(0);
         await expect(id('graph-copy-sha')).toHaveCount(0);
+        await id('commit-detail-file-0').click();
+        await expect(id('commit-diff-dialog').locator(writeControls)).toHaveCount(0);
         await expect(id('commit-detail-preview')).toContainText('export const limit = 20;');
         await expect(id('commit-detail-preview')).not.toContainText('indexVersion');
+        await id('commit-diff-close').click();
       }
       if (method === 'button') await id('commit-detail-expand').click();
       else if (method === 'double') await row.dblclick();
@@ -559,9 +565,11 @@ test('UX v3 AC-003 retry graph errors and persist the two independent Blame swit
   await expect(id('commit-detail-retry')).toBeVisible();
   await capture(page, 'graph-error');
   await id('commit-detail-retry').click();
+  await id('commit-detail-file-0').click();
   await expect(id('blame-diff-renderer')).toBeVisible();
   await id('commit-detail-blame-toggle').click();
   await expect(id('diff-renderer-pierre')).toBeVisible();
+  await id('commit-diff-close').click();
   await id('commit-detail-expand').click();
   await option(page);
   await expect(id('blame-diff-renderer')).toBeVisible();
@@ -570,6 +578,7 @@ test('UX v3 AC-003 retry graph errors and persist the two independent Blame swit
   await expect(id('blame-diff-renderer')).toBeVisible();
   await id('mode-tab-graph').click();
   await id('graph-row-' + sha.merge).click();
+  await id('commit-detail-file-0').click();
   await expect(id('commit-detail-blame-toggle')).toHaveAttribute('aria-pressed', 'false');
   await expect(id('diff-renderer-pierre')).toBeVisible();
 });
@@ -696,6 +705,7 @@ test('UX v3 AC-006 staged-added, untracked, conflict and non-text fallbacks skip
   expect(await calls(page)).toEqual([]);
   await id('mode-tab-graph').click();
   await id('graph-row-' + sha.root).click();
+  await id('commit-detail-file-0').click();
   await expect(id('commit-detail-preview').locator('[data-kind="add"] button.blame-cell')).toContainText('Chen');
   await expect(id('commit-detail-preview').locator('[data-side="old"]')).toHaveCount(0);
   await page.evaluate(() => window.ux3.release());
@@ -813,10 +823,10 @@ async function geometry(page: Page, graph: boolean, layout: string, wrap: boolea
             Math.min(a.bottom,b.bottom) - Math.max(a.top,b.top) > 0.5) errors.push('overlap ' + selectors[i]);
       }
     }
-    const buttons = document.querySelectorAll<HTMLElement>(
-      '[data-testid="workbench-topbar"] button, [data-testid="radar-dirty-only-btn"], ' +
-      '.graph-detail-header button, .graph-diff-toolbar button, .graph-file, .graph-splitter, .graph-filter-actions button'
-    );
+    // A modal makes the background inert. Check its controls here and the graph controls after closing.
+    const buttons = document.querySelectorAll<HTMLElement>(graph
+      ? '.graph-diff-toolbar button, .graph-diff-title button'
+      : '[data-testid="workbench-topbar"] button, [data-testid="radar-dirty-only-btn"]');
     for (const button of buttons) {
       const r = button.getBoundingClientRect();
       if (!r.width || !r.height || !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) {
@@ -857,6 +867,7 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         if (graph) {
           await id('mode-tab-graph').click();
           await id('graph-row-' + sha.merge).click();
+          await id('commit-detail-file-0').click();
         }
         const toggle = async (what: string) => {
           if (graph) await id('commit-detail-' + what).click();
@@ -879,12 +890,19 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
           await expect(id('diff-file-tree')).toBeVisible();
         }
       }
+      await id('commit-diff-close').click();
+      const controls = page.locator('[data-testid="workbench-topbar"] button, [data-testid="radar-dirty-only-btn"], ' +
+        '.graph-detail-header button, .graph-file, .graph-splitter, .graph-filter-actions button');
+      expect(await controls.evaluateAll(buttons => buttons.filter(button => {
+        const r = button.getBoundingClientRect();
+        return !r.width || !r.height || !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }).map(button => button.getAttribute('data-testid')))).toEqual([]);
       const separator = id('graph-splitter');
       const bounds = (attr: string) => separator.getAttribute('aria-value' + attr).then(Number);
       const min = await bounds('min');
       const max = await bounds('max');
       const available = (await id('commit-graph-view').boundingBox())!.width - (await separator.boundingBox())!.width;
-      expect(await bounds('now')).toBe(Math.round(available * 0.45));
+      expect(await bounds('now')).toBe(Math.min(max, Math.round(available * 0.66)));
       expect(min).toBeGreaterThanOrEqual(width >= 1280 ? 260 : 240);
       expect(available - max).toBeGreaterThanOrEqual(width >= 1280 ? 360 : 320);
       for (const [x, edge, key] of [[1, min, 'ArrowLeft'], [width - 1, max, 'ArrowRight']] as const) {
@@ -897,7 +915,9 @@ for (const [width, height] of [[1024, 680], [1280, 800], [1440, 900]]) {
         await expect.poll(() => bounds('now')).toBe(edge);
         await separator.press(key);
         expect(await bounds('now')).toBe(edge);
+        await id('commit-detail-file-0').click();
         await geometry(page, true, 'split', true);
+        await id('commit-diff-close').click();
       }
       await separator.press('ArrowLeft');
       expect(await bounds('now')).toBe(max - 16);

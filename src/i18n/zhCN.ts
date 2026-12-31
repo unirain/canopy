@@ -10,6 +10,9 @@ export const gitGlossary = [
 export const zhCN = {
   intake: '选择文件夹或仓库…', all: '全部',
   dirtyOnly: '仅看有改动', inspectCommit: '查看此提交', expandDiff: '在改动中打开',
+  expandRepos: '展开仓库栏', collapseRepos: '收起仓库栏', searchRefs: '搜索分支或标签',
+  expandAll: '全部展开', collapseAll: '全部折叠', changedFiles: '改动文件',
+  previousFile: '上一个文件', nextFile: '下一个文件', closeDiff: '关闭 Diff',
   commitDetail: '提交详情', openCommitDetail: '展开提交详情', closeCommitDetail: '关闭提交详情',
   blame: '显示 Blame', loadBlame: '加载 Blame', uncommittedLine: '未提交',
   notes: '批注', preferences: '偏好设置', diagnostics: '运行状态与日志',

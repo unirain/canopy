@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "20261231T085317Z-51a219",
+  "ticket": "wa-diff-graph-file-browser",
+  "type": "test_lock",
+  "at": "2026-12-31T08:53:17Z",
+  "seq": 1798707197740596000,
+  "branch": "main",
+  "data": {
+    "action": "lock",
+    "reason": "已补充明确选择当前仓库的前置步骤。",
+    "repro_tests": [
+      "tests/outer-loop/e2e/wa-diff-graph-files.spec.ts"
+    ]
+  }
+}

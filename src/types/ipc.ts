@@ -347,12 +347,15 @@ export interface CommitGraphNode {
 }
 
 export interface CommitGraphPage {
+  tags?: string[];
   nodes: CommitGraphNode[];
   hasMore: boolean;
   nextSkip: number;
 }
 
 export interface CommitGraphFilter {
+  since?: number;
+  until?: number;
   branch?: string;
   author?: string;
   message?: string;

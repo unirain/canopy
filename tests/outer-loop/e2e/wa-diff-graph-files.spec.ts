@@ -58,6 +58,8 @@ test.beforeEach(async ({ page }) => {
     });
   });
   await page.goto('/');
+  // The localized ordering may put the Chinese name first.
+  await page.getByTestId('radar-worktree-core-ai').click();
 });
 
 test('commit files stay separate from the editor and restore focus on close', async ({ page }) => {

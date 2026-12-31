@@ -3,9 +3,12 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
-  AlertTriangle, ChevronDown, ChevronRight, FolderSearch, Funnel, GitBranch, Plus, RefreshCw,
+  AlertTriangle, ChevronDown, ChevronRight, FolderSearch, Funnel, GitBranch, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw,
   Search, Settings, Trash2, X,
 } from 'lucide-react';
+import { RepoGlyph } from '../../components/RepoGlyph';
+import { patchUiPrefs, readUiPrefs } from '../../utils/uiPrefs';
+import { Popover } from '../diff/Popover';
 import { zhCN } from '../../i18n/zhCN';
 import type { WorktreeSummary } from '../../types/ipc';
 import {
@@ -21,6 +24,7 @@ export interface RadarSidebarProps {
   onSelectWorktree: (wt: WorktreeSummary) => void;
   refreshNonce: number;
   managed?: boolean;
+  branchPanelRef?: (element: HTMLDivElement | null) => void;
   onOpenPreferences?: () => void;
 }
 
@@ -71,6 +75,7 @@ function ProjectRow({ row, searching, selected }: {
       data-active={collapsed && selected} disabled={searching || !repo.worktreeIds.length}
       title={searching ? `${repo.rootPath}\n搜索时自动展开` : repo.rootPath} onClick={() => toggle(repo.id)}>
       <Chevron size={14} />
+      <RepoGlyph name={repo.name} />
       <span className="radar-ellipsis">{repo.name}</span>
       {collapsed && <>
         {conflicts > 0 && <span className="radar-dot conflict" role="img" title={`${conflicts} 个 Worktree 存在冲突`}
@@ -163,7 +168,7 @@ function MissingRow({ repo }: { repo: NormalizedRepo }) {
           const box = currentTarget.getBoundingClientRect();
           setTop(top === null ? (box.bottom + 90 > window.innerHeight ? box.top - 80 : box.bottom) : null);
         }}>
-        <AlertTriangle size={13} /><span className="radar-ellipsis">{repo.name}</span>找不到仓库<ChevronDown size={12} />
+        <RepoGlyph name={repo.name} /><AlertTriangle size={13} /><span className="radar-ellipsis">{repo.name}</span>找不到仓库<ChevronDown size={12} />
       </button>
       {top !== null && <div className="radar-popover radar-missing-menu" style={{ top }}>
         <button data-testid={`radar-relocate-submit-${repo.id}`} onClick={() => {
@@ -179,6 +184,38 @@ function MissingRow({ repo }: { repo: NormalizedRepo }) {
   );
 }
 
+function CompactRepository({ row, worktrees, selectedWorktreeId, onSelectWorktree, expand }: {
+  row: Exclude<RadarTreeRow, { kind: 'worktree' }>;
+  worktrees: WorktreeSummary[];
+  expand: () => void;
+} & Pick<RadarSidebarProps, 'selectedWorktreeId' | 'onSelectWorktree'>) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const { repo } = row;
+  const selected = !!selectedWorktreeId && repo.worktreeIds.includes(selectedWorktreeId);
+  const warning = row.kind === 'missing' || row.conflicts > 0 || !worktrees.length;
+  const hint = [repo.name, repo.rootPath, ...worktrees.map(wt => wt.branch || wt.headShortSha || 'HEAD')].join('\n');
+  return <>
+    <button className="radar-shortcut" data-testid={'radar-repo-' + repo.id} aria-label={repo.name}
+      aria-current={selected} title={hint} aria-expanded={worktrees.length > 1 ? !!anchor : undefined}
+      onClick={e => {
+        if (!worktrees.length || row.kind === 'missing') expand();
+        else if (worktrees.length === 1) {
+          if (selected) expand();
+          else onSelectWorktree(worktrees[0]);
+        } else setAnchor(anchor ? null : e.currentTarget);
+      }}>
+      <RepoGlyph name={repo.name} />
+      {warning ? <span className="radar-dot conflict" /> : (row.dirtyFiles > 0 || row.notes > 0) && <span className="radar-dot" />}
+    </button>
+    {anchor && <Popover anchor={anchor} label={repo.name} onClose={() => setAnchor(null)}>
+      {worktrees.map(wt => <button key={wt.id} aria-pressed={selectedWorktreeId === wt.id}
+        title={wt.path} onClick={() => { setAnchor(null); onSelectWorktree(wt); }}>
+        <GitBranch size={13} /><span className="wb-truncate">{wt.branch || wt.headShortSha || 'HEAD'} · {wt.name}</span>
+      </button>)}
+    </Popover>}
+  </>;
+}
+
 function rowHeight(row: RadarTreeRow) {
   if (row.kind === 'missing') return 34;
   if (row.kind === 'project') return 30;
@@ -192,10 +229,15 @@ function rowKey(row: RadarTreeRow) {
 }
 
 export function RadarSidebar({
-  selectedWorktreeId, onSelectWorktree, refreshNonce, onOpenPreferences, managed = false,
+  selectedWorktreeId, onSelectWorktree, refreshNonce, onOpenPreferences, branchPanelRef, managed = false,
 }: RadarSidebarProps) {
   useRadarWorkspace(refreshNonce, !managed);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [compact, setCompact] = useState(() => readUiPrefs().sidebarCollapsed);
+  const toggleCompact = () => {
+    patchUiPrefs({ sidebarCollapsed: !compact });
+    setCompact(!compact);
+  };
   const repoIds = useRadarStore((s) => s.repoIds);
   const reposById = useRadarStore((s) => s.reposById);
   const byWorktreeId = useRadarStore((s) => s.byWorktreeId);
@@ -205,19 +247,34 @@ export function RadarSidebar({
   const busy = useRadarStore((s) => s.intakeBusy);
   const { toggleDirtyOnly, setQuery, pickFoldersForIntake } = useRadarStore.getState();
   const searching = !!query.trim();
-  const rows = useMemo(() => buildRadarTreeRows({ repoIds, reposById, byWorktreeId, dirtyOnly, collapsedRepoIds, query }),
-    [repoIds, reposById, byWorktreeId, dirtyOnly, collapsedRepoIds, query]);
+  const { rows, choices } = useMemo(() => {
+    const all = buildRadarTreeRows({ repoIds, reposById, byWorktreeId, dirtyOnly,
+      collapsedRepoIds: compact ? [] : collapsedRepoIds, query });
+    const choices = new Map<string, WorktreeSummary[]>();
+    if (!compact) return { rows: all, choices };
+    const rows = all.filter(row => {
+      if (row.kind !== 'worktree') {
+        choices.set(row.repo.id, []);
+        return true;
+      }
+      if (!row.wt.missingOnDisk) choices.get(row.repo.id)?.push(row.wt);
+      return false;
+    });
+    return { rows, choices };
+  }, [repoIds, reposById, byWorktreeId, dirtyOnly, collapsedRepoIds, query, compact]);
   const list = useRef<HTMLDivElement>(null);
   const virtual = useVirtualizer({
     count: rows.length,
     getScrollElement: () => list.current,
-    estimateSize: (i) => rowHeight(rows[i]),
-    getItemKey: (i) => rowKey(rows[i]),
+    estimateSize: (i) => compact ? 38 : rowHeight(rows[i]),
+    getItemKey: (i) => compact ? 'icon:' + rows[i].repo.id : rowKey(rows[i]),
     overscan: 5,
     enabled: rows.length > 60,
   });
   const items = virtual.getVirtualItems();
   const renderRow = (row: RadarTreeRow) => {
+    if (compact && row.kind !== 'worktree') return <CompactRepository row={row} expand={toggleCompact}
+      worktrees={choices.get(row.repo.id) ?? []} selectedWorktreeId={selectedWorktreeId} onSelectWorktree={onSelectWorktree} />;
     if (row.kind === 'missing') return <MissingRow repo={row.repo} />;
     if (row.kind === 'project') return <ProjectRow row={row} searching={searching}
       selected={!!selectedWorktreeId && row.repo.worktreeIds.includes(selectedWorktreeId)} />;
@@ -226,22 +283,27 @@ export function RadarSidebar({
 
   return (
     <>
-    <nav className="radar" data-testid="radar-sidebar" aria-label="仓库与 Worktree">
+    <nav className={compact ? 'radar radar-compact' : 'radar'} data-testid="radar-sidebar" aria-label="仓库与 Worktree">
       <div className="radar-search-row">
-        <div className="radar-search">
+        <button className="radar-icon" data-testid={compact ? 'radar-expand' : 'radar-collapse'}
+          title={compact ? zhCN.expandRepos : zhCN.collapseRepos} aria-label={compact ? zhCN.expandRepos : zhCN.collapseRepos}
+          aria-expanded={!compact} onClick={toggleCompact}>
+          {compact ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+        </button>
+        {!compact && <div className="radar-search">
           <Search size={13} />
-          <input data-testid="radar-search-input" placeholder="搜索仓库或分支" aria-label="搜索仓库或分支"
+          <input data-testid="radar-search-input" placeholder="仓库或分支" aria-label="搜索仓库或分支"
             value={query} onChange={(e) => setQuery(e.currentTarget.value)} />
           {query && <button className="radar-icon" data-testid="radar-search-clear" aria-label="清除搜索"
             onClick={() => setQuery('')}><X size={12} /></button>}
-        </div>
+        </div>}
         <button className="radar-icon" data-testid="radar-dirty-only-btn" aria-label={zhCN.dirtyOnly}
           title={`${zhCN.dirtyOnly} (⌘1)\n显示有未提交改动、冲突、待处理或已过期批注、未推送提交或磁盘上找不到的仓库和 Worktree`}
           aria-pressed={dirtyOnly} onClick={toggleDirtyOnly}><Funnel size={15} /></button>
         <button className="radar-icon" data-testid="radar-add-btn" title={`${zhCN.intake} (⌘O)`}
           aria-label={zhCN.intake} onClick={pickFoldersForIntake} disabled={busy}><Plus size={17} /></button>
       </div>
-      <div ref={list} className="radar-rows" data-testid="radar-virtual-list">
+      <div key={String(compact)} ref={list} className="radar-rows" data-testid="radar-virtual-list">
         {items.length ? (
           <div style={{ height: virtual.getTotalSize(), position: 'relative' }}>
             {items.map(({ index, start, size, key }) => (
@@ -250,13 +312,14 @@ export function RadarSidebar({
               </div>
             ))}
           </div>
-        ) : rows.map(row => <div key={rowKey(row)} style={{ height: rowHeight(row) }}>{renderRow(row)}</div>)}
+        ) : rows.map(row => <div key={rowKey(row)} style={{ height: compact ? 38 : rowHeight(row) }}>{renderRow(row)}</div>)}
         {!rows.length && <p data-testid="radar-empty-filter">
-          {searching ? '没有匹配的仓库' : dirtyOnly ? '暂无有改动的仓库' : '暂无仓库'}
+          {compact ? '—' : searching ? '没有匹配的仓库' : dirtyOnly ? '暂无有改动的仓库' : '暂无仓库'}
         </p>}
       </div>
-      <footer><button data-testid="radar-settings-btn" onClick={onOpenPreferences ?? (() => setSettingsOpen(true))}
-        title="偏好设置 (⌘,)"><Settings size={15} />设置</button></footer>
+      {branchPanelRef && !compact && <div className="radar-refs" ref={branchPanelRef} />}
+      <footer><button data-testid="radar-settings-btn" aria-label="设置" onClick={onOpenPreferences ?? (() => setSettingsOpen(true))}
+        title="偏好设置 (⌘,)"><Settings size={15} />{!compact && '设置'}</button></footer>
     </nav>
     {settingsOpen && <PreferencesModal initialTab="repos" onClose={() => setSettingsOpen(false)} />}
     {!managed && <RadarOverlays onSelectWorktree={onSelectWorktree} selectedWorktreeId={selectedWorktreeId} />}

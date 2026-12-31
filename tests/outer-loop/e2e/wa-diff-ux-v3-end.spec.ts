@@ -74,6 +74,7 @@ for (const view of ['continuous', 'single', 'graph']) {
     if (view === 'graph') {
       await page.getByTestId('mode-tab-graph').click();
       await page.getByRole('button', { name: '展开提交详情' }).click();
+      await page.getByTestId('commit-detail-file-0').click();
     }
     const host = page.getByTestId('blame-diff-renderer');
     await expect(host.locator('button.blame-cell').first()).toBeVisible();
